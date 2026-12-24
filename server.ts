@@ -46,6 +46,7 @@ import {
   type LockerTheme,
 } from './server/lockerChecker.ts';
 import { getBotGatewayStatus, startDiscordBotGateway } from './server/discordGateway.ts';
+import { localVoiceRelay } from './server/voiceRelay.ts';
 
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
@@ -473,6 +474,7 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.path.startsWith('/api/vault')) return true;
   if (req.path.startsWith('/api/locker')) return true;
   if (req.path.startsWith('/api/projectr')) return true;
+  if (req.path.startsWith('/api/voice/')) return true;
   return PUBLIC_API_PATHS.has(req.path);
 }
 
@@ -1579,6 +1581,8 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+localVoiceRelay.registerHttpRoutes(app);
+
 async function startServer() {
   const port = Number(process.env['PORT'] || 3000);
   if (process.env['NODE_ENV'] !== 'production') {
@@ -1651,7 +1655,7 @@ export class ErrorOverlay extends HTMLElement {}
     });
   }
 
-  app.listen(port, '127.0.0.1', () => {
+  const httpServer = app.listen(port, '127.0.0.1', () => {
     console.log(`Project R Discord Portal listening on http://127.0.0.1:${port}`);
     void syncVaultAthenaFile().catch(() => {});
 
@@ -1742,6 +1746,7 @@ export class ErrorOverlay extends HTMLElement {}
       }
     }
   });
+  localVoiceRelay.attachToServer(httpServer);
 }
 
 startServer();

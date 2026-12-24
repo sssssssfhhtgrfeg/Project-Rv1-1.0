@@ -68,8 +68,9 @@ Native PS5 builds fail if repacked as `.pkg`. Use the loose-folder method instea
 Copy `.env.example` to `.env` and `ProjectR.example.toml` to `ProjectR.toml` (never commit either file — both are ignored by `.gitignore`).
 
 If you rotate your Discord OAuth2 secret or change domains/ports, add the exact matching Redirect URI in the **Discord Developer Portal -> OAuth2 -> Redirects**:
-- **Local Portal:** `http://127.0.0.1:3000/api/auth/discord/callback`
-- **Production Portal:** `<YOUR_APP_URL>/api/auth/discord/callback`
+- **Offline Single-Player Portal:** `http://127.0.0.1:3000/api/auth/discord/callback`
+- **Online Multiplayer (Hosted Shared Portal):** `https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app/api/auth/discord/callback`
+- **Online Multiplayer (Custom Host/Domain):** `<YOUR_APP_URL>/api/auth/discord/callback`
 
 Optional environment variables:
 - `DISCORD_BOT_TOKEN` — enables slash commands and live Gateway presence.
@@ -77,6 +78,7 @@ Optional environment variables:
 - `PROJECTR_ADMIN_SECRET` — enables shared-secret verification (`X-ProjectR-Admin-Secret`) on protected backend operations.
 - `PROJECTR_HOST` / `PROJECTR_HTTP_PORT` / `PROJECTR_XMPP_PORT` / `PROJECTR_UDP_PORT` — overrides default loopback endpoints (`127.0.0.1`, `3551`, `3552`, `7777`).
 - `PROJECTR_AES_KEY` — optional AES key for `project-r-backporter` (or pass `--aes-key`).
+- `PROJECTR_VOICE_SECRET` — optional HMAC-SHA256 secret (16+ chars) for self-hosted `/api/voice/*` and `/ws/voice` room tokens (defaults to an ephemeral random key per process).
 - `GEMINI_API_KEY`, `GEMINI_MODEL_AUDIT` (`gemini-helium`), `GEMINI_THINKING_LEVEL` (`xhigh`), `GEMINI_MODEL_FAST`, `GEMINI_MODEL_FALLBACK` — optional Google AI Studio audit env vars (never commit real keys).
 
 ---
@@ -98,8 +100,8 @@ To roll back after a bad migration or interrupted write:
 The following Epic-proprietary live services are intentionally **not** emulated with fake stubs:
 - **UEFN Island Discovery** — requires Epic's signed discovery backend and live CDN catalog.
 - **On-Island Creative Phone & Live Devices** — requires proprietary live Creative streaming RPCs.
-- **Proprietary Boss / Vendor Behavior Trees** — C++ spawn and state hooks exist, but Epic `.uasset` BT graphs are excluded.
-- **Cloud Voice Media Servers (Vivox / EOS RTC)** — local signaling/token routes exist, but external SFU media servers are excluded.
+- **Proprietary Boss / Vendor `.uasset` Graphs** — replaced by a self-hosted C++20 Behavior-Tree engine (`project-r-gameserver/boss_vendor_ai.hpp`) for Patrol/Alert/Engage/Retreat/Enrage/Keycard drops, Follower follow/revive, and Gold-Bar vendor transactions; original Epic-authored `.uasset` assets are excluded.
+- **Cloud Voice Media Servers (Vivox / EOS RTC)** — replaced by a self-hosted HTTP + `/ws/voice` binary Opus/PCM relay (`server/voiceRelay.ts`) with HMAC room tokens and mute/deafen enforcement; proprietary Vivox/EOS cloud SFU servers are excluded.
 
 ---
 

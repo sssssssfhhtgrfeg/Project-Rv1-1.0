@@ -1,5 +1,6 @@
 #include "ue5_reflection.hpp"
 #include "gameplay_data.hpp"
+#include "boss_vendor_ai.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -251,6 +252,40 @@ void BotManager::TickBots(double delta_seconds, double safe_radius, bool is_stw)
         }
 
         if (bot.role == AiRole::GoldBarVendor) continue;
+
+        if (bot.role == AiRole::Boss || bot.role == AiRole::Henchman || bot.role == AiRole::HireableFollowerNpc) {
+            ProjectR::Ai::NpcBlackboard bb;
+            bb.role = (bot.role == AiRole::Boss) ? ProjectR::Ai::NpcRole::Boss
+                    : (bot.role == AiRole::Henchman) ? ProjectR::Ai::NpcRole::Henchman
+                                                     : ProjectR::Ai::NpcRole::HireableFollower;
+            bb.npc_id = bot.display_name;
+            bb.current_pos = {bot.location.X, bot.location.Y, bot.location.Z};
+            bb.health = bot.health;
+            bb.max_health = (bot.role == AiRole::Boss) ? 500.0f : (bot.role == AiRole::HireableFollowerNpc) ? 250.0f : 150.0f;
+            bb.shield = bot.shield;
+            bb.alive = bot.alive;
+            bb.hired = bot.hired;
+            bb.time_since_last_shot = std::max(0.0, 2.0 - bot.action_cooldown);
+            const auto decision = ProjectR::Ai::EvaluateNpcBehaviorTree(bb, ref.Capabilities().era_id);
+            if (decision.action == ProjectR::Ai::BtAction::DropKeycardAndMythic) {
+                bot.alive = false;
+                continue;
+            }
+            if (decision.action == ProjectR::Ai::BtAction::PatrolPoi ||
+                decision.action == ProjectR::Ai::BtAction::AlertAndPursue ||
+                decision.action == ProjectR::Ai::BtAction::TakeCoverRetreat) {
+                const double speed = decision.target_speed_uu > 0.0 ? decision.target_speed_uu : 210.0;
+                const double angle = static_cast<double>(bot.bot_index) + bot.action_cooldown;
+                bot.location.X += std::cos(angle) * speed * delta_seconds * 0.25;
+                bot.location.Y += std::sin(angle) * speed * delta_seconds * 0.25;
+            }
+            if (decision.fire_weapon && bot.controller && ref.IsInitialized()) {
+                (void)ref.InvokeNamedFunction(bot.controller, "FireWeapon");
+            }
+            (void)ServerShield::Instance().ValidatePlayerMovement(
+                bot.display_name, prev, bot.location, delta_seconds);
+            continue;
+        }
 
         if (dist > safe_radius && dist > 1.0) {
             const double step = 360.0 * delta_seconds;

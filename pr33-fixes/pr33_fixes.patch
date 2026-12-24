@@ -1,0 +1,221 @@
+--- a/project-r-gameserver/gameserver_net.cpp
++++ b/project-r-gameserver/gameserver_net.cpp
+@@ -431,8 +431,11 @@
+             }
+             existing->Connected = true;
+             existing->LastPacketTime = ElapsedNow();
+-            existing->HasValidPosition = false;
+-            existing->LastMoveTime = 0.0;
++            // Security (PR #33): preserve server-known position/timestamp on re-Hello
++            // so a connected client cannot reset HasValidPosition and teleport unchecked.
++            if (!existing->HasValidPosition) {
++                existing->LastMoveTime = ElapsedNow();
++            }
+             existing->LastShotTime = -10.0;
+             existing->PlatformId = platform_id;
+             if (!Trim(display_name).empty() && !verified_display.empty() && verified_display != account) {
+@@ -628,12 +631,25 @@
+             rotation.W = std::atof(lines[6].c_str());
+             FVector velocity(std::atof(lines[7].c_str()), std::atof(lines[8].c_str()),
+                              std::atof(lines[9].c_str()));
++            const bool pos_valid = std::isfinite(position.X) && std::isfinite(position.Y) &&
++                                   std::isfinite(position.Z) &&
++                                   std::fabs(position.X) <= 250000.0 &&
++                                   std::fabs(position.Y) <= 250000.0 &&
++                                   position.Z >= -50000.0 && position.Z <= 200000.0;
++            const bool rot_valid = std::isfinite(rotation.X) && std::isfinite(rotation.Y) &&
++                                   std::isfinite(rotation.Z) && std::isfinite(rotation.W);
++            const bool vel_valid = std::isfinite(velocity.X) && std::isfinite(velocity.Y) &&
++                                   std::isfinite(velocity.Z);
++            if (!pos_valid || !rot_valid || !vel_valid) {
++                return false;
++            }
+             {
+                 std::lock_guard<std::mutex> lock(Mutex_);
+                 NetPlayer* player = FindPlayerLocked(player_id);
+                 if (!player || !player->Connected) return false;
+                 if (!player->HasValidPosition) {
+-                    // First State after Hello/spawn establishes the server baseline.
++                    // First State after initial Hello/spawn establishes the server baseline
++                    // (only accepted after finite/world-bounds validation above).
+                     player->HasValidPosition = true;
+                     player->Location = position;
+                     player->Rotation = rotation;
+@@ -887,6 +903,7 @@
+             p->Location = loc;
+             p->Velocity = vel;
+             p->HasValidPosition = true;
++            p->LastMoveTime = ElapsedNow();
+             ++p->ShieldTick;
+             ProjectR::Security::GlobalSafetyHooks().shield.SetPlayerPosition(
+                 p->AccountId, ToShieldVec(loc), p->ShieldTick);
+@@ -1228,10 +1245,10 @@
+         player->LastShotTime = -10.0;
+         ++player->ShieldTick;
+         ServerShield::Instance().ApproveRespawn(player->AccountId, spawn);
++        ProjectR::Security::GlobalSafetyHooks().shield.SetPlayerPosition(
++            player->AccountId, ToShieldVec(spawn), player->ShieldTick);
+         copy = *player;
+     }
+-    ProjectR::Security::GlobalSafetyHooks().shield.SetPlayerPosition(
+-        copy.AccountId, ToShieldVec(spawn), copy.ShieldTick);
+     std::ostringstream os;
+     os << "Respawn\n" << player_id << "\n" << FormatDouble(spawn.X) << "\n" << FormatDouble(spawn.Y)
+        << "\n" << FormatDouble(spawn.Z);
+--- a/project-r-gameserver/src/security/RpcGuard.hpp
++++ b/project-r-gameserver/src/security/RpcGuard.hpp
+@@ -5,12 +5,21 @@
+ #include <unordered_map>
+ #include <unordered_set>
+ 
+-#if defined(_WIN32)
++#if defined(_MSC_VER)
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
+ #include <windows.h>
+ #define PROJECTR_GUARD_TRY __try
+ #define PROJECTR_GUARD_EXCEPT __except (EXCEPTION_EXECUTE_HANDLER)
+ #define PROJECTR_FASTCALL __fastcall
+ #else
++#if defined(_WIN32)
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#endif
+ #define PROJECTR_GUARD_TRY if (true)
+ #define PROJECTR_GUARD_EXCEPT if (false)
+ #define PROJECTR_FASTCALL
+--- a/project-r-gameserver/dllmain.cpp
++++ b/project-r-gameserver/dllmain.cpp
+@@ -14,6 +14,7 @@
+ #include "version_pack.h"
+ #include "src/rpc/ProcessEventRpcBindings.h"
+ #include "src/security/SafetyHooks.hpp"
++#include "src/sprites/SpriteSystem.hpp"
+ 
+ #include <algorithm>
+ #include <cctype>
+--- a/project-r-gameserver/include/ProjectRShield.hpp
++++ b/project-r-gameserver/include/ProjectRShield.hpp
+@@ -1,4 +1,8 @@
+ #pragma once
++
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
+ 
+ #include <algorithm>
+ #include <chrono>
+@@ -87,14 +91,14 @@
+         std::scoped_lock lock(mutex_);
+         if (auto it = players_.find(id); it != players_.end() && extra > 0.0) {
+             it->second.pending_impulse_allowance_uu =
+-                std::min(it->second.pending_impulse_allowance_uu + extra, 12000.0);
++                (std::min)(it->second.pending_impulse_allowance_uu + extra, 12000.0);
+         }
+     }
+     void SyncWeaponEquip(const std::string& id, uint32_t weapon, int32_t ammo) {
+         std::scoped_lock lock(mutex_);
+         if (auto it = players_.find(id); it != players_.end()) {
+             it->second.equipped_weapon_id = weapon;
+-            it->second.server_magazine_ammo = std::max(0, ammo);
++            it->second.server_magazine_ammo = (std::max)(0, ammo);
+         }
+     }
+     void SetPlayerPosition(const std::string& id, const Vec3& pos, uint64_t tick) {
+@@ -109,7 +113,7 @@
+         if (dt <= 0.0) return;
+         std::scoped_lock lock(mutex_);
+         const float decay = static_cast<float>(config_.decay_per_second * dt);
+-        for (auto& [_, st] : players_) st.suspicion_score = std::max(0.0f, st.suspicion_score - decay);
++        for (auto& [_, st] : players_) st.suspicion_score = (std::max)(0.0f, st.suspicion_score - decay);
+     }
+     [[nodiscard]] EnforcementAction ValidateMovement(const std::string& id, const Vec3& pos,
+         MovementState state, double dt, uint64_t tick, Vec3& out) {
+@@ -130,8 +134,8 @@
+             state == MovementState::ImpulseOrKnockback)
+             ? allowed : (420.0 * cdt * config_.ping_jitter_multiplier) + 160.0 + st.pending_impulse_allowance_uu;
+         if (st.pending_impulse_allowance_uu > 0.0) {
+-            st.pending_impulse_allowance_uu = std::max(0.0, st.pending_impulse_allowance_uu -
+-                std::min(st.pending_impulse_allowance_uu, actual));
++            st.pending_impulse_allowance_uu = (std::max)(0.0, st.pending_impulse_allowance_uu -
++                (std::min)(st.pending_impulse_allowance_uu, actual));
+         }
+         if (actual > allowed || rise > max_rise) {
+             out = st.last_valid_pos;
+@@ -149,7 +153,7 @@
+         if (it == players_.end()) return EnforcementAction::RejectAction;
+         auto& st = it->second;
+         if (st.is_staff_exempt) return EnforcementAction::Allow;
+-        const double interval = (1.0 / std::max(0.25, fire_rate_hz)) * 0.85;
++        const double interval = (1.0 / (std::max)(0.25, fire_rate_hz)) * 0.85;
+         if (time_sec - st.last_shot_time_sec < interval) return Apply(st, 16.0f, EnforcementAction::RejectAction);
+         if (st.equipped_weapon_id == weapon && st.server_magazine_ammo <= 0) return Apply(st, 22.0f, EnforcementAction::RejectAction);
+         if (max_range > 0.0 && muzzle.Distance3D(target) > max_range * 1.08) return Apply(st, 30.0f, EnforcementAction::RejectAction);
+--- a/project-r-gameserver/src/security/SafetyHooks.hpp
++++ b/project-r-gameserver/src/security/SafetyHooks.hpp
+@@ -31,16 +31,38 @@
+     return state;
+ }
+ 
++inline bool ReadEnvVar(const char* name, std::string& out_value) {
++    out_value.clear();
++    if (!name || !*name) return false;
++#if defined(_MSC_VER)
++    char* raw = nullptr;
++    size_t len = 0;
++    if (_dupenv_s(&raw, &len, name) != 0 || !raw) {
++        return false;
++    }
++    out_value.assign(raw);
++    std::free(raw);
++    return !out_value.empty();
++#else
++    if (const char* raw = std::getenv(name)) {
++        out_value.assign(raw);
++        return !out_value.empty();
++    }
++    return false;
++#endif
++}
++
+ inline void ConfigureSafetyHooksFromEnvironment() {
+     auto& state = GlobalSafetyHooks();
+-    if (const char* max_rpcs = std::getenv("PROJECTR_MAX_RPCS_PER_SEC")) {
+-        const long parsed = std::strtol(max_rpcs, nullptr, 10);
++    std::string env_val;
++    if (ReadEnvVar("PROJECTR_MAX_RPCS_PER_SEC", env_val)) {
++        const long parsed = std::strtol(env_val.c_str(), nullptr, 10);
+         if (parsed >= 1 && parsed <= 10000) {
+             state.guard.maxRpcsPerSecond = static_cast<uint32_t>(parsed);
+         }
+     }
+-    if (const char* enforce = std::getenv("PROJECTR_ENFORCE_COSMETIC_LOCKS")) {
+-        state.guard.enforceCosmeticLocks = std::string(enforce) != "0";
++    if (ReadEnvVar("PROJECTR_ENFORCE_COSMETIC_LOCKS", env_val)) {
++        state.guard.enforceCosmeticLocks = env_val != "0";
+     }
+ }
+ 
+--- a/project-r-hook/src/live_status.rs
++++ b/project-r-hook/src/live_status.rs
+@@ -191,7 +191,7 @@
+         let Ok(module) = GetModuleHandleA(s!("ProjectR_GS.dll")) else {
+             return false;
+         };
+-        let Ok(addr) = GetProcAddress(module, s!("ProjectR_GS_ApplyMcpLoadoutSlot")) else {
++        let Some(addr) = GetProcAddress(module, s!("ProjectR_GS_ApplyMcpLoadoutSlot")) else {
+             return false;
+         };
+         let apply: ApplyFn = std::mem::transmute(addr);
+@@ -221,7 +221,7 @@
+         let Ok(module) = GetModuleHandleA(s!("ProjectR_GS.dll")) else {
+             return false;
+         };
+-        let Ok(addr) = GetProcAddress(module, s!("ProjectR_GS_RegisterVerifiedBackport")) else {
++        let Some(addr) = GetProcAddress(module, s!("ProjectR_GS_RegisterVerifiedBackport")) else {
+             return false;
+         };
+         let register: RegisterFn = std::mem::transmute(addr);
