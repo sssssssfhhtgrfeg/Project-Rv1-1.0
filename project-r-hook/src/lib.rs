@@ -1,3 +1,6 @@
+// The crate name sets the DLL file name (ProjectR_Hook.dll).
+#![allow(non_snake_case)]
+
 pub mod hooks_bypass;
 pub mod hooks_isolation;
 pub mod hooks_network;

@@ -1,3 +1,6 @@
+// Preflight diagnostics, crash bundling and the v31 helper are not wired into the UI yet.
+#![allow(dead_code)]
+
 use project_r_shared::{
     detect_ue_generation, generate_device_engine_ini, generate_device_game_user_settings_ini,
     generate_ps5_itemzflow_param_json, is_private_lan_ipv4, is_supported_build_version,

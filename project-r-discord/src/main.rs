@@ -2106,6 +2106,14 @@ async fn run_discord_gateway_loop(
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--version") {
+        println!("ProjectR-Bot {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("Usage: ProjectR-Bot [--once] [--version] [--help]");
+        return;
+    }
     let once = args.iter().any(|a| a == "--once");
 
     let cfg = ProjectRConfig::load_or_default(Path::new("ProjectR.toml"));
@@ -2186,6 +2194,7 @@ async fn main() {
         };
         let payload = build_rich_presence_payload(&cfg, &state_text, &details, start_ts);
 
+        #[cfg_attr(not(windows), allow(unused_mut))]
         let mut discord_ipc_ok = false;
         #[cfg(windows)]
         {

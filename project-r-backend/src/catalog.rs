@@ -6,6 +6,7 @@ use project_r_shared::{
 use serde_json::json;
 use std::collections::BTreeMap;
 
+#[allow(dead_code)] // `era` documents each seed entry
 pub struct CatalogEntrySeed {
     pub template_id: &'static str,
     pub era: &'static str,

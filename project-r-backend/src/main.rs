@@ -2418,6 +2418,14 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
 
 #[tokio::main]
 async fn main() {
+    if std::env::args().any(|a| a == "--version") {
+        println!("ProjectR-Backend {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if std::env::args().any(|a| a == "--help" || a == "-h") {
+        println!("Usage: ProjectR-Backend [--version] [--help]");
+        return;
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
