@@ -288,12 +288,7 @@ Xbox consoles connect over your home LAN to a **Windows, Mac, or Linux Host** ru
 
 ---
 
-## 🤖 Optional Env Vars (`.env`)
 
-- `DISCORD_BOT_TOKEN` & `DISCORD_OWNER_ID` — enables Discord bot gateway and authorizes admin slash commands.
-- `PROJECTR_ADMIN_SECRET` — shared secret sent via `X-ProjectR-Admin-Secret` for protected admin endpoints.
-- `PROJECTR_VOICE_SECRET` — optional HMAC-SHA256 signing secret (16+ chars) for `/api/voice/*` and `/ws/voice` room tokens (uses an ephemeral random key per process when unset).
-- `GEMINI_API_KEY`, `GEMINI_MODEL_AUDIT`, `GEMINI_THINKING_LEVEL`, `GEMINI_MODEL_FAST`, `GEMINI_MODEL_FALLBACK` — optional Google AI Studio audit configuration.
 
 ---
 
