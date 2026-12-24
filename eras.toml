@@ -80,12 +80,13 @@ supports_back_bling = true
 supports_contrail = true
 supports_wraps = true
 supports_kicks = false
-supports_vehicles = false
+supports_vehicles = true
 supports_instruments = false
+# Note: IoStore (.ucas/.utoc) applies to v14.0+; v11.x-v13.40 use .pak only.
 supports_iostore = true
 supports_demo_net_driver = true
 default_playlist = "Playlist_DefaultSolo"
-example_builds = ["12.41", "12.61", "14.60", "17.50"]
+example_builds = ["12.41", "12.61", "13.40", "14.60", "17.50"]
 
 [[eras]]
 id = "ch3_ch4"

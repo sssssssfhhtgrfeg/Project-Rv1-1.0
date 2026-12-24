@@ -137,8 +137,9 @@ inline constexpr MapSpawnPoint kMapSpawnPoints[] = {
     {"ch1", "Salty Springs", {-10500.0, 12000.0, 3400.0}, false, false},
     {"ch1", "Loot Lake", {-35000.0, -62000.0, 3200.0}, false, false},
     {"ch1", "Spawn Island (Warmup)", {126000.0, -112000.0, 2600.0}, true, false},
-    // Chapter 2
-    {"ch2", "The Agency", {4000.0, 6500.0, 3600.0}, false, false},
+    // Chapter 2 (including Ch2 S2 Agency & Ch2 S3 Authority / Fortilla)
+    {"ch2", "The Authority", {4000.0, 6500.0, 3600.0}, false, false},
+    {"ch2", "The Fortilla", {-68000.0, 64000.0, 2900.0}, false, false},
     {"ch2", "Lazy Lake", {35000.0, 41000.0, 3800.0}, false, false},
     {"ch2", "Pleasant Park", {-62000.0, -54000.0, 3500.0}, false, false},
     {"ch2", "Retail Row", {68000.0, 22000.0, 3600.0}, false, false},

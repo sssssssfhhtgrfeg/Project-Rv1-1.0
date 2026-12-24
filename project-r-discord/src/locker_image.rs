@@ -8,9 +8,8 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-const CACHE_DIR: &str = "cache/cosmetics";
 const ICONS_DIR: &str = "cache/cosmetics/icons";
 const META_CACHE_FILE: &str = "cache/cosmetics/metadata_index.json";
 const MAX_DISCORD_BYTES: usize = 7_800_000;
@@ -495,7 +494,6 @@ pub async fn render_ak47_collage(
         filename = filename.replace(".png", ".webp");
     }
 
-    let _cache_path = PathBuf::from(CACHE_DIR);
     Ok(LockerRenderOutput {
         bytes: png_bytes,
         filename,

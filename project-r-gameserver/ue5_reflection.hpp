@@ -88,13 +88,16 @@ struct FFieldClass {
 struct FField {
     void** VTable = nullptr;
     FFieldClass* ClassPrivate = nullptr;
+    // FFieldVariant is 16 bytes (Container pointer + bool bIsUObject padded to 8 bytes) in UE 4.25+ / UE 5.x
     void* Owner = nullptr;
+    uintptr_t OwnerIsUObject = 0;
     FField* Next = nullptr;
     FName NamePrivate{};
     int32_t FlagsPrivate = 0;
+    uint32_t FlagsPad = 0;
 };
 
-// UE 4.25+ / UE 5.x property node (inside UStruct::ChildProperties)
+// UE 4.25+ / UE 5.x property node (inside UStruct::ChildProperties; Offset_Internal is 0x4C on x64)
 struct FProperty : public FField {
     int32_t ArrayDim = 0;
     int32_t ElementSize = 0;

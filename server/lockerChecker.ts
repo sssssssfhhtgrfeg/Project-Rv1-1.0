@@ -832,9 +832,7 @@ function buildFallbackMeta(templateId: string, vaultItem?: LockerItem): Cosmetic
   const parts = templateId.split(':');
   const backendType = parts.length > 1 ? parts[0] : 'AthenaCharacter';
   const rawId = parts.length > 1 ? parts[1] : parts[0];
-  const category = vaultItem
-    ? backendTypeToCategory(backendType, templateId)
-    : backendTypeToCategory(backendType, templateId);
+  const category = backendTypeToCategory(backendType, templateId);
   const prettyName =
     vaultItem?.name ||
     rawId
@@ -980,25 +978,30 @@ async function importFromFortniteGg(
     );
   }
 
-  if (status === 403 || /Just a moment|cf-browser-verification|challenge-platform/i.test(html)) {
-    warnings.push(`Fortnite.gg Cloudflare protection blocked direct scrape for #${lockerId} (HTTP ${status || 403}). Loaded via Project R Fallback Vault.`);
+  const buildFallbackResult = (displayName: string) => {
     const vaultEntries = importFromAccountVault(index);
+    const entries =
+      vaultEntries.entries.length > 0
+        ? vaultEntries.entries
+        : Object.values(index.itemsById || {})
+            .slice(0, 300)
+            .map((m) => ({ meta: m, unlockedStyles: m.styleCount, isExclusiveHighlight: m.exclusive }));
     return {
-      displayName: `Fortnite.gg #${lockerId} (Synced Fallback)`,
+      displayName,
       accountLevel: 1000,
-      entries: vaultEntries.entries.length > 0 ? vaultEntries.entries : Object.values(index.itemsById || {}).slice(0, 300).map(m => ({ meta: m, unlockedStyles: m.styleCount, isExclusiveHighlight: m.exclusive })),
+      entries,
       warnings,
     };
+  };
+
+  if (status === 403 || /Just a moment|cf-browser-verification|challenge-platform/i.test(html)) {
+    warnings.push(`Fortnite.gg Cloudflare protection blocked direct scrape for #${lockerId} (HTTP ${status || 403}). Loaded via Project R Fallback Vault.`);
+    return buildFallbackResult(`Fortnite.gg #${lockerId} (Synced Fallback)`);
   }
 
   if (status >= 400) {
-    const vaultEntries = importFromAccountVault(index);
-    return {
-      displayName: `Fortnite.gg #${lockerId} (Synced Fallback)`,
-      accountLevel: 1000,
-      entries: vaultEntries.entries.length > 0 ? vaultEntries.entries : Object.values(index.itemsById || {}).slice(0, 300).map(m => ({ meta: m, unlockedStyles: m.styleCount, isExclusiveHighlight: m.exclusive })),
-      warnings: [`Fortnite.gg returned HTTP ${status}. Loaded via Project R Fallback Vault.`],
-    };
+    warnings.push(`Fortnite.gg returned HTTP ${status}. Loaded via Project R Fallback Vault.`);
+    return buildFallbackResult(`Fortnite.gg #${lockerId} (Synced Fallback)`);
   }
 
   const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
@@ -1007,13 +1010,7 @@ async function importFromFortniteGg(
 
   if (extracted.length === 0) {
     warnings.push(`No embedded cosmetic IDs were detected on Fortnite.gg locker #${lockerId}. Loaded via Project R Fallback Vault.`);
-    const vaultEntries = importFromAccountVault(index);
-    return {
-      displayName: titleName || `Fortnite.gg #${lockerId} (Synced Fallback)`,
-      accountLevel: 1000,
-      entries: vaultEntries.entries.length > 0 ? vaultEntries.entries : Object.values(index.itemsById || {}).slice(0, 300).map(m => ({ meta: m, unlockedStyles: m.styleCount, isExclusiveHighlight: m.exclusive })),
-      warnings,
-    };
+    return buildFallbackResult(titleName || `Fortnite.gg #${lockerId} (Synced Fallback)`);
   }
 
   const seen = new Set<string>();

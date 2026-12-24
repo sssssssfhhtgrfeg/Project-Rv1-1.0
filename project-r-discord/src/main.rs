@@ -1513,7 +1513,7 @@ async fn execute_slash_command(
                 ),
                 Err(_) => (
                     "Backend Offline".to_string(),
-                    "Start `ProjectR-Backend` to claim Save the World rewards (`type`: `{claim_type}`). No vault items were modified.".to_string(),
+                    format!("Start `ProjectR-Backend` to claim Save the World rewards (`type`: `{claim_type}`). No vault items were modified."),
                     COLOR_GOLD,
                 ),
             }
@@ -1598,6 +1598,42 @@ async fn execute_slash_command(
             COLOR_RED,
         ),
     }
+}
+
+fn load_portal_vault_entries(
+    cfg: &ProjectRConfig,
+    index: &std::collections::HashMap<String, locker_image::CosmeticMeta>,
+) -> (String, u32, Vec<locker_image::LockerRenderEntry>) {
+    let v = load_or_init_portal_vault(cfg);
+    let is_unlock_all = v["progressionMode"].as_str() == Some("unlock_all");
+    let mut items = Vec::new();
+    if is_unlock_all && !index.is_empty() {
+        for meta in index.values() {
+            items.push(locker_image::LockerRenderEntry {
+                unlocked_styles: meta.style_count,
+                meta: meta.clone(),
+            });
+        }
+    } else if let Some(arr) = v["grantedItems"].as_array() {
+        for it in arr {
+            if let Some(tid) = it["templateId"].as_str() {
+                let raw_id = tid.split(':').nth(1).unwrap_or(tid);
+                if let Some(meta) = index.get(&raw_id.to_lowercase()) {
+                    items.push(locker_image::LockerRenderEntry {
+                        unlocked_styles: meta.style_count,
+                        meta: meta.clone(),
+                    });
+                }
+            }
+        }
+    }
+    let display_name = v["displayName"].as_str().unwrap_or("ProjectRPlayer").to_string();
+    let battle_pass_level = if is_unlock_all {
+        v["battlePassLevel"].as_u64().unwrap_or(1000).max(1000) as u32
+    } else {
+        v["battlePassLevel"].as_u64().unwrap_or(1) as u32
+    };
+    (display_name, battle_pass_level, items)
 }
 
 async fn register_discord_slash_commands(
@@ -1948,74 +1984,10 @@ async fn run_discord_gateway_loop(
                                                 if let Ok(txt) = std::fs::read_to_string(default_athena) {
                                                     locker_image::parse_athena_profile_json(&txt, &index)
                                                 } else {
-                                                    let v = load_or_init_portal_vault(&cfg_clone);
-                                                    let is_unlock_all = v["progressionMode"].as_str() == Some("unlock_all");
-                                                    let mut items = Vec::new();
-                                                    if is_unlock_all && !index.is_empty() {
-                                                        for meta in index.values() {
-                                                            items.push(locker_image::LockerRenderEntry {
-                                                                unlocked_styles: meta.style_count,
-                                                                meta: meta.clone(),
-                                                            });
-                                                        }
-                                                    } else if let Some(arr) = v["grantedItems"].as_array() {
-                                                        for it in arr {
-                                                            if let Some(tid) = it["templateId"].as_str() {
-                                                                let raw_id = tid.split(':').nth(1).unwrap_or(tid);
-                                                                if let Some(meta) = index.get(&raw_id.to_lowercase()) {
-                                                                    items.push(locker_image::LockerRenderEntry {
-                                                                        unlocked_styles: meta.style_count,
-                                                                        meta: meta.clone(),
-                                                                    });
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    Ok((
-                                                        v["displayName"].as_str().unwrap_or("ProjectRPlayer").to_string(),
-                                                        if is_unlock_all {
-                                                            v["battlePassLevel"].as_u64().unwrap_or(1000).max(1000) as u32
-                                                        } else {
-                                                            v["battlePassLevel"].as_u64().unwrap_or(1) as u32
-                                                        },
-                                                        items,
-                                                    ))
+                                                    Ok(load_portal_vault_entries(&cfg_clone, &index))
                                                 }
                                             }
-                                            _ => {
-                                                let v = load_or_init_portal_vault(&cfg_clone);
-                                                let is_unlock_all = v["progressionMode"].as_str() == Some("unlock_all");
-                                                let mut items = Vec::new();
-                                                if is_unlock_all && !index.is_empty() {
-                                                    for meta in index.values() {
-                                                        items.push(locker_image::LockerRenderEntry {
-                                                            unlocked_styles: meta.style_count,
-                                                            meta: meta.clone(),
-                                                        });
-                                                    }
-                                                } else if let Some(arr) = v["grantedItems"].as_array() {
-                                                    for it in arr {
-                                                        if let Some(tid) = it["templateId"].as_str() {
-                                                            let raw_id = tid.split(':').nth(1).unwrap_or(tid);
-                                                            if let Some(meta) = index.get(&raw_id.to_lowercase()) {
-                                                                items.push(locker_image::LockerRenderEntry {
-                                                                    unlocked_styles: meta.style_count,
-                                                                    meta: meta.clone(),
-                                                                });
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                Ok((
-                                                    v["displayName"].as_str().unwrap_or("ProjectRPlayer").to_string(),
-                                                    if is_unlock_all {
-                                                        v["battlePassLevel"].as_u64().unwrap_or(1000).max(1000) as u32
-                                                    } else {
-                                                        v["battlePassLevel"].as_u64().unwrap_or(1) as u32
-                                                    },
-                                                    items,
-                                                ))
-                                            }
+                                            _ => Ok(load_portal_vault_entries(&cfg_clone, &index)),
                                         };
 
                                     match loaded {

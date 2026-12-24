@@ -151,6 +151,40 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
     ],
   },
   {
+    name: 'chapter',
+    description: 'Admin: jump directly to a Fortnite Chapter (1-8)',
+    type: 1,
+    category: 'Launcher',
+    example: '/chapter number:2',
+    options: [
+      {
+        name: 'number',
+        description: 'Chapter number (1 - 8)',
+        type: 4,
+        required: true,
+        min_value: 1,
+        max_value: 8,
+      },
+    ],
+  },
+  {
+    name: 'lockout',
+    description: 'Admin: lock Item Shop purchases for a duration (0 minutes clears lockout)',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/lockout minutes:60',
+    options: [
+      {
+        name: 'minutes',
+        description: 'Lockout duration in minutes (0 - 10080)',
+        type: 4,
+        required: true,
+        min_value: 0,
+        max_value: 10080,
+      },
+    ],
+  },
+  {
     name: 'launcher',
     description: 'Control or check ProjectR-Launcher.exe session, playlist, and AI bots',
     type: 1,
@@ -214,6 +248,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
         required: false,
         choices: [
           { name: 'Account', value: 'account' },
+          { name: 'Equipped Loadout (1:1)', value: 'equipped' },
           { name: 'Fortnite.gg ID/URL', value: 'fortnite_gg' },
           { name: 'athena.json', value: 'athena_json' },
         ],
@@ -231,6 +266,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
         required: false,
         choices: [
           { name: 'AK47 (1:1)', value: 'ak47' },
+          { name: 'AK47 Square Loadout Card', value: 'ak47_square' },
           { name: 'Fortnite.gg Grid', value: 'fortnite_gg' },
         ],
       },
@@ -401,6 +437,78 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
         description: 'Private LAN IP of host Mac/PC (e.g. 192.168.1.50) for Xbox Dev Mode or PS5',
         type: 3,
         required: false,
+      },
+    ],
+  },
+  {
+    name: 'presets',
+    description: 'Shows your BR locker presets.',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/presets',
+  },
+  {
+    name: 'backpack',
+    description: 'Shows your STW backpack inventory.',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/backpack',
+  },
+  {
+    name: 'claim',
+    description: 'Claim STW rewards, mission alerts, or reward caches',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/claim type:all',
+    options: [
+      {
+        name: 'type',
+        description: 'Claim type',
+        type: 3,
+        required: false,
+        choices: [
+          { name: 'All Rewards & Chests', value: 'all' },
+          { name: 'Mission Alerts', value: 'alerts' },
+          { name: 'Reward Caches', value: 'caches' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'stwshop',
+    description: 'Save the World daily shop and purchases',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/stwshop action:view',
+    options: [
+      {
+        name: 'action',
+        description: 'Shop action',
+        type: 3,
+        required: false,
+        choices: [
+          { name: 'View Shop', value: 'view' },
+          { name: 'Buy All Items', value: 'buyall' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'stw-quests',
+    description: 'Save the World quest log and details',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/stw-quests mode:view',
+    options: [
+      {
+        name: 'mode',
+        description: 'Quest action',
+        type: 3,
+        required: false,
+        choices: [
+          { name: 'View Quest Log', value: 'view' },
+          { name: 'Quest Details', value: 'detail' },
+        ],
       },
     ],
   },

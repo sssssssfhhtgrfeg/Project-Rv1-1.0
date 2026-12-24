@@ -21,18 +21,7 @@ pub fn verify_admin_secret(secret: &str) -> bool {
         Ok(val) if !val.is_empty() => val,
         _ => return false,
     };
-    constant_time_eq(secret.as_bytes(), expected.as_bytes())
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    let max_len = a.len().max(b.len());
-    let mut diff = (a.len() ^ b.len()) as u8;
-    for i in 0..max_len {
-        let ab = if i < a.len() { a[i] } else { 0 };
-        let bb = if i < b.len() { b[i] } else { 0 };
-        diff |= ab ^ bb;
-    }
-    diff == 0 && !a.is_empty()
+    project_r_shared::constant_time_eq(secret.as_bytes(), expected.as_bytes())
 }
 
 pub fn is_blocked_module_name(name: &str) -> bool {

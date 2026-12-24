@@ -281,6 +281,26 @@ pub fn detect_version_from_folder(build_folder: &Path) -> Option<String> {
             return Some(preset.version);
         }
     }
+    let normalized: String = text
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    for token in normalized.split_whitespace().rev() {
+        let candidate = token
+            .trim_start_matches("Release-")
+            .trim_start_matches(['v', 'V']);
+        if (candidate.contains('.') || candidate.to_ascii_uppercase().starts_with("OT"))
+            && is_supported_build_version(candidate)
+        {
+            return Some(candidate.to_string());
+        }
+    }
     None
 }
 
@@ -702,7 +722,7 @@ fn apply_projectr_env(
         .env("PROJECTR_SAVED_DIR", saved_suffix)
         .env("PROJECTR_PLAYLIST", playlist_id)
         .env("PROJECTR_HOST", host)
-        .env("PROJECTR_BIND_HOST", &cfg.network.bind_host)
+        .env("PROJECTR_BIND_HOST", cfg.bind_host())
         .env("PROJECTR_HTTP_PORT", cfg.network.http_eos_port.to_string())
         .env("PROJECTR_XMPP_PORT", cfg.network.xmpp_ws_port.to_string())
         .env("PROJECTR_UDP_PORT", cfg.network.gameserver_udp_port.to_string());

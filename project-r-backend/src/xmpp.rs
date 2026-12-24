@@ -251,7 +251,14 @@ async fn handle_xmpp_connection(
                                 }
                                 "iq" => {
                                     let iq_id = id.unwrap_or_else(|| "iq_1".to_string());
-                                    format!("<iq type='result' id='{iq_id}' from='projectr.local'/>")
+                                    if txt.contains("<bind") {
+                                        let user = authenticated_user.as_deref().unwrap_or("ProjectR_OfflineUser");
+                                        format!(
+                                            "<iq type='result' id='{iq_id}' from='projectr.local'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>{user}@projectr.local/ProjectR</jid></bind></iq>"
+                                        )
+                                    } else {
+                                        format!("<iq type='result' id='{iq_id}' from='projectr.local'/>")
+                                    }
                                 }
                                 "presence" => {
                                     if let Some(ref user) = authenticated_user {

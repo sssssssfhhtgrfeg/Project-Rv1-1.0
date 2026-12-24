@@ -4,6 +4,7 @@ import {
   isAuthorizedDiscordAdmin,
   isMutatingAdminCommand,
   mapChapterToBuildVersion,
+  runCommandAgainstVault,
 } from './discordGateway.ts';
 import {
   isPrivateLanIpv4,
@@ -94,6 +95,30 @@ test('isMutatingAdminCommand flags mutating commands and locker mode toggles onl
   assert.equal(isMutatingAdminCommand('locker', [{ name: 'theme', value: 'ak47' }]), false);
   assert.equal(isMutatingAdminCommand('status', []), false);
   assert.equal(isMutatingAdminCommand('shop', []), false);
+  assert.equal(isMutatingAdminCommand('presets', []), false);
+  assert.equal(isMutatingAdminCommand('backpack', []), false);
+  assert.equal(isMutatingAdminCommand('claim', []), false);
+  assert.equal(isMutatingAdminCommand('stwshop', []), false);
+  assert.equal(isMutatingAdminCommand('stw-quests', []), false);
+});
+
+test('runCommandAgainstVault handles presets, backpack, claim, stwshop, and stw-quests', () => {
+  const presets = runCommandAgainstVault('presets', [], 'tester');
+  assert.match(presets.title, /BR Locker Presets/);
+  assert.match(presets.description, /\*\*Outfit:\*\*/);
+
+  const backpack = runCommandAgainstVault('backpack', [], 'tester');
+  assert.match(backpack.title, /STW Backpack & Storage/);
+
+  const claim = runCommandAgainstVault('claim', [{ name: 'type', value: 'alerts' }], 'tester');
+  assert.match(claim.title, /Save the World Claim \(alerts\)/);
+
+  const stwshop = runCommandAgainstVault('stwshop', [{ name: 'action', value: 'view' }], 'tester');
+  assert.match(stwshop.title, /Save the World Shop \(view\)/);
+
+  const quests = runCommandAgainstVault('stw-quests', [{ name: 'mode', value: 'detail' }], 'tester');
+  assert.match(quests.title, /Save the World Quest Log/);
+  assert.match(quests.description, /Twine Peaks/);
 });
 
 test('mapChapterToBuildVersion maps Chapters 1–8 and rejects out-of-range values', () => {

@@ -12,13 +12,13 @@ use axum::{Json, Router};
 use chrono::Utc;
 use db::VaultStore;
 use project_r_shared::{
-    generate_device_engine_ini, is_dev_privileged, is_private_lan_ipv4, is_supported_build_version,
-    resolve_era_capability, season_num_from_version, supported_season_presets, AccountVault,
-    AdminLockerCommand, AdminModeToggleRequest, AdminSeasonRequest, CatalogFilterMode,
-    LauncherRemoteRequest, LauncherRemoteState, LockerV4Loadout, MatchRewardRequest, McpItem,
-    McpProfileChange, McpProfileId, McpResponse, ProjectRConfig, PurchaseCatalogRequest,
-    RefundMtxRequest, ShieldIntegrityReport, ShieldStatus, ShieldTelemetryEvent,
-    TargetDevicePlatform, VariantSelection, DEV_ROLE_LABEL,
+    constant_time_eq, generate_device_engine_ini, is_dev_privileged, is_private_lan_ipv4,
+    is_supported_build_version, resolve_era_capability, season_num_from_version,
+    supported_season_presets, AccountVault, AdminLockerCommand, AdminModeToggleRequest,
+    AdminSeasonRequest, CatalogFilterMode, LauncherRemoteRequest, LauncherRemoteState,
+    LockerV4Loadout, MatchRewardRequest, McpItem, McpProfileChange, McpProfileId, McpResponse,
+    ProjectRConfig, PurchaseCatalogRequest, RefundMtxRequest, ShieldIntegrityReport,
+    ShieldStatus, ShieldTelemetryEvent, TargetDevicePlatform, VariantSelection, DEV_ROLE_LABEL,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -52,17 +52,6 @@ struct AppState {
     remote_launcher: Arc<RwLock<LauncherRemoteState>>,
     target_device: Arc<RwLock<TargetDevicePlatform>>,
     lan_host_ip: Arc<RwLock<String>>,
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    let max_len = a.len().max(b.len());
-    let mut diff = (a.len() ^ b.len()) as u8;
-    for i in 0..max_len {
-        let ab = if i < a.len() { a[i] } else { 0 };
-        let bb = if i < b.len() { b[i] } else { 0 };
-        diff |= ab ^ bb;
-    }
-    diff == 0 && !a.is_empty()
 }
 
 fn verify_admin_header(headers: &HeaderMap) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
@@ -332,6 +321,8 @@ async fn content_pages(State(state): State<Arc<AppState>>) -> impl IntoResponse 
         .read()
         .map(|g| g.clone())
         .unwrap_or_else(|_| state.config.project.build_version.clone());
+    let season_num = season_num_from_version(&active_ver);
+    let lobby_stage = format!("season{season_num}");
     let mode_label = if state.config.project.mode.to_ascii_lowercase().contains("online") {
         "Online Multiplayer Mode"
     } else {
@@ -346,6 +337,27 @@ async fn content_pages(State(state): State<Arc<AppState>>) -> impl IntoResponse 
     Json(json!({
         "_title": "fortnite-game",
         "_activeDate": Utc::now(),
+        "dynamicbackgrounds": {
+            "_title": "dynamicbackgrounds",
+            "backgrounds": {
+                "backgrounds": [{
+                    "stage": lobby_stage,
+                    "_type": "DynamicBackground",
+                    "key": "lobby"
+                }]
+            }
+        },
+        "playlistinformation": {
+            "_title": "playlistinformation",
+            "playlist_info": {
+                "playlists": [
+                    { "image": "", "playlist_name": "Playlist_DefaultSolo", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_DefaultDuo", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_DefaultSquad", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_PlaygroundV2", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" }
+                ]
+            }
+        },
         "emergencynotice": {
             "news": {
                 "messages": [{
@@ -456,6 +468,86 @@ async fn rotate_shop_now(State(state): State<Arc<AppState>>) -> impl IntoRespons
     (StatusCode::OK, Json(serde_json::to_value(fresh).unwrap_or_default()))
 }
 
+fn apply_br_customization_slot(
+    attrs: &mut serde_json::Map<String, serde_json::Value>,
+    slot_name: &str,
+    item_to_slot: &str,
+    index: usize,
+) {
+    match slot_name {
+        "Character" => {
+            attrs.insert("favorite_character".to_string(), json!(item_to_slot));
+        }
+        "Backpack" => {
+            attrs.insert("favorite_backpack".to_string(), json!(item_to_slot));
+        }
+        "Pickaxe" => {
+            attrs.insert("favorite_pickaxe".to_string(), json!(item_to_slot));
+        }
+        "Glider" => {
+            attrs.insert("favorite_glider".to_string(), json!(item_to_slot));
+        }
+        "SkyDiveContrail" => {
+            attrs.insert("favorite_skydivecontrail".to_string(), json!(item_to_slot));
+        }
+        "MusicPack" => {
+            attrs.insert("favorite_musicpack".to_string(), json!(item_to_slot));
+        }
+        "LoadingScreen" => {
+            attrs.insert("favorite_loadingscreen".to_string(), json!(item_to_slot));
+        }
+        "Dance" => {
+            let arr = attrs
+                .entry("favorite_dance")
+                .or_insert_with(|| json!(vec![""; 6]));
+            if let Some(list) = arr.as_array_mut() {
+                while list.len() <= index {
+                    list.push(json!(""));
+                }
+                list[index] = json!(item_to_slot);
+            }
+        }
+        "ItemWrap" => {
+            let arr = attrs
+                .entry("favorite_itemwraps")
+                .or_insert_with(|| json!(vec![""; 7]));
+            if let Some(list) = arr.as_array_mut() {
+                while list.len() <= index {
+                    list.push(json!(""));
+                }
+                list[index] = json!(item_to_slot);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn mcp_profile_response(
+    vault: &AccountVault,
+    profile_id: McpProfileId,
+    notifications: Vec<serde_json::Value>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let Some(profile) = vault.profiles.get(profile_id.as_str()).cloned() else {
+        return api_error(
+            StatusCode::NOT_FOUND,
+            format!("Profile {} not found", profile_id.as_str()),
+        );
+    };
+    (
+        StatusCode::OK,
+        Json(json!({
+            "profileRevision": profile.rvn,
+            "profileId": profile.profile_id,
+            "profileChangesBaseRevision": profile.rvn.saturating_sub(1),
+            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile }],
+            "profileCommandRevision": profile.command_revision,
+            "serverTime": Utc::now(),
+            "notifications": notifications,
+            "responseVersion": 1
+        })),
+    )
+}
+
 async fn mcp_client_command(
     Path((account_id, operation)): Path<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
@@ -505,19 +597,10 @@ async fn mcp_client_command(
                         &account_id,
                         "ShopAI_Purchase",
                     ));
-                    let profile = vault.profiles.get(parsed_profile.as_str()).cloned().unwrap();
-                    (
-                        StatusCode::OK,
-                        Json(json!({
-                            "profileRevision": profile.rvn,
-                            "profileId": profile.profile_id,
-                            "profileChangesBaseRevision": profile.rvn.saturating_sub(1),
-                            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile }],
-                            "profileCommandRevision": profile.command_revision,
-                            "serverTime": Utc::now(),
-                            "notifications": [{ "type": "CatalogPurchase", "receipt": receipt }],
-                            "responseVersion": 1
-                        })),
+                    mcp_profile_response(
+                        &vault,
+                        parsed_profile,
+                        vec![json!({ "type": "CatalogPurchase", "receipt": receipt })],
                     )
                 }
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
@@ -540,19 +623,10 @@ async fn mcp_client_command(
                         &account_id,
                         "ShopAI_Refund",
                     ));
-                    let profile = vault.profiles.get(parsed_profile.as_str()).cloned().unwrap();
-                    (
-                        StatusCode::OK,
-                        Json(json!({
-                            "profileRevision": profile.rvn,
-                            "profileId": profile.profile_id,
-                            "profileChangesBaseRevision": profile.rvn.saturating_sub(1),
-                            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile }],
-                            "profileCommandRevision": profile.command_revision,
-                            "serverTime": Utc::now(),
-                            "notifications": [{ "type": "MtxRefund", "receipt": refunded }],
-                            "responseVersion": 1
-                        })),
+                    mcp_profile_response(
+                        &vault,
+                        parsed_profile,
+                        vec![json!({ "type": "MtxRefund", "receipt": refunded })],
                     )
                 }
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
@@ -613,20 +687,7 @@ async fn mcp_client_command(
                         &account_id,
                         "SetCosmeticLockerSlot",
                     ));
-                    let profile = vault.profiles.get(parsed_profile.as_str()).cloned().unwrap();
-                    (
-                        StatusCode::OK,
-                        Json(json!({
-                            "profileRevision": profile.rvn,
-                            "profileId": profile.profile_id,
-                            "profileChangesBaseRevision": profile.rvn.saturating_sub(1),
-                            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile }],
-                            "profileCommandRevision": profile.command_revision,
-                            "serverTime": Utc::now(),
-                            "notifications": [],
-                            "responseVersion": 1
-                        })),
-                    )
+                    mcp_profile_response(&vault, parsed_profile, Vec::new())
                 }
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
             }
@@ -647,30 +708,7 @@ async fn mcp_client_command(
                         let slot = entry.get("slotName").and_then(|v| v.as_str()).unwrap_or("");
                         let item_id = entry.get("itemToSlot").and_then(|v| v.as_str()).unwrap_or("");
                         let idx = entry.get("indexWithinSlot").and_then(|v| v.as_i64()).unwrap_or(0).max(0) as usize;
-                        match slot {
-                            "Character" => { attrs.insert("favorite_character".to_string(), json!(item_id)); }
-                            "Backpack" => { attrs.insert("favorite_backpack".to_string(), json!(item_id)); }
-                            "Pickaxe" => { attrs.insert("favorite_pickaxe".to_string(), json!(item_id)); }
-                            "Glider" => { attrs.insert("favorite_glider".to_string(), json!(item_id)); }
-                            "SkyDiveContrail" => { attrs.insert("favorite_skydivecontrail".to_string(), json!(item_id)); }
-                            "MusicPack" => { attrs.insert("favorite_musicpack".to_string(), json!(item_id)); }
-                            "LoadingScreen" => { attrs.insert("favorite_loadingscreen".to_string(), json!(item_id)); }
-                            "Dance" => {
-                                let arr = attrs.entry("favorite_dance").or_insert_with(|| json!(vec![""; 6]));
-                                if let Some(list) = arr.as_array_mut() {
-                                    while list.len() <= idx { list.push(json!("")); }
-                                    list[idx] = json!(item_id);
-                                }
-                            }
-                            "ItemWrap" => {
-                                let arr = attrs.entry("favorite_itemwraps").or_insert_with(|| json!(vec![""; 7]));
-                                if let Some(list) = arr.as_array_mut() {
-                                    while list.len() <= idx { list.push(json!("")); }
-                                    list[idx] = json!(item_id);
-                                }
-                            }
-                            _ => {}
-                        }
+                        apply_br_customization_slot(attrs, slot, item_id, idx);
                     }
                 }
                 athena.rvn += 1;
@@ -683,20 +721,7 @@ async fn mcp_client_command(
                         &account_id,
                         "BulkEquipBattleRoyaleCustomization",
                     ));
-                    let profile = vault.profiles.get(parsed_profile.as_str()).cloned().unwrap();
-                    (
-                        StatusCode::OK,
-                        Json(json!({
-                            "profileRevision": profile.rvn,
-                            "profileId": profile.profile_id,
-                            "profileChangesBaseRevision": profile.rvn.saturating_sub(1),
-                            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile }],
-                            "profileCommandRevision": profile.command_revision,
-                            "serverTime": Utc::now(),
-                            "notifications": [],
-                            "responseVersion": 1
-                        })),
-                    )
+                    mcp_profile_response(&vault, parsed_profile, Vec::new())
                 }
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
             }
@@ -723,30 +748,7 @@ async fn mcp_client_command(
                     .get_mut("athena")
                     .ok_or_else(|| "athena profile missing".to_string())?;
                 if let Some(attrs) = athena.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
-                    match slot_name {
-                        "Character" => { attrs.insert("favorite_character".to_string(), json!(item_to_slot)); }
-                        "Backpack" => { attrs.insert("favorite_backpack".to_string(), json!(item_to_slot)); }
-                        "Pickaxe" => { attrs.insert("favorite_pickaxe".to_string(), json!(item_to_slot)); }
-                        "Glider" => { attrs.insert("favorite_glider".to_string(), json!(item_to_slot)); }
-                        "SkyDiveContrail" => { attrs.insert("favorite_skydivecontrail".to_string(), json!(item_to_slot)); }
-                        "MusicPack" => { attrs.insert("favorite_musicpack".to_string(), json!(item_to_slot)); }
-                        "LoadingScreen" => { attrs.insert("favorite_loadingscreen".to_string(), json!(item_to_slot)); }
-                        "Dance" => {
-                            let arr = attrs.entry("favorite_dance").or_insert_with(|| json!(vec![""; 6]));
-                            if let Some(list) = arr.as_array_mut() {
-                                while list.len() <= index { list.push(json!("")); }
-                                list[index] = json!(item_to_slot);
-                            }
-                        }
-                        "ItemWrap" => {
-                            let arr = attrs.entry("favorite_itemwraps").or_insert_with(|| json!(vec![""; 7]));
-                            if let Some(list) = arr.as_array_mut() {
-                                while list.len() <= index { list.push(json!("")); }
-                                list[index] = json!(item_to_slot);
-                            }
-                        }
-                        _ => {}
-                    }
+                    apply_br_customization_slot(attrs, slot_name, &item_to_slot, index);
                 }
                 athena.rvn += 1;
                 athena.command_revision += 1;
@@ -758,20 +760,7 @@ async fn mcp_client_command(
                         &account_id,
                         "EquipBattleRoyaleCustomization",
                     ));
-                    let profile = vault.profiles.get(parsed_profile.as_str()).cloned().unwrap();
-                    (
-                        StatusCode::OK,
-                        Json(json!({
-                            "profileRevision": profile.rvn,
-                            "profileId": profile.profile_id,
-                            "profileChangesBaseRevision": profile.rvn.saturating_sub(1),
-                            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile }],
-                            "profileCommandRevision": profile.command_revision,
-                            "serverTime": Utc::now(),
-                            "notifications": [],
-                            "responseVersion": 1
-                        })),
-                    )
+                    mcp_profile_response(&vault, parsed_profile, Vec::new())
                 }
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
             }
@@ -797,22 +786,7 @@ async fn mcp_client_command(
                 Ok(())
             });
             match updated {
-                Ok(vault) => {
-                    let profile = vault.profiles.get(parsed_profile.as_str()).cloned().unwrap();
-                    (
-                        StatusCode::OK,
-                        Json(json!({
-                            "profileRevision": profile.rvn,
-                            "profileId": profile.profile_id,
-                            "profileChangesBaseRevision": profile.rvn.saturating_sub(1),
-                            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile }],
-                            "profileCommandRevision": profile.command_revision,
-                            "serverTime": Utc::now(),
-                            "notifications": [],
-                            "responseVersion": 1
-                        })),
-                    )
-                }
+                Ok(vault) => mcp_profile_response(&vault, parsed_profile, Vec::new()),
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
             }
         }
@@ -843,22 +817,7 @@ async fn mcp_client_command(
                 Ok(())
             });
             match updated {
-                Ok(vault) => {
-                    let profile = vault.profiles.get(parsed_profile.as_str()).cloned().unwrap();
-                    (
-                        StatusCode::OK,
-                        Json(json!({
-                            "profileRevision": profile.rvn,
-                            "profileId": profile.profile_id,
-                            "profileChangesBaseRevision": profile.rvn.saturating_sub(1),
-                            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile }],
-                            "profileCommandRevision": profile.command_revision,
-                            "serverTime": Utc::now(),
-                            "notifications": [],
-                            "responseVersion": 1
-                        })),
-                    )
-                }
+                Ok(vault) => mcp_profile_response(&vault, parsed_profile, Vec::new()),
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
             }
         }
@@ -880,22 +839,7 @@ async fn mcp_client_command(
                 Ok(())
             });
             match updated {
-                Ok(vault) => {
-                    let profile = vault.profiles.get(parsed_profile.as_str()).cloned().unwrap();
-                    (
-                        StatusCode::OK,
-                        Json(json!({
-                            "profileRevision": profile.rvn,
-                            "profileId": profile.profile_id,
-                            "profileChangesBaseRevision": profile.rvn.saturating_sub(1),
-                            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile }],
-                            "profileCommandRevision": profile.command_revision,
-                            "serverTime": Utc::now(),
-                            "notifications": [],
-                            "responseVersion": 1
-                        })),
-                    )
-                }
+                Ok(vault) => mcp_profile_response(&vault, parsed_profile, Vec::new()),
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
             }
         }
@@ -915,58 +859,11 @@ async fn mcp_client_command(
                 Ok(())
             });
             match updated {
-                Ok(vault) => {
-                    let profile = vault.profiles.get(parsed_profile.as_str()).cloned().unwrap();
-                    (
-                        StatusCode::OK,
-                        Json(json!({
-                            "profileRevision": profile.rvn,
-                            "profileId": profile.profile_id,
-                            "profileChangesBaseRevision": profile.rvn.saturating_sub(1),
-                            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile }],
-                            "profileCommandRevision": profile.command_revision,
-                            "serverTime": Utc::now(),
-                            "notifications": [],
-                            "responseVersion": 1
-                        })),
-                    )
-                }
+                Ok(vault) => mcp_profile_response(&vault, parsed_profile, Vec::new()),
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
             }
         }
-        "ClaimMfaEnabled" | "ClientQuestLogin" | "QueryProfile" | "UpdateQuestClientObjectives" | "ClaimQuestReward" => {
-            let vault = match state.store.get_or_create_account(&account_id, "ProjectRUser") {
-                Ok(v) => v,
-                Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
-            };
-            let Some(mut profile) = vault.profiles.get(parsed_profile.as_str()).cloned() else {
-                return api_error(StatusCode::NOT_FOUND, "Profile not found");
-            };
-            profile.version = client_ver.clone();
-            if parsed_profile == McpProfileId::Athena {
-                if let Some(attrs) = profile.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
-                    attrs.insert("season_num".to_string(), json!(client_season));
-                }
-            }
-            let resp = McpResponse {
-                profile_revision: profile.rvn,
-                profile_id: profile.profile_id.clone(),
-                profile_changes_base_revision: profile.rvn,
-                profile_changes: vec![McpProfileChange {
-                    change_type: "fullProfileUpdate".to_string(),
-                    item_id: None,
-                    item: None,
-                    name: Some("profile".to_string()),
-                    value: Some(serde_json::to_value(&profile).unwrap_or_default()),
-                }],
-                profile_command_revision: profile.command_revision,
-                server_time: Utc::now(),
-                multi_update: Vec::new(),
-                notifications: Vec::new(),
-                response_version: 1,
-            };
-            (StatusCode::OK, Json(serde_json::to_value(resp).unwrap_or_default()))
-        }
+        // Standard read/quest profile operations (ClaimMfaEnabled, ClientQuestLogin, QueryProfile, UpdateQuestClientObjectives, ClaimQuestReward, etc.)
         _ => {
             let vault = match state.store.get_or_create_account(&account_id, "ProjectRUser") {
                 Ok(v) => v,
@@ -2394,6 +2291,28 @@ async fn matchmaking_session_join(Path(session_id): Path<String>) -> impl IntoRe
     Json(json!({ "joined": true, "sessionId": session_id }))
 }
 
+async fn storefront_keychain() -> impl IntoResponse {
+    Json(json!([]))
+}
+
+async fn privacy_account(Path(account_id): Path<String>) -> impl IntoResponse {
+    Json(json!({
+        "accountId": account_id,
+        "optOutOfPublicLeaderboards": false
+    }))
+}
+
+async fn socialban_account() -> impl IntoResponse {
+    Json(json!({
+        "bans": [],
+        "warnings": []
+    }))
+}
+
+async fn account_receipts() -> impl IntoResponse {
+    Json(json!([]))
+}
+
 fn build_http_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -2415,12 +2334,16 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/fortnite/api/game/v2/enabled_features", get(enabled_features_stub))
         .route("/fortnite/api/game/v2/tryPlayOnPlatform/account/:account_id", post(try_play_on_platform))
         .route("/fortnite/api/game/v2/grant_access/:account_id", post(grant_access_stub))
+        .route("/fortnite/api/game/v2/privacy/account/:account_id", get(privacy_account))
+        .route("/fortnite/api/receipts/v1/account/:account_id/receipts", get(account_receipts))
+        .route("/socialban/api/public/v1/:account_id", get(socialban_account))
         .route("/fortnite/api/calendar/v1/timeline", get(calendar_timeline))
         .route("/content/api/pages/fortnite-game", get(content_pages))
         .route("/fortnite/api/cloudstorage/system", get(cloudstorage_system))
         .route("/fortnite/api/cloudstorage/system/config", get(cloudstorage_system_config))
         .route("/fortnite/api/cloudstorage/user/:account_id", get(cloudstorage_user))
         .route("/fortnite/api/storefront/v2/catalog", get(storefront_catalog))
+        .route("/fortnite/api/storefront/v2/keychain", get(storefront_keychain))
         .route("/friends/api/public/friends/:account_id", get(friends_list_empty))
         .route("/friends/api/public/blocklist/:account_id", get(friends_list_empty))
         .route("/friends/api/public/list/fortnite/:account_id/recentPlayers", get(friends_list_empty))

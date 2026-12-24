@@ -172,7 +172,7 @@ export function isAuthorizedDiscordAdmin(
   return !ownerId && !devIdsRaw;
 }
 
-function runCommandAgainstVault(
+export function runCommandAgainstVault(
   commandName: string,
   options: InteractionOption[],
   invoker: string,
@@ -482,6 +482,72 @@ function runCommandAgainstVault(
         ]
           .filter(Boolean)
           .join('\n'),
+        color: COLOR_GREEN,
+      };
+    }
+
+    case 'presets': {
+      const v = getVault();
+      return {
+        title: `BR Locker Presets — ${v.displayName}`,
+        description: [
+          `**Outfit:** \`${v.equipped.character}\``,
+          `**Back Bling:** \`${v.equipped.backpack}\``,
+          `**Pickaxe:** \`${v.equipped.pickaxe}\``,
+          `**Glider:** \`${v.equipped.glider}\``,
+          `**Emote:** \`${v.equipped.emote}\``,
+          `**Wrap:** \`${v.equipped.wrap}\``,
+        ].join('\n'),
+        color: COLOR_GOLD,
+      };
+    }
+
+    case 'backpack': {
+      const v = getVault();
+      return {
+        title: `STW Backpack & Storage — PL ${v.stwPowerLevel}`,
+        description: [
+          `**Twine Peaks:** \`${v.stwTwinePeaksUnlocked ? 'Unlocked' : 'Locked'}\``,
+          `**Completed Missions:** \`${v.stats.stwMissionsCompleted.toLocaleString()}\``,
+          `**Tracked Vault Items:** \`${v.grantedItems.length.toLocaleString()}\` | **V-Bucks:** \`${v.vbucks.toLocaleString()}\``,
+        ].join('\n'),
+        color: COLOR_GOLD,
+      };
+    }
+
+    case 'claim': {
+      const claimType = optStr(options, 'type') || 'all';
+      const v = getVault();
+      return {
+        title: `Save the World Claim (${claimType})`,
+        description: `Checked pending \`${claimType}\` STW rewards at **PL ${v.stwPowerLevel}**. Connect \`ProjectR-Backend\` on port \`3551\` to claim live mission alerts and caches.`,
+        color: COLOR_GOLD,
+      };
+    }
+
+    case 'stwshop': {
+      const action = optStr(options, 'action') || 'view';
+      const v = getVault();
+      return {
+        title: `Save the World Shop (${action})`,
+        description: `**V-Bucks Balance:** \`${v.vbucks.toLocaleString()}\` | **Active Catalog Offers:** \`${v.shopOffers.length}\``,
+        color: COLOR_GOLD,
+      };
+    }
+
+    case 'stw-quests': {
+      const mode = optStr(options, 'mode') || 'view';
+      const v = getVault();
+      const missions = STW_MISSIONS.slice(0, mode === 'detail' ? 5 : 3).map(
+        (m) => `• **${m.zone}**: ${m.missionName} (\`+${m.vbucksReward} V-Bucks\`)`,
+      );
+      return {
+        title: `Save the World Quest Log — PL ${v.stwPowerLevel}`,
+        description: [
+          `**Completed Missions:** \`${v.stats.stwMissionsCompleted}\` | **Twine Peaks:** \`${v.stwTwinePeaksUnlocked ? 'Unlocked' : 'Locked'}\``,
+          '',
+          ...missions,
+        ].join('\n'),
         color: COLOR_GREEN,
       };
     }

@@ -3,12 +3,41 @@ name: Build Project R (OT1 – v44.10 Release)
 on:
   push:
     branches: [ main ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  verify-web-and-cpp:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Project R
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Web & Relay Dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript Lint & Vite Build
+        run: |
+          npm run lint
+          npm run build
+
+      - name: Run Node Test Suite
+        run: npx --yes tsx --test server/*.test.ts
+
+      - name: Compile & Run C++20 Self-Hosted AI Tests
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -Iproject-r-gameserver project-r-gameserver/tests/boss_vendor_ai_test.cpp -o /tmp/boss_vendor_ai_test
+          /tmp/boss_vendor_ai_test
+
   build-windows:
     runs-on: windows-latest
     steps:
@@ -28,8 +57,10 @@ jobs:
       - name: Setup MSVC C++ Build Tools
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Build Rust Workspace
-        run: cargo build --release --workspace
+      - name: Test & Build Rust Workspace
+        run: |
+          cargo test --workspace
+          cargo build --release --workspace
 
       - name: Build Backport Studio (.NET)
         run: dotnet publish project-r-backporter/project-r-backporter.csproj -c Release -r win-x64 --self-contained false -o dist/backporter
@@ -50,6 +81,8 @@ jobs:
           Copy-Item "project-r-gameserver\x64\Release\ProjectR_GS.dll" "release_pkg\"
           Copy-Item -Recurse "dist\backporter\*" "release_pkg\"
           Copy-Item "ProjectR.example.toml" "release_pkg\ProjectR.toml"
+          Copy-Item "eras.toml" "release_pkg\"
+          Copy-Item "README.md" "release_pkg\"
           Copy-Item "installers\Install-ProjectR.bat" "release_pkg\"
           Copy-Item "TROUBLESHOOTING.md" "release_pkg\"
           Compress-Archive -Path "release_pkg\*" -DestinationPath "ProjectR-Windows-x64.zip" -Force
@@ -91,6 +124,8 @@ jobs:
               -output "release_mac/$bin"
           done
           cp ProjectR.example.toml release_mac/ProjectR.toml
+          cp eras.toml release_mac/
+          cp README.md release_mac/
           cp TROUBLESHOOTING.md release_mac/
           cp installers/Install-ProjectR.command release_mac/
           chmod +x release_mac/Install-ProjectR.command
@@ -118,12 +153,15 @@ jobs:
         with:
           targets: x86_64-unknown-linux-gnu
 
-      - name: Build Linux Desktop & Steam Deck Binaries
+      - name: Test & Build Linux Desktop & Steam Deck Binaries
         run: |
+          cargo test --workspace
           cargo build --release --workspace
           mkdir -p release_linux/ProjectR_Data
           cp target/release/ProjectR-Launcher target/release/ProjectR-Backend target/release/ProjectR-Bot target/release/libProjectR_Hook.so release_linux/
           cp ProjectR.example.toml release_linux/ProjectR.toml
+          cp eras.toml release_linux/
+          cp README.md release_linux/
           cp TROUBLESHOOTING.md release_linux/
           cp installers/install-projectr.sh release_linux/
           chmod +x release_linux/install-projectr.sh
@@ -136,7 +174,8 @@ jobs:
           path: ProjectR-Linux-x64.tar.gz
 
   publish-release:
-    needs: [ build-windows, build-macos, build-linux ]
+    if: github.event_name != 'pull_request'
+    needs: [ verify-web-and-cpp, build-windows, build-macos, build-linux ]
     runs-on: ubuntu-latest
     steps:
       - name: Download All Built Artifacts

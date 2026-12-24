@@ -500,6 +500,16 @@ pub fn supported_season_presets() -> Vec<SeasonPreset> {
             default_playlist: "Playlist_DefaultSolo".to_string(),
         },
         SeasonPreset {
+            version: "13.40".to_string(),
+            season_num: 13,
+            label: "Chapter 2 Season 3 (v13.40)".to_string(),
+            engine_label: "UE 4.25".to_string(),
+            ue_generation: UeGeneration::Ue4Late,
+            uses_locker_v4: false,
+            uses_iostore: false,
+            default_playlist: "Playlist_DefaultSolo".to_string(),
+        },
+        SeasonPreset {
             version: "12.61".to_string(),
             season_num: 12,
             label: "Chapter 2 Season 2 (v12.61)".to_string(),
@@ -1682,4 +1692,42 @@ pub struct LauncherRemoteRequest {
     pub target_device: Option<TargetDevicePlatform>,
     pub lan_host_ip: Option<String>,
     pub requested_by: Option<String>,
+}
+
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let max_len = a.len().max(b.len());
+    let mut diff = (a.len() ^ b.len()) as u8;
+    for i in 0..max_len {
+        let ab = if i < a.len() { a[i] } else { 0 };
+        let bb = if i < b.len() { b[i] } else { 0 };
+        diff |= ab ^ bb;
+    }
+    diff == 0 && !a.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constant_time_eq_validates_exact_non_empty_secrets() {
+        assert!(constant_time_eq(b"secret123", b"secret123"));
+        assert!(!constant_time_eq(b"secret123", b"secret124"));
+        assert!(!constant_time_eq(b"short", b"longer_secret"));
+        assert!(!constant_time_eq(b"", b""));
+    }
+
+    #[test]
+    fn build_version_and_lan_ip_validation() {
+        assert!(is_supported_build_version("OT1"));
+        assert!(is_supported_build_version("13.40"));
+        assert!(is_supported_build_version("v44.10"));
+        assert!(!is_supported_build_version("99.00"));
+        assert_eq!(parse_major_minor("13.40"), (13, 40));
+
+        assert!(is_private_lan_ipv4("127.0.0.1"));
+        assert!(is_private_lan_ipv4("192.168.1.50"));
+        assert!(is_private_lan_ipv4("10.0.0.12"));
+        assert!(!is_private_lan_ipv4("8.8.8.8"));
+    }
 }
