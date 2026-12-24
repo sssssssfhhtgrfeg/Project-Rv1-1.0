@@ -106,12 +106,6 @@ On **Windows**, run `.\ProjectR-Launcher.exe` to detect your build, export devic
 
 ---
 
-## 🤖 Optional AI & Admin Env Vars (`.env`)
-
-- `DISCORD_OWNER_ID` / `PROJECTR_DEV_DISCORD_IDS` — authorizes mutating Discord slash commands and `[EPIC] carmiela` dev role parity.
-- `PROJECTR_ADMIN_SECRET` — shared secret sent via `X-ProjectR-Admin-Secret` for protected admin endpoints.
-- `PROJECTR_VOICE_SECRET` — optional HMAC-SHA256 signing secret (16+ chars) for `/api/voice/*` and `/ws/voice` room tokens (uses an ephemeral random key per process when unset).
-- `GEMINI_API_KEY`, `GEMINI_MODEL_AUDIT`, `GEMINI_THINKING_LEVEL`, `GEMINI_MODEL_FAST`, `GEMINI_MODEL_FALLBACK` — optional Google AI Studio / Gemini Helium audit configuration.
 
 ---
 
