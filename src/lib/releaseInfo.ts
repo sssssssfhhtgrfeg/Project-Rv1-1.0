@@ -21,8 +21,8 @@ export const PROJECT_SITES: ProjectSiteLink[] = [
   {
     id: 'shared_portal',
     shortLabel: 'Shared Site',
-    label: 'Shared Multiplayer Portal',
-    description: 'Hosted web portal for squad setup, Locker V4 sync, and Discord OAuth linking.',
+    label: 'Online Multiplayer Portal',
+    description: 'Hosted online portal for squad parties, LAN rooms, online_vault.redb sync, and Discord OAuth.',
     url: 'https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app',
     external: true,
   },
@@ -30,15 +30,15 @@ export const PROJECT_SITES: ProjectSiteLink[] = [
     id: 'dev_portal',
     shortLabel: 'Dev Preview',
     label: 'Development Preview',
-    description: 'Live development preview build of the Project R web portal.',
+    description: 'Live development preview build of upcoming Project R web portal features.',
     url: 'https://ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app',
     external: true,
   },
   {
     id: 'local_portal',
     shortLabel: 'Local :3000',
-    label: 'Offline / LAN Web Portal',
-    description: 'Self-hosted portal on localhost:3000 (EOS :3551, XMPP :3552, Match/Creative :7777).',
+    label: 'Offline Single-Player Portal',
+    description: 'Self-hosted local portal on 127.0.0.1:3000 (Backend :3551, XMPP :3552, Match/Creative :7777).',
     url: 'http://127.0.0.1:3000',
     external: true,
   },
@@ -69,10 +69,10 @@ export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   },
   {
     id: 'updater-ai-voice',
-    kicker: 'Updater · C++20 AI · Voice Relay',
-    title: 'Verified Updates, BT AI & Squad Voice',
+    kicker: 'Updater · Merged C++20 AI · Voice Relay',
+    title: 'Verified Updates, Merged BT AI & Squad Voice',
     summary:
-      'Opt-in Check for Updates against GitHub Releases with SHA256SUMS.txt verification, C++20 /MT Boss/Vendor BT combat & vending, and zero-dependency /ws/voice HMAC squad audio.',
+      'Opt-in Check for Updates with SHA256SUMS.txt verification; launching Fortnite merges our C++20 BT AI with Epic native .uasset controllers and NavMesh; and zero-dependency /ws/voice squad audio.',
   },
 ];
 

@@ -5,6 +5,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileText,
   Gamepad2,
   Link2,
   LogOut,
@@ -447,7 +448,7 @@ const CATEGORY_TO_SLOT: Partial<Record<LockerItem['category'], keyof EquippedLoa
   Vehicle: 'vehicle',
 };
 
-type ActiveView = 'download' | 'locker-stats' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map';
+type ActiveView = 'download' | 'locker-stats' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix';
 type CommandCategoryFilter = 'All' | SlashCommandSpec['category'];
 type LockerCategoryFilter = 'All' | LockerItem['category'];
 
@@ -1045,6 +1046,18 @@ export default function App() {
               <ShieldCheck className="w-4 h-4 shrink-0 text-white" />
               <span className="truncate">Suite Architecture</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('scope-matrix')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                activeView === 'scope-matrix'
+                  ? 'bg-zinc-900 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50'
+              }`}
+            >
+              <FileText className="w-4 h-4 shrink-0 text-white" />
+              <span className="truncate">Scope &amp; Exclusions</span>
+            </button>
           </nav>
         </div>
 
@@ -1099,7 +1112,9 @@ export default function App() {
                       ? `Launcher & Fortnite Slash Commands (${slashCommands.length || 19})`
                       : activeView === 'devices'
                         ? 'Hardware Tutorials: Windows, Linux, Mac (M1–M6+), Handhelds, Xbox & PS5'
-                        : 'Suite Binaries & Loopback Ports'}
+                        : activeView === 'scope-matrix'
+                          ? 'Scope & Exclusions Matrix (Implemented vs. Live-Service Limits)'
+                          : 'Suite Binaries & Loopback Ports'}
             </span>
           </div>
 
@@ -2816,6 +2831,112 @@ export default function App() {
                   </div>
                 </div>
               )}
+            </section>
+          ) : activeView === 'scope-matrix' ? (
+            <section className="space-y-5">
+              <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 space-y-3">
+                <h2 className="text-base font-semibold text-white">Scope &amp; Exclusions Matrix (Implemented vs. Live-Service Limits)</h2>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Project R is a fully self-hosted preservation suite for Fortnite (<span className="font-mono text-zinc-200">OT1</span> through <span className="font-mono text-zinc-200">v44.10+</span>). Below is a clear breakdown of what works in-game when launched, what is intentionally excluded due to proprietary corporate live-service limitations, and why those limitations exist.
+                </p>
+              </div>
+
+              <div className="border border-zinc-800 bg-zinc-950 rounded-lg overflow-hidden">
+                <div className="px-5 py-3 border-b border-zinc-800 bg-zinc-950/40">
+                  <h3 className="text-xs font-semibold text-white uppercase tracking-wider">Feature Support &amp; Technical Limitations</h3>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-400 bg-zinc-950/30">
+                        <th className="py-2.5 px-5 font-medium">Feature Area</th>
+                        <th className="py-2.5 px-4 font-medium">Status</th>
+                        <th className="py-2.5 px-5 font-medium">How Launching Works / Why It Is Excluded</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-800/70 text-xs">
+                      <tr className="hover:bg-zinc-900/30">
+                        <td className="py-3 px-5 font-medium text-white">Multi-Era HTTP/EOS MCP + XMPP</td>
+                        <td className="py-3 px-4 text-white font-medium">Implemented</td>
+                        <td className="py-3 px-5 text-zinc-300">Fully operational when launching the game. Local loopback server (:3551 / :3552) handles auth, EOS ticketing, and isolated redb 2.1 vaults without internet.</td>
+                      </tr>
+                      <tr className="hover:bg-zinc-900/30">
+                        <td className="py-3 px-5 font-medium text-white">Creative 1.0 &amp; Playground LTM Fallback</td>
+                        <td className="py-3 px-4 text-white font-medium">Implemented</td>
+                        <td className="py-3 px-5 text-zinc-300">Fully operational in-game. Ships with 4 default starter maps (<span className="font-mono text-zinc-200">1111-1111-1111</span> through <span className="font-mono text-zinc-200">4444-4444-4444</span>), `.rv1map` ZIP sharing, and auto-save.</td>
+                      </tr>
+                      <tr className="hover:bg-zinc-900/30">
+                        <td className="py-3 px-5 font-medium text-white">Locker V4 &amp; ShopAI Bundle Pricing</td>
+                        <td className="py-3 px-4 text-white font-medium">Implemented</td>
+                        <td className="py-3 px-5 text-zinc-300">Fully operational. Grants cosmetics and calculates partial-ownership bundle math instantly via portal or Discord bot without needing the game open.</td>
+                      </tr>
+                      <tr className="hover:bg-zinc-900/30">
+                        <td className="py-3 px-5 font-medium text-white">C++20 Gameserver &amp; Bot Lobbies</td>
+                        <td className="py-3 px-4 text-white font-medium">Implemented</td>
+                        <td className="py-3 px-5 text-zinc-300">Fully operational at 60 Hz (:7777 UDP). Manages storm circles, bot pathfinding, and weapon stats in solo and LAN squad matches.</td>
+                      </tr>
+                      <tr className="hover:bg-zinc-900/30">
+                        <td className="py-3 px-5 font-medium text-white">UEFN Live Discovery &amp; CDN Streaming</td>
+                        <td className="py-3 px-4 text-red-400 font-medium">[LIVE-SERVICE EXCLUDED]</td>
+                        <td className="py-3 px-5 text-zinc-400">
+                          <span className="text-white font-medium">Why it wasn't possible:</span> Requires Epic's proprietary cloud discovery APIs and cryptographic signature keys to stream `.utoc`/`.ucas` asset packs over official CDNs. <span className="text-zinc-300 block mt-1">Workaround:</span> Replaced with our zero-CDN self-hosted Creative 1.0 &amp; Playground fallback engine with portable `.rv1map` ZIP blueprints.
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-zinc-900/30">
+                        <td className="py-3 px-5 font-medium text-white">Boss / Vendor Behavior-Tree AI</td>
+                        <td className="py-3 px-4 text-white font-medium">Implemented (Merged in Client)</td>
+                        <td className="py-3 px-5 text-zinc-300">
+                          <span className="text-white font-semibold">Launching Fortnite merges both systems and makes Epic's system work!</span> In-process <span className="font-mono text-zinc-200">ProjectR_GS.dll</span> hooks into live <span className="font-mono text-zinc-200">FortAthenaAIBotController</span> and <span className="font-mono text-zinc-200">FortAIPawn</span> objects, bridging our C++20 BT evaluator (<span className="font-mono text-zinc-200">boss_vendor_ai.hpp</span>) directly with the client's native <span className="font-mono text-zinc-200">.uasset</span> animations, audio, NavMesh pathfinding, gold-bar vendor transactions, and keycard/mythic loot drops in live matches.
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-zinc-900/30">
+                        <td className="py-3 px-5 font-medium text-white">Commercial Vivox / EOS Cloud SFU Voice Servers</td>
+                        <td className="py-3 px-4 text-red-400 font-medium">[LIVE-SERVICE EXCLUDED]</td>
+                        <td className="py-3 px-5 text-zinc-400">
+                          <span className="text-white font-medium">Why it wasn't possible:</span> Proprietary enterprise corporate voice infrastructure. <span className="text-zinc-300 block mt-1">Workaround:</span> Replaced with our zero-dependency self-hosted WebSocket/Opus voice relay (`server/voiceRelay.ts`).
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Online vs Offline Site Comparison Card */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-white">Offline Single-Player Site &amp; State</h3>
+                    <span className="text-[11px] font-mono text-zinc-300 px-2 py-0.5 rounded border border-zinc-800 bg-black">
+                      127.0.0.1:3000
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    Designed for pure local solo play with zero internet required. Powered by <span className="font-mono text-zinc-200">offline_vault.redb</span>.
+                  </p>
+                  <ul className="text-xs text-zinc-300 space-y-2 list-disc pl-4">
+                    <li><strong className="text-white">Launching the game:</strong> Automatically merges Project R&apos;s C++20 engine with Epic&apos;s in-engine <span className="font-mono text-zinc-200">.uasset</span> controllers, NavMesh, and boss spawns.</li>
+                    <li><strong className="text-white">Locker &amp; Progression:</strong> Unlock All and Progression modes modify local vaults with zero risk to multiplayer saves.</li>
+                    <li><strong className="text-white">Creative 1.0:</strong> Hub and 16 portals load and save locally with 12-digit codes and instant auto-save.</li>
+                  </ul>
+                </div>
+
+                <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-white">Online Multiplayer Site &amp; State</h3>
+                    <span className="text-[11px] font-mono text-zinc-300 px-2 py-0.5 rounded border border-zinc-800 bg-black">
+                      Hosted / LAN IP
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    Designed for squad play, LAN parties, and voice relay. Powered by <span className="font-mono text-zinc-200">online_vault.redb</span>.
+                  </p>
+                  <ul className="text-xs text-zinc-300 space-y-2 list-disc pl-4">
+                    <li><strong className="text-white">Strict Isolation:</strong> Offline modifications do not leak into online multiplayer, keeping shared lobbies fair and clean.</li>
+                    <li><strong className="text-white">Voice &amp; Squads:</strong> Self-hosted HMAC Opus/PCM voice chat room relay (<span className="font-mono text-zinc-200">/ws/voice</span>) connects friends directly.</li>
+                    <li><strong className="text-white">Shared Creative:</strong> Friends can enter your island codes or shared Hub portals across home LAN or VPN.</li>
+                  </ul>
+                </div>
+              </div>
             </section>
           ) : (
             <section className="border border-zinc-800 bg-zinc-950 rounded-lg overflow-hidden">

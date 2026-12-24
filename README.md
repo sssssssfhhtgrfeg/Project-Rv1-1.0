@@ -291,8 +291,26 @@ Xbox consoles connect over your home LAN to a **Windows, Mac, or Linux Host** ru
 | Discord Bot + AK47 1080×1080 Equipped Loadout Card | **Implemented** | Admin-gated mutating commands (`/chapter`, `/season`, `/grant`, `/lockout`, `/vbucks`, `/peely`, `/platform`, `/locker mode`). |
 | UEFN Island Discovery & CDN | **Implemented (Zero-CDN Creative 1.0 & Playground LTM)** | Replaces live-service CDN with portable `actors_msgpack` blueprints, four built-in starter maps (`1111-1111-1111` 1v1 Build Reset, `2222-2222-2222` Tilted Zone Wars, `3333-3333-3333` Box Fight, `4444-4444-4444` Aim/Edit Course), `.rv1map` ZIP archive sharing, and isolated `redb` 2.1 vaults. |
 | On-Island Creative Phone & Live Devices | **Implemented (Self-Hosted)** | Cross-era Creative 1.0 (`v7.00`–`v44.10+`): Hub + 16 portals, `WID_CreativeTool`, Flight/Phase, Playset/Gallery/Prefab spawning, top 25 interactive devices, Channels `1–300` + Direct Event Binding, `AFortMinigame` Start/End/Reset loop, build-aware `.pak`/`.utoc` scanning, `12`-digit `XXXX-XXXX-XXXX` codes, and isolated `redb 2.1` persistence (`offline_vault.redb` / `online_vault.redb`). |
-| Boss / Vendor Behavior-Tree AI | **Implemented (Self-Hosted)** | Pure-C++20 BT engine (`project-r-gameserver/boss_vendor_ai.hpp`) handles Patrol/Alert/Engage/Retreat/Enrage/Keycard drops, Follower follow/revive, and atomic Gold-Bar vendor transactions. Original Epic-authored `.uasset` BT graphs remain `[LIVE-SERVICE EXCLUDED]`. |
+| Boss / Vendor Behavior-Tree AI | **Implemented (Merged via In-Game Client Reflection)** | Launching Fortnite merges both systems and makes Epic's system work! In-process `ProjectR_GS.dll` hooks live `FortAthenaAIBotController` and `FortAIPawn` objects, bridging our C++20 BT engine (`boss_vendor_ai.hpp`) with the client's native `.uasset` animations, sounds, NavMesh pathfinding, keycard drops, and vendor mechanics. |
 | Voice Chat Relay | **Implemented (Self-Hosted)** | Zero-dependency HTTP + `/ws/voice` binary Opus/PCM relay (`server/voiceRelay.ts`) with HMAC room tokens and mute/deafen enforcement. Proprietary Vivox/EOS cloud SFU servers remain `[LIVE-SERVICE EXCLUDED]`. |
+
+---
+
+### 🔍 Technical Rationale: Why Certain Live-Service Features Are Excluded & How Launching Merges Them
+
+When running Project R, core game services run fully self-hosted. Here is how launching the game activates systems and how live-service boundaries are handled:
+
+1. **Boss, Henchman & Vendor Behavior-Tree AI (`.uasset`):**
+   - **Standalone State:** Outside the game (backend/web portal only), Epic's compiled `.uasset` behavior tree graphs cannot execute on their own because they require the Unreal Engine client runtime, `UWorld`, and NavMesh navigation.
+   - **How Launching Merges Both:** **Launching Fortnite merges both systems and makes Epic's native system work!** When you launch via `ProjectR-Launcher`, `ProjectR_GS.dll` hooks into the client process via reflection (`ReflectionResolver`), attaching our C++20 behavior tree state machine (`boss_vendor_ai.hpp`) directly to Epic's in-engine `FortAthenaAIBotController`, `FortAIPawn`, and NavMesh. This triggers authentic in-game animations, movement, weapon firing, gold-bar vendor dialogues, and keycard/mythic loot drops in live matches.
+
+2. **UEFN Live Discovery & Official CDN Streaming:**
+   - **Why it's not possible:** Requires Epic Games' proprietary closed-source cloud discovery indices and cryptographic private keys to authorize and stream `.utoc`/`.ucas` asset packs over official Epic CDN servers.
+   - **How Project R works around it:** We built a zero-CDN self-hosted Creative 1.0 & Playground LTM fallback system supporting 12-digit island codes, `.rv1map` ZIP archive import/export sharing, and four built-in starter maps (`1111-1111-1111` through `4444-4444-4444`).
+
+3. **Commercial Vivox / EOS Cloud SFU Voice Servers:**
+   - **Why it's not possible:** Proprietary enterprise corporate voice infrastructure.
+   - **How Project R works around it:** We provide a zero-dependency self-hosted HTTP + WebSocket Opus/PCM voice relay (`server/voiceRelay.ts`) with HMAC room token authentication.
 
 ---
 
