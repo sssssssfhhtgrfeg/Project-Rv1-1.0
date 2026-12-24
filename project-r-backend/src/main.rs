@@ -22,6 +22,7 @@ use project_r_shared::{
 };
 use serde_json::json;
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::Path as StdPath;
 use std::sync::{Arc, RwLock};
 use tokio::sync::broadcast;
@@ -2674,6 +2675,286 @@ async fn creative_links_favorites(
     Json(json!({ "results": results, "hasMore": false }))
 }
 
+async fn discovery_surface(
+    Path(account_id): Path<String>,
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let active_ver = extract_client_version(&headers, &state);
+    let era = resolve_era_capability(&active_ver);
+    let islands = state.store.list_creative_islands(&account_id).unwrap_or_default();
+    let rows: Vec<serde_json::Value> = islands
+        .into_iter()
+        .filter(|s| !s.deleted && s.published)
+        .map(|s| {
+            json!({
+                "mnemonic": s.island_code,
+                "title": s.title,
+                "description": s.description,
+                "creatorName": account_id,
+                "minBuild": s.min_build,
+                "maxBuild": s.max_build,
+                "playlist": if era.ue_generation == project_r_shared::UeGeneration::Ue4Legacy { "Playlist_Playground" } else { "Playlist_Creative_PlayOnly" },
+                "updatedAt": s.updated_at
+            })
+        })
+        .collect();
+    Json(json!({
+        "discoveryRows": rows,
+        "era": era.era_id,
+        "clientVersion": active_ver
+    }))
+}
+
+async fn island_save_mnemonic(
+    Path(mnemonic): Path<String>,
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let active_ver = extract_client_version(&headers, &state);
+    let resolved = match state.store.resolve_mnemonic(&mnemonic) {
+        Ok(Some((owner, slot))) => (owner, slot),
+        Ok(None) => {
+            ("ProjectR_OfflineUser".to_string(), project_r_shared::CreativeIslandSlot::default_for_slot("ProjectR_OfflineUser", 1, &active_ver))
+        }
+        Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+
+    let (owner, mut slot) = resolved;
+    if let Some(title) = payload.get("title").and_then(|v| v.as_str()) {
+        slot.title = title.to_string();
+    }
+    if let Some(desc) = payload.get("tagline").or_else(|| payload.get("description")).and_then(|v| v.as_str()) {
+        slot.description = desc.to_string();
+    }
+    if let Some(actors_blob) = payload.get("actors_blob").and_then(|v| v.as_array()) {
+        if let Ok(bytes) = serde_json::from_value::<Vec<u8>>(serde_json::Value::Array(actors_blob.clone())) {
+            slot.actors_blob = bytes;
+        }
+    } else if let Some(actors_arr) = payload.get("actors").and_then(|v| v.as_array()) {
+        if let Ok(serialized_actors) = serde_json::from_value::<Vec<project_r_shared::SerializedActor>>(serde_json::Value::Array(actors_arr.clone())) {
+            if let Ok(packed) = project_r_shared::serialize_actors_msgpack(&serialized_actors) {
+                slot.actors_blob = packed;
+            }
+        }
+    }
+    slot.updated_at = Utc::now();
+
+    if let Err(e) = state.store.save_creative_island(&owner, &slot) {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+
+    (
+        StatusCode::OK,
+        Json(json!({
+            "saved": true,
+            "mnemonic": slot.island_code,
+            "owner": owner,
+            "updated_at": slot.updated_at
+        })),
+    )
+}
+
+async fn island_publish_mnemonic(
+    Path(mnemonic): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let resolved = match state.store.resolve_mnemonic(&mnemonic) {
+        Ok(Some(pair)) => pair,
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "Mnemonic not found"),
+        Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    let (owner, mut slot) = resolved;
+    slot.published = true;
+    slot.updated_at = Utc::now();
+    if let Err(e) = state.store.save_creative_island(&owner, &slot) {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+    Json(json!({ "published": true, "mnemonic": slot.island_code }))
+}
+
+async fn admin_islands_health(State(state): State<Arc<AppState>>): impl IntoResponse {
+    let mode = state.config.project.mode.clone();
+    let cl = state.active_build_version.read().map(|v| v.clone()).unwrap_or_default();
+    let islands = state.store.list_creative_islands("ProjectR_OfflineUser").unwrap_or_default();
+    Json(json!({
+        "status": "healthy",
+        "mode": mode,
+        "clientVersion": cl,
+        "loadedIslandsCount": islands.len(),
+        "databasePath": project_r_shared::resolve_isolated_db_path(&state.config).to_string_lossy(),
+        "timestamp": Utc::now()
+    }))
+}
+
+async fn admin_rescan_islands(State(state): State<Arc<AppState>>): impl IntoResponse {
+    let count = match project_r_shared::ensure_default_offline_islands("Islands/Offline") {
+        Ok(blueprints) => {
+            let mut c = 0;
+            for bp in blueprints {
+                let slot = project_r_shared::CreativeIslandSlot {
+                    slot_index: 1,
+                    island_code: bp.mnemonic.clone(),
+                    title: bp.title.clone(),
+                    description: bp.tagline.clone(),
+                    template_id: bp.base_map.clone(),
+                    min_build: "7.00".to_string(),
+                    max_build: "44.10".to_string(),
+                    settings_json: json!({
+                        "rounds": bp.minigame_settings.rounds,
+                        "time_limit_seconds": bp.minigame_settings.time_limit_sec,
+                    }),
+                    actors_blob: project_r_shared::serialize_actors_msgpack(&bp.actors).unwrap_or_default(),
+                    published: true,
+                    deleted: false,
+                    deleted_at: None,
+                    updated_at: bp.updated_at,
+                };
+                if state.store.save_creative_island(&bp.owner_account_id, &slot).is_ok() {
+                    c += 1;
+                }
+            }
+            c
+        }
+        Err(_) => 0,
+    };
+    Json(json!({ "rescanned": true, "upsertedCount": count }))
+}
+
+async fn island_export_rv1map(
+    Path(mnemonic): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let resolved = match state.store.resolve_mnemonic(&mnemonic) {
+        Ok(Some(pair)) => pair,
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "Mnemonic not found"),
+        Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    let (owner, slot) = resolved;
+    let actors = slot.decode_actors_payload().unwrap_or_default();
+    let blueprint = json!({
+        "mnemonic": slot.island_code,
+        "title": slot.title,
+        "tagline": slot.description,
+        "creator_name": owner,
+        "owner_account_id": owner,
+        "min_cl": 4218037,
+        "base_map": slot.template_id,
+        "actors": actors.actors
+    });
+
+    let mut buf = Vec::new();
+    {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
+        let options = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        
+        let _ = zip.start_file("blueprint.json", options);
+        let _ = std::io::Write::write_all(&mut zip, serde_json::to_string_pretty(&blueprint).unwrap().as_bytes());
+
+        let _ = zip.start_file("actors.msgpack", options);
+        let _ = std::io::Write::write_all(&mut zip, &slot.actors_blob);
+
+        let mut hasher = sha2::Sha256::new();
+        sha2::Digest::update(&mut hasher, &slot.actors_blob);
+        let hash_hex = format!("{:x}", hasher.finalize());
+
+        let metadata = json!({
+            "mnemonic": slot.island_code,
+            "title": slot.title,
+            "exported_at": Utc::now(),
+            "sha256": hash_hex
+        });
+        let _ = zip.start_file("metadata.json", options);
+        let _ = std::io::Write::write_all(&mut zip, serde_json::to_string_pretty(&metadata).unwrap().as_bytes());
+
+        let _ = zip.finish();
+    }
+
+    let filename = format!("{}.rv1map", slot.island_code);
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, "application/zip".parse().unwrap());
+    headers.insert(header::CONTENT_DISPOSITION, format!("attachment; filename=\"{filename}\"").parse().unwrap());
+    (StatusCode::OK, headers, buf).into_response()
+}
+
+async fn island_import_rv1map(
+    State(state): State<Arc<AppState>>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    if body.len() > 25 * 1024 * 1024 {
+        return api_error(StatusCode::PAYLOAD_TOO_LARGE, "Map archive exceeds 25 MB limit");
+    }
+    let reader = std::io::Cursor::new(body);
+    let mut archive = match zip::ZipArchive::new(reader) {
+        Ok(a) => a,
+        Err(e) => return api_error(StatusCode::BAD_REQUEST, format!("Invalid .rv1map ZIP archive: {e}")),
+    };
+
+    let mut blueprint_json = String::new();
+    let mut actors_blob = Vec::new();
+
+    for i in 0..archive.len() {
+        let mut file = match archive.by_index(i) {
+            Ok(f) => f,
+            Err(_) => continue,
+        };
+        let name = file.name().to_string();
+        if name.contains("..") {
+            return api_error(StatusCode::BAD_REQUEST, "Forbidden path traversal in archive");
+        }
+        if name.ends_with("blueprint.json") {
+            let _ = file.read_to_string(&mut blueprint_json);
+        } else if name.ends_with("actors.msgpack") {
+            let _ = file.read_to_end(&mut actors_blob);
+        }
+    }
+
+    if blueprint_json.is_empty() {
+        return api_error(StatusCode::BAD_REQUEST, "Missing blueprint.json in .rv1map archive");
+    }
+
+    let bp: project_r_shared::IslandBlueprint = match serde_json::from_str(&blueprint_json) {
+        Ok(b) => b,
+        Err(e) => return api_error(StatusCode::BAD_REQUEST, format!("Corrupt blueprint.json: {e}")),
+    };
+
+    if actors_blob.is_empty() {
+        actors_blob = project_r_shared::serialize_actors_msgpack(&bp.actors).unwrap_or_default();
+    }
+
+    let owner = if bp.owner_account_id.is_empty() { "ProjectR_OfflineUser".to_string() } else { bp.owner_account_id };
+    let slot = project_r_shared::CreativeIslandSlot {
+        slot_index: 1,
+        island_code: bp.mnemonic.clone(),
+        title: bp.title.clone(),
+        description: bp.tagline.clone(),
+        template_id: bp.base_map.clone(),
+        min_build: "7.00".to_string(),
+        max_build: "44.10".to_string(),
+        settings_json: json!({
+            "rounds": bp.minigame_settings.rounds,
+            "time_limit_seconds": bp.minigame_settings.time_limit_sec,
+        }),
+        actors_blob,
+        published: true,
+        deleted: false,
+        deleted_at: None,
+        updated_at: Utc::now(),
+    };
+
+    if let Err(e) = state.store.save_creative_island(&owner, &slot) {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+
+    Json(json!({
+        "imported": true,
+        "mnemonic": slot.island_code,
+        "title": slot.title,
+        "owner": owner
+    }))
+}
+
 fn build_http_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -2741,6 +3022,11 @@ fn build_http_router(state: Arc<AppState>) -> Router {
             get(creative_islands_list),
         )
         .route("/links/api/fn/mnemonic/:mnemonic", get(creative_mnemonic_get))
+        .route("/api/v1/discovery/surface/:account_id", post(discovery_surface))
+        .route("/api/v1/islands/:mnemonic/save", post(island_save_mnemonic))
+        .route("/api/v1/islands/:mnemonic/publish", post(island_publish_mnemonic))
+        .route("/api/v1/islands/:mnemonic/export", get(island_export_rv1map))
+        .route("/api/v1/islands/import", post(island_import_rv1map))
         .route(
             "/api/v1/links/favorites/:account_id/check",
             get(creative_links_favorites),
@@ -2786,6 +3072,8 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
         .route("/api/projectr/stw/outpost", post(stw_outpost_save))
         .route("/api/projectr/shield/telemetry", post(shield_post_telemetry))
         .route("/api/projectr/shield/status", get(shield_status))
+        .route("/api/v1/admin/islands/health", get(admin_islands_health))
+        .route("/api/v1/admin/islands/rescan", post(admin_rescan_islands))
         .layer(CorsLayer::permissive())
         .with_state(state)
 }

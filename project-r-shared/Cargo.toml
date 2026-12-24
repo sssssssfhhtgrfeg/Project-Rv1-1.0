@@ -11,3 +11,5 @@ toml.workspace = true
 chrono.workspace = true
 uuid.workspace = true
 zstd.workspace = true
+rmp-serde.workspace = true
+zip.workspace = true

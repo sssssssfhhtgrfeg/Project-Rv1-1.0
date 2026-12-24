@@ -31,6 +31,9 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tower-http = { version = "0.5", features = ["cors"] }
 zstd = "0.13"
+rmp-serde = "1.3"
+zip = "0.6"
+sha2 = "0.10"
 
 [profile.release]
 opt-level = 3

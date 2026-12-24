@@ -597,6 +597,219 @@ pub fn write_creative_manifest_file(
 }
 
 #[cfg(test)]
+pub fn serialize_actors_msgpack(actors: &[SerializedActor]) -> Result<Vec<u8>, String> {
+    rmp_serde::to_vec_named(actors).map_err(|e| format!("Msgpack serialization error: {e}"))
+}
+
+pub fn deserialize_actors_msgpack(bytes: &[u8]) -> Result<Vec<SerializedActor>, String> {
+    rmp_serde::from_slice(bytes).map_err(|e| format!("Msgpack deserialization error: {e}"))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SerializedActor {
+    pub id: String,
+    pub class_path: String,
+    pub playground_fallback_class: String,
+    pub transform: ActorTransform,
+    #[serde(default)]
+    pub properties: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActorTransform {
+    pub loc: [f64; 3],
+    pub rot: [f64; 3],
+    pub scale: [f64; 3],
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MinigameSettings {
+    #[serde(default = "default_rounds")]
+    pub rounds: u32,
+    #[serde(default = "default_time_limit")]
+    pub time_limit_sec: u32,
+    #[serde(default = "default_true")]
+    pub infinite_ammo: bool,
+    #[serde(default = "default_true")]
+    pub infinite_resources: bool,
+    #[serde(default = "default_true")]
+    pub allow_building: bool,
+}
+
+fn default_rounds() -> u32 { 3 }
+fn default_time_limit() -> u32 { 600 }
+fn default_true() -> bool { true }
+
+impl Default for MinigameSettings {
+    fn default() -> Self {
+        Self {
+            rounds: 3,
+            time_limit_sec: 600,
+            infinite_ammo: true,
+            infinite_resources: true,
+            allow_building: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IslandBlueprint {
+    pub mnemonic: String,
+    pub title: String,
+    pub tagline: String,
+    pub creator_name: String,
+    pub owner_account_id: String,
+    pub min_cl: u64,
+    #[serde(default = "default_base_map")]
+    pub base_map: String,
+    #[serde(default = "default_playground_anchor")]
+    pub playground_fallback_anchor: [f32; 3],
+    #[serde(default)]
+    pub minigame_settings: MinigameSettings,
+    pub actors: Vec<SerializedActor>,
+    #[serde(default)]
+    pub updated_at: DateTime<Utc>,
+}
+
+fn default_base_map() -> String { "Creative_NoApollo_Terrain".to_string() }
+fn default_playground_anchor() -> [f32; 3] { [6500.0, -14200.0, 4800.0] }
+
+pub fn ensure_default_offline_islands<P: AsRef<Path>>(dir: P) -> Result<Vec<IslandBlueprint>, String> {
+    let path = dir.as_ref();
+    if !path.exists() {
+        fs::create_dir_all(path).map_err(|e| format!("Failed to create islands directory: {e}"))?;
+    }
+
+    let defaults = vec![
+        IslandBlueprint {
+            mnemonic: "1111-1111-1111".to_string(),
+            title: "1v1 Build Reset Arena".to_string(),
+            tagline: "Instant build resets, pump shotguns & competitive floor platforms".to_string(),
+            creator_name: "Project R".to_string(),
+            owner_account_id: "system".to_string(),
+            min_cl: 4218037,
+            base_map: "Creative_NoApollo_Terrain".to_string(),
+            playground_fallback_anchor: [6500.0, -14200.0, 4800.0],
+            minigame_settings: MinigameSettings::default(),
+            actors: vec![
+                SerializedActor {
+                    id: "spawn_1".to_string(),
+                    class_path: "/Game/Creative/Devices/CP_Device_PlayerSpawn.CP_Device_PlayerSpawn_C".to_string(),
+                    playground_fallback_class: "Athena_PlayerStart_C".to_string(),
+                    transform: ActorTransform { loc: [0.0, -500.0, 0.0], rot: [0.0, 0.0, 0.0], scale: [1.0, 1.0, 1.0] },
+                    properties: BTreeMap::from([("TeamIndex".to_string(), "1".to_string())]),
+                },
+                SerializedActor {
+                    id: "spawn_2".to_string(),
+                    class_path: "/Game/Creative/Devices/CP_Device_PlayerSpawn.CP_Device_PlayerSpawn_C".to_string(),
+                    playground_fallback_class: "Athena_PlayerStart_C".to_string(),
+                    transform: ActorTransform { loc: [0.0, 500.0, 0.0], rot: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0] },
+                    properties: BTreeMap::from([("TeamIndex".to_string(), "2".to_string())]),
+                },
+            ],
+            updated_at: Utc::now(),
+        },
+        IslandBlueprint {
+            mnemonic: "2222-2222-2222".to_string(),
+            title: "Tilted Zone Wars".to_string(),
+            tagline: "Moving storms, randomized loadouts & 16 player spawn boxes".to_string(),
+            creator_name: "Project R".to_string(),
+            owner_account_id: "system".to_string(),
+            min_cl: 4218037,
+            base_map: "Creative_NoApollo_Terrain".to_string(),
+            playground_fallback_anchor: [24500.0, -28000.0, 3600.0],
+            minigame_settings: MinigameSettings::default(),
+            actors: vec![
+                SerializedActor {
+                    id: "zonewars_storm".to_string(),
+                    class_path: "/Game/Creative/Devices/CP_Device_BasicStormController.CP_Device_BasicStormController_C".to_string(),
+                    playground_fallback_class: "FortSafeZoneIndicator_C".to_string(),
+                    transform: ActorTransform { loc: [0.0, 0.0, 0.0], rot: [0.0, 0.0, 0.0], scale: [1.0, 1.0, 1.0] },
+                    properties: BTreeMap::from([("Radius".to_string(), "5000".to_string())]),
+                },
+            ],
+            updated_at: Utc::now(),
+        },
+        IslandBlueprint {
+            mnemonic: "3333-3333-3333".to_string(),
+            title: "Competitive Box Fight 2v2".to_string(),
+            tagline: "Enclosed metal arena with instant shotgun grant & round timer".to_string(),
+            creator_name: "Project R".to_string(),
+            owner_account_id: "system".to_string(),
+            min_cl: 4218037,
+            base_map: "Creative_NoApollo_Terrain".to_string(),
+            playground_fallback_anchor: [4200.0, 8500.0, 3400.0],
+            minigame_settings: MinigameSettings::default(),
+            actors: vec![
+                SerializedActor {
+                    id: "box_barrier".to_string(),
+                    class_path: "/Game/Creative/Devices/CP_Device_Barrier.CP_Device_Barrier_C".to_string(),
+                    playground_fallback_class: "PBWA_M1_WallSolid_C".to_string(),
+                    transform: ActorTransform { loc: [0.0, 0.0, 0.0], rot: [0.0, 0.0, 0.0], scale: [1.0, 1.0, 1.0] },
+                    properties: BTreeMap::from([("TimeBeforeInvisible".to_string(), "3.0".to_string())]),
+                },
+            ],
+            updated_at: Utc::now(),
+        },
+        IslandBlueprint {
+            mnemonic: "4444-4444-4444".to_string(),
+            title: "Warmup Aim & Edit Course".to_string(),
+            tagline: "Sequential edits, target dummies & timer gate for peak mechanics".to_string(),
+            creator_name: "Project R".to_string(),
+            owner_account_id: "system".to_string(),
+            min_cl: 4218037,
+            base_map: "Creative_NoApollo_Terrain".to_string(),
+            playground_fallback_anchor: [-145000.0, -145000.0, 3500.0],
+            minigame_settings: MinigameSettings::default(),
+            actors: vec![
+                SerializedActor {
+                    id: "aim_timer".to_string(),
+                    class_path: "/Game/Creative/Devices/CP_Device_Timer.CP_Device_Timer_C".to_string(),
+                    playground_fallback_class: "Athena_Prop_Target_C".to_string(),
+                    transform: ActorTransform { loc: [0.0, 0.0, 0.0], rot: [0.0, 0.0, 0.0], scale: [1.0, 1.0, 1.0] },
+                    properties: BTreeMap::from([("Duration".to_string(), "60".to_string())]),
+                },
+            ],
+            updated_at: Utc::now(),
+        },
+    ];
+
+    let mut loaded = Vec::new();
+    for bp in defaults {
+        let file_path = path.join(format!("{}.json", bp.mnemonic));
+        if !file_path.exists() {
+            if let Ok(json) = serde_json::to_string_pretty(&bp) {
+                let _ = fs::write(&file_path, json);
+            }
+        }
+        if file_path.exists() {
+            if let Ok(content) = fs::read_to_string(&file_path) {
+                if let Ok(parsed) = serde_json::from_str::<IslandBlueprint>(&content) {
+                    loaded.push(parsed);
+                }
+            }
+        }
+    }
+
+    // Also scan any other json files in dir
+    if let Ok(entries) = fs::read_dir(path) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().map_or(false, |ext| ext.eq_ignore_ascii_case("json")) {
+                if let Ok(content) = fs::read_to_string(&p) {
+                    if let Ok(parsed) = serde_json::from_str::<IslandBlueprint>(&content) {
+                        if !loaded.iter().any(|b| b.mnemonic == parsed.mnemonic) {
+                            loaded.push(parsed);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(loaded)
+}
+
 mod tests {
     use super::*;
 

@@ -129,6 +129,34 @@ impl VaultStore {
 
         // Pre-warm default offline account if missing.
         let _ = store.get_or_create_account("ProjectR_OfflineUser", "ProjectRUser")?;
+
+        if let Ok(blueprints) = project_r_shared::ensure_default_offline_islands("Islands/Offline") {
+            for bp in blueprints {
+                let slot = CreativeIslandSlot {
+                    slot_index: 1,
+                    island_code: bp.mnemonic.clone(),
+                    title: bp.title.clone(),
+                    description: bp.tagline.clone(),
+                    template_id: bp.base_map.clone(),
+                    min_build: "7.00".to_string(),
+                    max_build: "44.10".to_string(),
+                    settings_json: serde_json::json!({
+                        "rounds": bp.minigame_settings.rounds,
+                        "time_limit_seconds": bp.minigame_settings.time_limit_sec,
+                        "infinite_ammo": bp.minigame_settings.infinite_ammo,
+                        "infinite_resources": bp.minigame_settings.infinite_resources,
+                        "allow_building": bp.minigame_settings.allow_building,
+                    }),
+                    actors_blob: project_r_shared::serialize_actors_msgpack(&bp.actors).unwrap_or_default(),
+                    published: true,
+                    deleted: false,
+                    deleted_at: None,
+                    updated_at: bp.updated_at,
+                };
+                let _ = store.save_creative_island(&bp.owner_account_id, &slot);
+            }
+        }
+
         Ok(store)
     }
 
