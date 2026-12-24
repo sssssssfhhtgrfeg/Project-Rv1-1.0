@@ -77,17 +77,41 @@ int main() {
         // Eliminated boss drops era-specific keycards/medallions & mythics
         bb.health = 0.0f;
         bb.alive = false;
+        auto d_drop_ot = EvaluateNpcBehaviorTree(bb, "ot_alpha");
+        assert(d_drop_ot.action == BtAction::DropKeycardAndMythic);
+        assert(HasItem(d_drop_ot.loot_drops, "Keycard_StormShield_Alpha"));
+
+        auto d_drop_ch1 = EvaluateNpcBehaviorTree(bb, "ch1");
+        assert(d_drop_ch1.action == BtAction::DropKeycardAndMythic);
+        assert(HasItem(d_drop_ch1.loot_drops, "Keycard_Vault_Standard"));
+
         auto d_drop_ch2 = EvaluateNpcBehaviorTree(bb, "ch2");
         assert(d_drop_ch2.action == BtAction::DropKeycardAndMythic);
         assert(HasItem(d_drop_ch2.loot_drops, "Keycard_Agency_Vault"));
+
+        auto d_drop_ch3 = EvaluateNpcBehaviorTree(bb, "ch3");
+        assert(d_drop_ch3.action == BtAction::DropKeycardAndMythic);
+        assert(HasItem(d_drop_ch3.loot_drops, "Keycard_Command_Cavern_Vault"));
+
+        auto d_drop_ch4 = EvaluateNpcBehaviorTree(bb, "ch4");
+        assert(d_drop_ch4.action == BtAction::DropKeycardAndMythic);
+        assert(HasItem(d_drop_ch4.loot_drops, "Keycard_MegaCity_Highcard_Vault"));
 
         auto d_drop_ch5 = EvaluateNpcBehaviorTree(bb, "ch5");
         assert(d_drop_ch5.action == BtAction::DropKeycardAndMythic);
         assert(HasItem(d_drop_ch5.loot_drops, "Medallion_Society_Vault"));
 
-        auto d_drop_def = EvaluateNpcBehaviorTree(bb, "ch1");
-        assert(d_drop_def.action == BtAction::DropKeycardAndMythic);
-        assert(HasItem(d_drop_def.loot_drops, "Keycard_Vault_Standard"));
+        auto d_drop_ch6 = EvaluateNpcBehaviorTree(bb, "ch6");
+        assert(d_drop_ch6.action == BtAction::DropKeycardAndMythic);
+        assert(HasItem(d_drop_ch6.loot_drops, "Medallion_NightShift_Vault"));
+
+        auto d_drop_ch7 = EvaluateNpcBehaviorTree(bb, "ch7");
+        assert(d_drop_ch7.action == BtAction::DropKeycardAndMythic);
+        assert(HasItem(d_drop_ch7.loot_drops, "Medallion_Nexus_Ch7"));
+
+        auto d_drop_ch8 = EvaluateNpcBehaviorTree(bb, "ch8");
+        assert(d_drop_ch8.action == BtAction::DropKeycardAndMythic);
+        assert(HasItem(d_drop_ch8.loot_drops, "Medallion_Infinite_Ch8"));
     }
 
     // 2. Henchman BT: alert on boss_under_attack and engage with LoS

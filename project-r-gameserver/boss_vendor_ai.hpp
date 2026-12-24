@@ -79,6 +79,20 @@ struct VendorTransactionResult {
 };
 
 inline std::vector<std::string> BuildBossLootDropTable(const std::string& era_id) {
+    if (era_id == "ot_alpha") {
+        return {
+            "Keycard_StormShield_Alpha",
+            "WID_Assault_AutoHigh_Athena_SR_Ore_T03",
+            "WID_Shotgun_Standard_Athena_SR_Ore_T03"
+        };
+    }
+    if (era_id == "ch1" || era_id == "ch1_early" || era_id == "ch1_mid" || era_id == "ch1_late") {
+        return {
+            "Keycard_Vault_Standard",
+            "WID_Assault_AutoHigh_Athena_SR_Ore_T03",
+            "WID_Sniper_BoltAction_Scope_Athena_SR_Ore_T03"
+        };
+    }
     if (era_id == "ch2") {
         return {
             "Keycard_Agency_Vault",
@@ -86,11 +100,46 @@ inline std::vector<std::string> BuildBossLootDropTable(const std::string& era_id
             "MedKit_ChugJug_Mythic"
         };
     }
+    if (era_id == "ch3") {
+        return {
+            "Keycard_Command_Cavern_Vault",
+            "WID_Assault_Striker_Athena_SR_Ore_T03",
+            "WID_Shotgun_Standard_Athena_SR_Ore_T03"
+        };
+    }
+    if (era_id == "ch4" || era_id == "ch3_ch4") {
+        return {
+            "Keycard_MegaCity_Highcard_Vault",
+            "WID_Assault_Heavy_Athena_SR_Ore_T03",
+            "WID_Shotgun_Standard_Athena_SR_Ore_T03"
+        };
+    }
     if (era_id == "ch5") {
         return {
             "Medallion_Society_Vault",
             "WID_Shotgun_Gatekeeper_Athena_M_Ore_T03",
             "WID_Assault_Striker_Athena_SR_Ore_T03"
+        };
+    }
+    if (era_id == "ch6" || era_id == "ch6_plus") {
+        return {
+            "Medallion_NightShift_Vault",
+            "WID_Shotgun_Gatekeeper_Athena_M_Ore_T03",
+            "WID_Assault_AutoHigh_Athena_SR_Ore_T03"
+        };
+    }
+    if (era_id == "ch7") {
+        return {
+            "Medallion_Nexus_Ch7",
+            "WID_Assault_Striker_Athena_SR_Ore_T03",
+            "WID_Sniper_Heavy_Athena_SR_Ore_T03"
+        };
+    }
+    if (era_id == "ch8") {
+        return {
+            "Medallion_Infinite_Ch8",
+            "WID_Shotgun_Gatekeeper_Athena_M_Ore_T03",
+            "WID_Assault_AutoHigh_Athena_SR_Ore_T03"
         };
     }
     return {
