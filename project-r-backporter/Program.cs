@@ -67,8 +67,8 @@ internal static class Program
                 using var provider = new DefaultFileProvider(
                     opts.PaksDirectory,
                     SearchOption.TopDirectoryOnly,
-                    true,
-                    new VersionContainer(targetCueGame));
+                    new VersionContainer(targetCueGame),
+                    StringComparer.OrdinalIgnoreCase);
 
                 provider.Initialize();
                 if (!string.IsNullOrWhiteSpace(opts.AesKeyHex))

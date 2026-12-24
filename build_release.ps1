@@ -4,20 +4,25 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+function Assert-LastExit($step) { if ($LASTEXITCODE -ne 0) { throw "$step failed with exit code $LASTEXITCODE" } }
 
 Write-Host "=== Building Project-RV1 ($Version | Build $BuildNumber) ===" -ForegroundColor Cyan
 
 # 1. Rust workspace (Release)
 cargo build --release --workspace
+Assert-LastExit "cargo build"
 
 # 2. .NET 10 Backport Studio
-dotnet publish project-r-backporter/project-r-backporter.csproj -c Release -r win-x64 --self-contained false -o dist/backporter
+dotnet publish project-r-backporter/project-r-backporter.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -p:DebugSymbols=false -o dist/backporter
+Assert-LastExit "dotnet publish"
 
 # 3. C++20 GameServer DLL (/MT static runtime)
 msbuild project-r-gameserver/project-r-gameserver.sln /p:Configuration=Release /p:Platform=x64
+Assert-LastExit "msbuild"
 
 # 4. Web Portal static bundle
 npm run build
+Assert-LastExit "npm run build"
 
 # 5. Stage release package
 if (Test-Path "release_pkg") { Remove-Item -Recurse -Force "release_pkg" }
@@ -36,6 +41,7 @@ if (Test-Path "dist/index.html") {
 Copy-Item "ProjectR.example.toml" "release_pkg/ProjectR.toml"
 Copy-Item "eras.toml" "release_pkg/"
 Copy-Item "installers/Install-ProjectR.bat" "release_pkg/"
+Copy-Item "LICENSE", "DISCLAIMER.md", "THIRD_PARTY_NOTICES.md" "release_pkg/"
 Copy-Item "README.md" "release_pkg/"
 Copy-Item "TROUBLESHOOTING.md" "release_pkg/"
 if (Test-Path "LAUNCH_ANNOUNCEMENT.md") {
@@ -49,7 +55,8 @@ Get-ChildItem -Path "release_pkg" -File | ForEach-Object {
 } | Out-File -FilePath "release_pkg/SHA256SUMS.txt" -Encoding utf8
 
 # 7. Zip final artifact
-$zipName = "Project-RV1-$Version-Windows-x64.zip"
+# The launcher's updater looks for this exact asset name.
+$zipName = "ProjectR-Windows-x64.zip"
 if (Test-Path $zipName) { Remove-Item -Force $zipName }
 Compress-Archive -Path "release_pkg/*" -DestinationPath $zipName -Force
 

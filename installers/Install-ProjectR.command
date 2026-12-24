@@ -17,7 +17,16 @@ if [[ ! -f "$SRC/ProjectR-Launcher" ]]; then
 fi
 
 mkdir -p "$DEST/ProjectR_Data"
+# Keep an existing ProjectR.toml so upgrades don't reset player settings.
+SAVED_CFG=""
+if [[ -f "$DEST/ProjectR.toml" ]]; then
+  SAVED_CFG="$(mktemp)"
+  cp "$DEST/ProjectR.toml" "$SAVED_CFG"
+fi
 cp -Rf "$SRC"/. "$DEST/"
+if [[ -n "$SAVED_CFG" ]]; then
+  mv -f "$SAVED_CFG" "$DEST/ProjectR.toml"
+fi
 rm -f "$DEST/Install-ProjectR.command"
 
 # Remove macOS Gatekeeper quarantine and mark binaries executable

@@ -3,7 +3,9 @@
 ; Installs cleanly without forcing manual config editing or terminal commands.
 
 #define MyAppName "Project R"
-#define MyAppVersion "44.10"
+#ifndef MyAppVersion
+  #define MyAppVersion "44.10"
+#endif
 #define MyAppPublisher "Project R"
 #define MyAppExeName "ProjectR-Launcher.exe"
 
@@ -34,7 +36,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a &Desktop shortcut"; GroupDescription: "Shortcuts:"
 
 [Files]
-Source: "..\release_pkg\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\release_pkg\*"; Excludes: "\ProjectR.toml"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Keep the player's settings across upgrades and uninstalls.
+Source: "..\release_pkg\ProjectR.toml"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Dirs]
 Name: "{app}\ProjectR_Data"

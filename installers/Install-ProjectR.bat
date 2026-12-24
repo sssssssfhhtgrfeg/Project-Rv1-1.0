@@ -22,7 +22,10 @@ echo Installing Project R to "%DEST%"...
 if not exist "%DEST%" mkdir "%DEST%" >nul 2>&1
 if not exist "%DEST%\ProjectR_Data" mkdir "%DEST%\ProjectR_Data" >nul 2>&1
 
-robocopy "%SRC%." "%DEST%" /E /XF "Install-ProjectR.bat" /NFL /NDL /NJH /NJS /NC /NS /NP >nul
+rem Keep an existing ProjectR.toml so upgrades don't reset player settings.
+set "KEEP="
+if exist "%DEST%\ProjectR.toml" set "KEEP=ProjectR.toml"
+robocopy "%SRC%." "%DEST%" /E /XF "Install-ProjectR.bat" %KEEP% /NFL /NDL /NJH /NJS /NC /NS /NP >nul
 
 echo Creating Desktop shortcut...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^

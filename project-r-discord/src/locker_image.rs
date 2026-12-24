@@ -43,12 +43,14 @@ pub struct CosmeticMeta {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct LockerRenderEntry {
     pub meta: CosmeticMeta,
     pub unlocked_styles: u32,
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct LockerRenderOutput {
     pub bytes: Vec<u8>,
     pub filename: String,

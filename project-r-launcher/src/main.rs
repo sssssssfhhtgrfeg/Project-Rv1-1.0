@@ -832,6 +832,14 @@ impl Drop for ProjectRLauncherApp {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
+    if args.iter().any(|a| a == "--version") {
+        println!("ProjectR-Launcher {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("Usage: ProjectR-Launcher [--e2e-test] [--mock-verify] [--version] [--help]");
+        return;
+    }
     let is_e2e = args.iter().any(|a| a == "--e2e-test");
     let is_mock_verify = args.iter().any(|a| a == "--mock-verify");
 

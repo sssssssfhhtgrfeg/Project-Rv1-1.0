@@ -173,7 +173,18 @@ pub fn run_standalone_verification(mock_verify: bool) -> Result<(), String> {
         }
         println!("[OK] Chapter 5 Locker V4 endpoint verified");
 
-        // Verify ProjectR-ShopAI catalog + Buy + Refund flow
+        // Verify ProjectR-ShopAI catalog + Buy + Refund flow.
+        // unlock_all already owns every shop cosmetic, so purchases run on a separate
+        // progression-mode account that never touches the player's own vault.
+        let mode_payload = serde_json::json!({
+            "account_id": "ProjectR_E2E_Shop",
+            "progression_mode": "progression"
+        })
+        .to_string();
+        let mode_res = http_request(&admin_addr, "POST", "/api/projectr/admin/mode", Some(&mode_payload))?;
+        if mode_res.status != 200 {
+            return Err(format!("Admin API mode switch returned {}: {}", mode_res.status, mode_res.body));
+        }
         let shop = http_request(&http_addr, "GET", "/fortnite/api/storefront/v2/catalog", None)?;
         if shop.status != 200 {
             return Err(format!("ShopAI catalog returned {}", shop.status));
@@ -195,7 +206,7 @@ pub fn run_standalone_verification(mock_verify: bool) -> Result<(), String> {
         let buy_res = http_request(
             &http_addr,
             "POST",
-            "/fortnite/api/game/v2/profile/ProjectR_OfflineUser/client/PurchaseCatalogEntry?profileId=common_core",
+            "/fortnite/api/game/v2/profile/ProjectR_E2E_Shop/client/PurchaseCatalogEntry?profileId=common_core",
             Some(&buy_payload),
         )?;
         if buy_res.status != 200 {
@@ -215,7 +226,7 @@ pub fn run_standalone_verification(mock_verify: bool) -> Result<(), String> {
         let refund_res = http_request(
             &http_addr,
             "POST",
-            "/fortnite/api/game/v2/profile/ProjectR_OfflineUser/client/RefundMtxPurchase?profileId=common_core",
+            "/fortnite/api/game/v2/profile/ProjectR_E2E_Shop/client/RefundMtxPurchase?profileId=common_core",
             Some(&refund_payload),
         )?;
         if refund_res.status != 200 {

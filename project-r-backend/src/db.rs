@@ -120,6 +120,7 @@ impl VaultStore {
         Ok(store)
     }
 
+    #[allow(dead_code)]
     pub fn get_meta(&self, key: &str) -> Result<Option<String>, String> {
         let read_txn = self
             .db
@@ -135,6 +136,7 @@ impl VaultStore {
         Ok(val)
     }
 
+    #[allow(dead_code)]
     pub fn set_meta(&self, key: &str, value: &str) -> Result<(), String> {
         let _guard = self
             .write_lock
@@ -232,6 +234,7 @@ impl VaultStore {
         Ok(vault)
     }
 
+    #[allow(dead_code)]
     pub fn save_account(&self, vault: &AccountVault) -> Result<(), String> {
         let _guard = self
             .write_lock
