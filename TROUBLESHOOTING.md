@@ -1,5 +1,7 @@
 # Project Rv1 — Troubleshooting & Setup Guide (`V.01.20`)
 
+**Sites:** [Shared Portal](https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app) · [Dev Preview](https://ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app) · Local Portal `http://127.0.0.1:3000` · [GitHub Releases](https://github.com/sssssssfhhtgrfeg/Project-RV1)
+
 Having a hiccup? Here are the quick fixes for the most common issues on Windows, Mac, Linux, Chromebook, and consoles.
 
 ---
@@ -87,7 +89,7 @@ Optional environment variables:
 
 ## 6. Restoring Automatic `redb` Backups (`.redb.bak`)
 
-`project-r-backend` uses embedded ACID **`redb` 2.1** (serialized via a single-writer mutex — not SQLite). Before applying a schema migration (currently v2), it automatically writes a `.redb.bak` backup beside the active vault (`offline_vault.redb.bak` or `online_vault.redb.bak`).
+`project-r-backend` uses embedded ACID **`redb` 2.1** (serialized via a single-writer mutex — not SQLite). Before applying a schema migration (currently v3 with `CREATIVE_ISLANDS_TABLE` and `CREATIVE_MNEMONICS_TABLE`), it automatically writes a `.redb.bak` backup beside the active vault (`offline_vault.redb.bak` or `online_vault.redb.bak`).
 
 To roll back after a bad migration or interrupted write:
 1. Stop `ProjectR-Backend`.
@@ -97,13 +99,12 @@ To roll back after a bad migration or interrupted write:
 
 ---
 
-## 7. `[LIVE-SERVICE EXCLUDED]` Features
+## 7. `[LIVE-SERVICE EXCLUDED]` vs. Self-Hosted Replacements
 
-The following Epic-proprietary live services are intentionally **not** emulated with fake stubs:
-- **UEFN Island Discovery** — requires Epic's signed discovery backend and live CDN catalog.
-- **On-Island Creative Phone & Live Devices** — requires proprietary live Creative streaming RPCs.
-- **Proprietary Boss / Vendor `.uasset` Graphs** — replaced by a self-hosted C++20 Behavior-Tree engine (`project-r-gameserver/boss_vendor_ai.hpp`) for Patrol/Alert/Engage/Retreat/Enrage/Keycard drops, Follower follow/revive, and Gold-Bar vendor transactions; original Epic-authored `.uasset` assets are excluded.
-- **Cloud Voice Media Servers (Vivox / EOS RTC)** — replaced by a self-hosted HTTP + `/ws/voice` binary Opus/PCM relay (`server/voiceRelay.ts`) with HMAC room tokens and mute/deafen enforcement; proprietary Vivox/EOS cloud SFU servers are excluded.
+- **On-Island Creative 1.0 (`v7.00`–`v44.10+`) — Implemented (Self-Hosted):** Creative Hub + 16 portals, `WID_CreativeTool`, Flight/Phase, Prefab/Gallery spawning, top 25 devices with Channels `1–300` & Direct Event Binding, `AFortMinigame` loop, `.pak`/`.utoc` scanner, and 12-digit island codes.
+- **Proprietary Boss / Vendor `.uasset` Graphs — Implemented (Self-Hosted):** Replaced by a C++20 Behavior-Tree engine (`project-r-gameserver/boss_vendor_ai.hpp`) for Patrol/Alert/Engage/Retreat/Enrage/Keycard drops, Follower follow/revive, and Gold-Bar vendor transactions; original Epic-authored `.uasset` assets remain `[LIVE-SERVICE EXCLUDED]`.
+- **Cloud Voice Media Servers (Vivox / EOS RTC) — Implemented (Self-Hosted):** Replaced by a zero-dependency HTTP + `/ws/voice` binary Opus/PCM relay (`server/voiceRelay.ts`) with HMAC room tokens and mute/deafen enforcement; proprietary Vivox/EOS cloud SFU servers remain `[LIVE-SERVICE EXCLUDED]`.
+- **UEFN Island Discovery & CDN (`[LIVE-SERVICE EXCLUDED]`):** Requires Epic's signed discovery backend and live CDN island catalog.
 
 ---
 

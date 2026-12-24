@@ -21,6 +21,13 @@ import {
 } from 'lucide-react';
 import { isTrustedOAuthOrigin } from './lib/oauthOrigin';
 import { LockerCheckerPanel } from './components/LockerCheckerPanel';
+import {
+  PROJECT_SITES,
+  RELEASE_BUILD_DATE,
+  RELEASE_HIGHLIGHTS,
+  RELEASE_VERSION,
+  getDisplayHost,
+} from './lib/releaseInfo';
 
 interface DiscordUser {
   id: string;
@@ -173,13 +180,13 @@ const SUITE_MODULES = [
     name: 'project-r-shared',
     output: 'Rust Crate',
     endpoint: 'Shared schemas',
-    scope: 'OT1 – v44.10 presets, AccountVault, MCP profiles, Locker V4, ShopAI, safety checks',
+    scope: 'OT1 – v44.10+ presets, Creative 1.0 island/catalog schemas (zstd + XXXX-XXXX-XXXX), MCP profiles, and safety checks',
   },
   {
     name: 'project-r-backend',
     output: 'ProjectR-Backend.exe',
     endpoint: '127.0.0.1:3551 / 3552',
-    scope: 'HTTP/EOS, XMPP WebSocket, Party V2, redb offline/online isolation, Unlock All & Progression',
+    scope: 'HTTP/EOS, XMPP, Party V2, Creative island/mnemonic routes, and isolated redb 2.1 schema v3 storage',
   },
   {
     name: 'project-r-hook',
@@ -191,7 +198,7 @@ const SUITE_MODULES = [
     name: 'project-r-launcher',
     output: 'ProjectR-Launcher.exe',
     endpoint: 'GUI + CI --e2e-test',
-    scope: 'Build version detection, Offline/Online setup, Chromebook/Linux/Mac/Console bridges, Backport Studio',
+    scope: 'Build detection, opt-in SHA256SUMS.txt updater, Creative .pak/.utoc scanner, and 9 hardware bridges',
   },
   {
     name: 'project-r-discord',
@@ -203,13 +210,13 @@ const SUITE_MODULES = [
     name: 'project-r-gameserver',
     output: 'ProjectR_GS.dll',
     endpoint: '127.0.0.1:7777 (60 Hz UDP)',
-    scope: 'C++20 UE reflection foundation, MatchPhase loop, storm-steering AI bots, Match Rewards (/MT static)',
+    scope: 'C++20 /MT static DLL: reflection bridge, Creative 1.0 (Hub, Phone, 25 devices, AFortMinigame), Boss/Vendor BT AI & bots',
   },
   {
     name: 'project-r-backporter',
     output: 'project-r-backporter.exe',
     endpoint: '.NET 10 CLI (~mods/)',
-    scope: 'UE4/UE5 cosmetic/Kicks staging & manifest exporter (retoc / UnrealPak compatible)',
+    scope: 'UE4/UE5 cosmetic/Kicks staging, manifest exporter, and scan-creative .pak/.utoc catalog CLI',
   },
 ];
 
@@ -961,7 +968,7 @@ export default function App() {
         <div>
           <div className="px-5 py-4 border-b border-zinc-800">
             <div className="text-sm font-semibold tracking-tight text-white">Project R</div>
-            <div className="text-xs font-mono text-zinc-400 mt-0.5">OT1 – v44.10 Suite</div>
+            <div className="text-xs font-mono text-zinc-400 mt-0.5">OT1 – v44.10+ Suite</div>
           </div>
 
           <nav className="p-3 space-y-1">
@@ -1041,12 +1048,9 @@ export default function App() {
         </div>
 
         <div className="p-4 border-t border-zinc-800 text-xs space-y-2.5 bg-black/80">
-          <div className="flex items-center justify-between pb-1.5 border-b border-zinc-800">
-            <div className="flex items-center gap-1.5 text-white font-medium">
-              <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-              <span>Local Safeguards On</span>
-            </div>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 border border-white/20 text-white font-mono">V.01.20</span>
+          <div className="flex items-center justify-between pb-1.5 border-b border-zinc-800 text-xs">
+            <span className="text-white font-medium">Local Safeguards On</span>
+            <span className="text-zinc-400 font-mono tabular-nums">{RELEASE_VERSION}</span>
           </div>
           <div className="flex items-center justify-between text-zinc-400">
             <span>Discord Bot</span>
@@ -1062,7 +1066,9 @@ export default function App() {
           </div>
           <div className="flex items-center justify-between text-zinc-400">
             <span>Slash Commands</span>
-            <span className="font-mono tabular-nums text-zinc-300">{slashCommands.length || 12} / 12 Ready</span>
+            <span className="font-mono tabular-nums text-zinc-300">
+              {slashCommands.length || 19} Ready
+            </span>
           </div>
           <div className="flex items-center justify-between text-zinc-400">
             <span>Active Season</span>
@@ -1078,9 +1084,9 @@ export default function App() {
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar Contract */}
-        <header className="h-14 px-6 border-b border-zinc-800 bg-black/70 flex items-center justify-between gap-4">
-          <div className="text-sm text-zinc-300 truncate">
-            <span className="text-zinc-500">Project R /</span>{' '}
+        <header className="h-14 px-6 border-b border-zinc-800 bg-black/70 flex items-center justify-between gap-8">
+          <div className="text-sm text-zinc-300 truncate min-w-0">
+            <span className="hidden sm:inline text-zinc-500">Project R / </span>
             <span className="font-medium text-white">
               {activeView === 'download'
                 ? 'One-Click Download & Install'
@@ -1089,12 +1095,26 @@ export default function App() {
                   : activeView === 'bot-linking'
                     ? 'Discord Bot Linking & Server Invite'
                     : activeView === 'slash-commands'
-                      ? 'Launcher & Fortnite Slash Commands (12)'
+                      ? `Launcher & Fortnite Slash Commands (${slashCommands.length || 19})`
                       : activeView === 'devices'
                         ? 'Hardware Tutorials: Windows, Linux, Mac (M1–M6+), Handhelds, Xbox & PS5'
                         : 'Suite Binaries & Loopback Ports'}
             </span>
           </div>
+
+          <nav aria-label="Project R Sites" className="hidden xl:flex items-center gap-5 text-xs font-medium text-zinc-400 shrink-0">
+            {PROJECT_SITES.map((site) => (
+              <a
+                key={site.id}
+                href={site.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+              >
+                {site.shortLabel}
+              </a>
+            ))}
+          </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
             {status?.connected && status.user ? (
@@ -1160,13 +1180,66 @@ export default function App() {
 
           {activeView === 'download' ? (
             <section className="space-y-6">
+              {/* Top Sites Directory & New Update Summary */}
+              <div className="border border-zinc-800 bg-zinc-950 rounded-lg overflow-hidden">
+                <div className="p-6 space-y-4">
+                  <div className="flex flex-col lg:flex-row lg:items-baseline justify-between gap-2">
+                    <div className="space-y-1">
+                      <div className="text-xs font-mono text-zinc-400">
+                        {RELEASE_VERSION} · Build {RELEASE_BUILD_DATE} · Creative 1.0 &amp; Preservation Update
+                      </div>
+                      <h1 className="text-xl font-semibold text-white text-balance">
+                        Project R Sites &amp; What&apos;s New in This Update
+                      </h1>
+                    </div>
+                    <div className="text-xs text-zinc-400">
+                      OT1 through v44.10+ · Offline Single-Player &amp; Online Multiplayer
+                    </div>
+                  </div>
+
+                  {/* Direct Top Links to All Sites */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-zinc-800 rounded-md divide-y sm:divide-y-0 sm:divide-x divide-zinc-800 bg-black/60">
+                    {PROJECT_SITES.map((site) => (
+                      <a
+                        key={site.id}
+                        href={site.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group p-3.5 hover:bg-zinc-900/60 transition-colors flex flex-col justify-between gap-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-white group-hover:underline underline-offset-4 whitespace-nowrap truncate">
+                            {site.label}
+                          </span>
+                          <ExternalLink className="w-3.5 h-3.5 text-zinc-400 group-hover:text-white shrink-0" />
+                        </div>
+                        <div className="text-[11px] font-mono text-zinc-400 truncate">
+                          {getDisplayHost(site.url)}
+                        </div>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+
+                {/* New Update Highlights */}
+                <div className="border-t border-zinc-800 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-zinc-800">
+                  {RELEASE_HIGHLIGHTS.map((item) => (
+                    <div key={item.id} className="p-5 space-y-1.5">
+                      <div className="text-xs font-mono text-zinc-400">{item.kicker}</div>
+                      <h2 className="text-sm font-semibold text-white">{item.title}</h2>
+                      <p className="text-xs text-zinc-400 leading-relaxed">{item.summary}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               {/* Simple 3-Step Hero */}
               <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-6 space-y-4">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="space-y-1.5">
-                    <h1 className="text-xl font-semibold text-white">
+                    <h2 className="text-lg font-semibold text-white text-balance">
                       Install Project R in 3 Simple Steps
-                    </h1>
+                    </h2>
                     <p className="text-sm text-zinc-400 max-w-2xl">
                       No terminal commands, no editing config files, and no complicated setup. Just download the installer for your device, run it, and click Play.
                     </p>
@@ -1208,7 +1281,7 @@ export default function App() {
                   <div className="border border-zinc-800 bg-black/60 rounded-md p-4 space-y-1">
                     <div className="text-xs font-mono text-white">STEP 3</div>
                     <div className="text-sm font-semibold text-white">Pick Fortnite folder &amp; Play</div>
-                    <div className="text-xs text-zinc-400">Select any build (OT1 – v44.10) and press Play.</div>
+                    <div className="text-xs text-zinc-400">Select any build (OT1 – v44.10+) and press Play.</div>
                   </div>
                 </div>
               </div>
@@ -2746,9 +2819,9 @@ export default function App() {
           ) : (
             <section className="border border-zinc-800 bg-zinc-950 rounded-lg overflow-hidden">
               <div className="px-5 py-4 border-b border-zinc-800">
-                <h2 className="text-base font-semibold text-white">Project R Suite Architecture (OT1 – v44.10)</h2>
+                <h2 className="text-base font-semibold text-white">Project R Suite Architecture (OT1 – v44.10+)</h2>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Strict loopback bindings across Rust, C++20 MSVC, and .NET 10 components supporting Online Test Alpha builds (OT1) through Current Season (v44.10).
+                  Strict loopback bindings across Rust, C++20 MSVC, and .NET 10 components supporting Online Test Alpha builds (OT1) through Current Season (v44.10+).
                 </p>
               </div>
               <div className="overflow-x-auto">

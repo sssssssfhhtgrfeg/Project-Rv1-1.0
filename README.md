@@ -9,17 +9,25 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-React_Portal-3178c6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Platforms](https://img.shields.io/badge/Platforms-Win%20%7C%20Mac%20%7C%20Linux%20%7C%20Chromebook%20%7C%20Consoles-10b981?style=for-the-badge)
 
+### 🔗 Sites & Portals
+- **Online Multiplayer (Hosted Shared Portal):** [ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app](https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app)
+- **Development Preview Portal:** [ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app](https://ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app)
+- **Offline Single-Player Local Portal:** `http://127.0.0.1:3000` *(Backend `:3551` · XMPP `:3552` · Match/Creative `:7777`)*
+- **LAN Multiplayer Portal & Voice Relay:** `http://<HOST_IP>:3000` · `ws://<HOST_IP>:3000/ws/voice`
+- **GitHub Repository & Releases:** [github.com/sssssssfhhtgrfeg/Project-RV1](https://github.com/sssssssfhhtgrfeg/Project-RV1)
+
 > [!TIP]
-> **New in `V.01.20` (Build `2026.01.20`):** Isolated **Offline Single-Player** & **Online Multiplayer** vaults, partial-ownership bundle pricing in the shop, Chromebook (Crostini / Wine / Android) launcher support, static `/MT` gameserver builds, and step-by-step tutorials for all 9 platforms and hardware profiles below!
+> **New in `V.01.20` (Build `2026.01.20` — Creative 1.0 & Preservation Update):** Full self-hosted **Fortnite Creative 1.0** (`v7.00`–`v44.10+`) with Hub + 16 player portals, On-Island Creative Phone (`WID_CreativeTool`), Flight/Phase, Prefab/Gallery spawning, `CreativeDeviceEngine` (25 interactive devices + Channels `1–300` & Direct Event Binding), `AFortMinigame` Start/End/Reset loop, `.pak`/`.utoc` asset scanning, and 12-digit `XXXX-XXXX-XXXX` island codes on isolated `redb 2.1` schema v3 vaults — alongside an opt-in **`Check for Updates`** (`SHA256SUMS.txt` verified) launcher updater, isolated **Offline Single-Player** & **Online Multiplayer** vaults, partial-ownership bundle pricing, Chromebook support, static `/MT` gameserver builds, and tutorials for all 9 platforms below!
 
 ---
 
 ## ✨ What's Inside
 
-- **🕹️ Offline Single-Player & Online Multiplayer:** Play completely solo on your own machine or invite friends to test over LAN / multiplayer — each mode stays neatly isolated in its own `redb` vault (`offline_vault.redb` vs. `online_vault.redb`).
-- **🕰️ Multi-Era Support (`OT1` – `v44.10`):** Swap cleanly between classic and modern builds (including **Chapter 2 Season 3 `v13.40`**, Chapter 1, Chapter 2 Remix, and up to `v44.10`), complete with `athena`, `common_core`, `campaign`, `creative`, and `metadata` MCP profiles plus Locker V4 loadouts.
+- **🛠️ Self-Hosted Creative 1.0 (`v7.00` – `v44.10+`):** Activate the Creative Hub with up to 16 personal portals, wield the Creative Phone (`WID_CreativeTool`) with Flight & Phase, spawn Prefabs/Galleries/Props, wire up the **top 25 interactive Creative devices** via Channels `1–300` or Direct Event Binding, run full `AFortMinigame` Start/End/Reset rounds, scan installed `.pak`/`.utoc` catalogs, and save/publish islands with 12-digit `XXXX-XXXX-XXXX` codes.
+- **🕹️ Offline Single-Player & Online Multiplayer:** Play completely solo on your own machine or invite friends to test over LAN / multiplayer — each mode stays neatly isolated in its own `redb` 2.1 schema v3 vault (`offline_vault.redb` vs. `online_vault.redb`).
+- **🕰️ Multi-Era Support (`OT1` – `v44.10+`):** Swap cleanly between classic and modern builds (including **Chapter 2 Season 3 `v13.40`**, Chapter 1, Chapter 2 Remix, and up to `v44.10+`), complete with `athena`, `common_core`, `campaign`, `creative`, and `metadata` MCP profiles plus Locker V4 loadouts.
 - **🛒 Smart Item Shop & Legacy Importer:** Curated ShopAI rotation with **partial-ownership bundle deduction math** (never pay twice for items you already own!) and a deduplicating legacy importer (`athena.json` + `shop.json`).
-- **⚡ Rust + C++20 Speed:** Lightweight local HTTP/EOS + XMPP WebSocket backend paired with a C++20 reflection-based gameserver foundation running at 60 Hz with storm-steering AI bots, real weapon stats, era-aware spawn points, and self-hosted Boss/Henchman/Follower behavior trees.
+- **⚡ Rust + C++20 Speed:** Lightweight local HTTP/EOS + XMPP WebSocket backend paired with a C++20 reflection-based gameserver running at 60 Hz with storm-steering AI bots, real weapon stats, era-aware spawn points, self-hosted Boss/Henchman/Follower behavior trees, and the opt-in **`Check for Updates`** (`SHA256SUMS.txt` verified) launcher updater.
 - **🌍 Play Almost Anywhere:** First-class presets for Windows Desktop, Gaming Laptops, Windows Handhelds (ROG Ally, Legion Go, MSI Claw), Linux Desktop, Steam Deck / SteamOS, Mac (Apple Silicon M1–M6+ & Intel), Chromebook (Crostini / Wine / Android), Xbox Dev Mode, and Jailbroken PS5 (Itemzflow loose-folder guide).
 - **🤖 Discord Companion Bot:** Rich Presence, `/status`, `/stats`, `/chapter`, `/season`, `/lockout`, `/platform`, `/presets`, `/shop`, `/locker` (AK47 1080×1080 equipped loadout card), `/stw`, `/stw-quests`, `/stwshop`, `/backpack`, `/claim`, and `/launcher` right from Discord.
 
@@ -29,13 +37,14 @@
 
 | Mode / Site | Default Endpoint | Storage | What It's For |
 | :--- | :--- | :--- | :--- |
-| **Offline Single-Player (Backend & XMPP)** | `http://127.0.0.1:3551` • `ws://127.0.0.1:3552` | `ProjectR_Data/offline_vault.redb` | Zero-internet solo play, lockers, STW, and bot lobbies. |
+| **Offline Single-Player (Backend & XMPP)** | `http://127.0.0.1:3551` • `ws://127.0.0.1:3552` | `ProjectR_Data/offline_vault.redb` | Zero-internet solo play, lockers, Creative 1.0 islands, STW, and bot lobbies. |
 | **Offline Single-Player (Web Portal)** | `http://127.0.0.1:3000` | Read/API only | Primary local companion portal & locker viewer for solo offline play. |
-| **Online Multiplayer / LAN (Backend & XMPP)** | `http://<HOST_IP>:3551` • `ws://<HOST_IP>:3552` | `ProjectR_Data/online_vault.redb` | Testing parties, XMPP presence, and matches with friends. |
+| **Online Multiplayer / LAN (Backend & XMPP)** | `http://<HOST_IP>:3551` • `ws://<HOST_IP>:3552` | `ProjectR_Data/online_vault.redb` | Testing parties, shared Creative hubs, XMPP presence, and matches with friends. |
 | **Online Multiplayer (Portal & Voice Relay)** | `http://<HOST_IP>:3000` • `ws://<HOST_IP>:3000/ws/voice` | Read/API + in-memory rooms | Primary LAN/multiplayer portal and self-hosted HMAC voice chat relay. |
-| **Online Multiplayer (Hosted Shared Portal)** | `https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app` | Read/API only | Publicly hosted companion portal for online multiplayer & Discord OAuth setup. |
-| **Match Server (UDP)** | `127.0.0.1:7777` (`60 Hz`) | In-memory | Local/LAN match phase loop, storm shrinking & AI bots. |
-| **GitHub Repository** | `https://github.com/sssssssfhhtgrfeg/Project-RV1` | Source & Releases | Source code, issues, PRs, and release builds. |
+| **Online Multiplayer (Hosted Shared Portal)** | [https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app](https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app) | Read/API only | Publicly hosted companion portal for online multiplayer & Discord OAuth setup. |
+| **Development Preview Portal** | [https://ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app](https://ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app) | Read/API only | Live development preview portal for testing upcoming web UI changes. |
+| **Match & Creative Server (UDP)** | `127.0.0.1:7777` (`60 Hz`) | In-memory | Local/LAN BR match phases, Creative Hub/minigame loop, storm shrinking & AI bots. |
+| **GitHub Repository** | [https://github.com/sssssssfhhtgrfeg/Project-RV1](https://github.com/sssssssfhhtgrfeg/Project-RV1) | Source & Releases | Source code, issues, PRs, `SHA256SUMS.txt` manifests, and release builds. |
 
 ---
 
@@ -260,13 +269,13 @@ Xbox consoles connect over your home LAN to a **Windows, Mac, or Linux Host** ru
 
 | Module | What It Does |
 | :--- | :--- |
-| `project-r-shared` | Blueprint vault — shared Rust types, version presets (`OT1`–`v44.10`), constant-time helpers, and 9 hardware configs. |
-| `project-r-backend` | Axum HTTP/EOS server, XMPP presence router, Party V2, ShopAI, and isolated `redb` 2.1 storage. |
-| `project-r-gameserver` | C++20 `/MT` static DLL with SEH-safe reflection probes, `runtime_diagnostics.json`, 60 Hz match phases, storm shrinking, real weapon stats (`gameplay_data.hpp`), and self-hosted Boss/Henchman/Follower BT AI & vendor engine (`boss_vendor_ai.hpp`). |
+| `project-r-shared` | Blueprint vault — shared Rust types, `eras.toml` presets (`OT1`–`v44.10+`), Creative 1.0 island/catalog schemas (`zstd` + `XXXX-XXXX-XXXX`), constant-time helpers, and 9 hardware configs. |
+| `project-r-backend` | Axum HTTP/EOS server, XMPP presence router, Party V2, ShopAI, Creative island/mnemonic MCP & REST routes, and isolated `redb` 2.1 schema v3 storage. |
+| `project-r-gameserver` | C++20 `/MT` static DLL with SEH-safe reflection probes, Creative 1.0 (`CreativeReflection`, Hub/16 portals, Phone/Flight/Phase, `CreativeDeviceEngine` 25 devices + Channels/Direct Binding, `AFortMinigame`), 60 Hz match phases, storm bots, `gameplay_data.hpp`, and Boss/Vendor BT AI (`boss_vendor_ai.hpp`). |
 | `project-r-hook` | In-process Win32 detour hook redirecting Epic hosts to your configured backend with env-based safeguards. |
-| `project-r-launcher` | Native `egui` launcher with one-click setup, preflight diagnostics, Wine/Proton detection, opt-in GitHub release updater (`SHA256SUMS.txt` verified), and device bridge exporter. |
+| `project-r-launcher` | Native `egui` launcher with one-click setup, preflight diagnostics, Wine/Proton detection, opt-in GitHub release updater (`SHA256SUMS.txt` verified), Creative `.pak`/`.utoc` asset scanner, and 9 device bridges. |
 | `project-r-discord` | Discord Gateway v10 bot syncing slash commands, AK47 equipped loadout cards, admin gating, and Rich Presence. |
-| `project-r-backporter` | .NET 10 CLI using CUE4Parse & UAssetAPI to stage assets and Kicks metadata (`retoc`/`UnrealPak` ready). |
+| `project-r-backporter` | .NET 10 CLI using CUE4Parse & UAssetAPI to stage assets, Kicks metadata, and export Creative `.pak`/`.utoc` catalogs (`scan-creative`, `retoc`/`UnrealPak` ready). |
 | `src/` + `server.ts` | React/TypeScript web companion portal plus the zero-dependency local voice relay (`server/voiceRelay.ts`); never opens `redb` directly. |
 | `pr33-fixes/` | Optional staged patch (`pr33_fixes.patch`) covering upstream PR #33 race/MinGW/MSVC `/WX`/Rust review fixes. |
 
@@ -276,7 +285,7 @@ Xbox consoles connect over your home LAN to a **Windows, Mac, or Linux Host** ru
 
 | Feature Area | Status | Notes |
 | :--- | :--- | :--- |
-| Multi-era HTTP/EOS MCP + XMPP WebSocket (`OT1`–`v44.10`) | **Implemented** | `redb` 2.1 single-writer mutex + `.redb.bak` backup before schema v2 migrations. |
+| Multi-era HTTP/EOS MCP + XMPP WebSocket (`OT1`–`v44.10+`) | **Implemented** | `redb` 2.1 single-writer mutex + `.redb.bak` backup before schema v2/v3 migrations. |
 | Opt-In Verified Launcher Updater (`Check for Updates`) | **Implemented** | User-triggered check against GitHub Releases (`releases/latest`); strictly verifies `SHA256SUMS.txt` before staging, and lets users **Apply**, **Skip**, or **Dismiss** (no silent background patching). |
 | Matchmaking pool, Party V2, Locker V4, ShopAI + lockout | **Implemented** | Deterministic UTC seed rotation + partial-ownership bundle pricing. |
 | C++20 `/MT` gameserver foundation + STW/BR/LTM/Sprites/AI | **Implemented** | SEH-safe multi-era reflection probes (`GObjects`/`GNames`/`ProcessEvent`). Requires MSVC + live client testing on Windows. |
