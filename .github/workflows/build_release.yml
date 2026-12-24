@@ -184,6 +184,12 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Generate SHA256SUMS.txt for Release Assets
+        run: |
+          cd artifacts
+          sha256sum ProjectR-Setup-Windows-x64.exe ProjectR-Windows-x64.zip ProjectR-macOS-Universal.tar.gz ProjectR-Linux-x64.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - name: Publish One-Click GitHub Release (V.01.20)
         uses: softprops/action-gh-release@v2
         with:
@@ -198,9 +204,11 @@ jobs:
             - **Windows (PC, Laptop, ROG Ally / Legion Go / Claw):** Download `ProjectR-Setup-Windows-x64.exe` or portable `ProjectR-Windows-x64.zip`.
             - **Mac (Apple Silicon M1–M6+ & Intel):** Download `ProjectR-macOS-Universal.tar.gz`, extract, and double-click `Install-ProjectR.command`.
             - **Linux, Steam Deck & Chromebook (Crostini):** Download `ProjectR-Linux-x64.tar.gz`, extract, and run `./install-projectr.sh`.
+            - **Built-in Verified Updates:** Click **Check for Updates** in `ProjectR-Launcher` to check GitHub Releases, verify `SHA256SUMS.txt`, and apply or skip updates cleanly.
             - **Need help?** Read `TROUBLESHOOTING.md` inside the archive (includes Windows Defender exclusion steps & SHA-256 verification).
           files: |
             artifacts/ProjectR-Setup-Windows-x64.exe
             artifacts/ProjectR-Windows-x64.zip
             artifacts/ProjectR-macOS-Universal.tar.gz
             artifacts/ProjectR-Linux-x64.tar.gz
+            artifacts/SHA256SUMS.txt

@@ -1,5 +1,6 @@
 mod http_client;
 mod setup;
+mod updater;
 mod verify;
 
 use eframe::egui;
@@ -16,6 +17,11 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::mpsc;
+use updater::{
+    check_github_latest_release, download_verify_and_stage_update, launcher_install_dir,
+    spawn_staged_apply_helper, write_skipped_tag, AvailableUpdate, StagedUpdateInfo,
+    UpdateCheckOutcome, UpdaterEvent, GITHUB_LATEST_RELEASE_API, PROJECTR_RELEASE_TAG,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LauncherTab {
@@ -24,6 +30,20 @@ enum LauncherTab {
     ShopAiStudio,
     BackportStudio,
     SecurityShield,
+}
+
+#[derive(Debug, Clone)]
+enum UpdateBannerState {
+    Hidden,
+    Available {
+        info: AvailableUpdate,
+        previously_skipped: bool,
+    },
+    Downloading {
+        tag_name: String,
+    },
+    StagedReady(StagedUpdateInfo),
+    Error(String),
 }
 
 struct ProjectRLauncherApp {
@@ -48,6 +68,10 @@ struct ProjectRLauncherApp {
     bot_child: Option<Child>,
     client_child: Option<Child>,
     remote_rx: mpsc::Receiver<serde_json::Value>,
+    updater_tx: mpsc::Sender<UpdaterEvent>,
+    updater_rx: mpsc::Receiver<UpdaterEvent>,
+    update_check_in_flight: bool,
+    update_banner: UpdateBannerState,
     target_device: TargetDevicePlatform,
     lan_host_ip: String,
 }
@@ -56,6 +80,7 @@ impl ProjectRLauncherApp {
     fn new(ctx: egui::Context) -> Self {
         let config = ProjectRConfig::load_or_default(Path::new("ProjectR.toml"));
         let (remote_tx, remote_rx) = mpsc::channel();
+        let (updater_tx, updater_rx) = mpsc::channel();
         let poll_addr = config.admin_addr();
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(2));
@@ -107,6 +132,103 @@ impl ProjectRLauncherApp {
             bot_child: None,
             client_child: None,
             remote_rx,
+            updater_tx,
+            updater_rx,
+            update_check_in_flight: false,
+            update_banner: UpdateBannerState::Hidden,
+        }
+    }
+
+    fn start_manual_update_check(&mut self, ctx: &egui::Context) {
+        if self.update_check_in_flight {
+            return;
+        }
+        self.update_check_in_flight = true;
+        self.status_log = format!(
+            "Checking GitHub Releases for updates newer than {PROJECTR_RELEASE_TAG}..."
+        );
+        let tx = self.updater_tx.clone();
+        let ctx_clone = ctx.clone();
+        let base_dir = PathBuf::from(".");
+        std::thread::spawn(move || {
+            let result = check_github_latest_release(
+                PROJECTR_RELEASE_TAG,
+                GITHUB_LATEST_RELEASE_API,
+                &base_dir,
+            );
+            let _ = tx.send(UpdaterEvent::Checked(result));
+            ctx_clone.request_repaint();
+        });
+    }
+
+    fn start_verified_update_download(&mut self, info: AvailableUpdate, ctx: &egui::Context) {
+        self.update_banner = UpdateBannerState::Downloading {
+            tag_name: info.tag_name.clone(),
+        };
+        self.status_log = format!(
+            "Downloading {} & SHA256SUMS.txt for verification...",
+            info.asset_name
+        );
+        let tx = self.updater_tx.clone();
+        let ctx_clone = ctx.clone();
+        let base_dir = PathBuf::from(".");
+        let install_dir = launcher_install_dir();
+        std::thread::spawn(move || {
+            let result = download_verify_and_stage_update(&info, &base_dir, &install_dir);
+            let _ = tx.send(UpdaterEvent::Downloaded(result));
+            ctx_clone.request_repaint();
+        });
+    }
+
+    fn poll_updater_events(&mut self) {
+        while let Ok(evt) = self.updater_rx.try_recv() {
+            match evt {
+                UpdaterEvent::Checked(Ok(UpdateCheckOutcome::UpToDate {
+                    current_tag,
+                    latest_tag,
+                })) => {
+                    self.update_check_in_flight = false;
+                    self.update_banner = UpdateBannerState::Hidden;
+                    self.status_log = format!(
+                        "Up to date: running {current_tag} (latest release on GitHub: {latest_tag})."
+                    );
+                }
+                UpdaterEvent::Checked(Ok(UpdateCheckOutcome::UpdateAvailable(info))) => {
+                    self.update_check_in_flight = false;
+                    self.status_log = format!(
+                        "Update {} available (running {}). Review notes to download or skip.",
+                        info.tag_name, PROJECTR_RELEASE_TAG
+                    );
+                    self.update_banner = UpdateBannerState::Available {
+                        info,
+                        previously_skipped: false,
+                    };
+                }
+                UpdaterEvent::Checked(Ok(UpdateCheckOutcome::Skipped(info))) => {
+                    self.update_check_in_flight = false;
+                    self.status_log = format!(
+                        "Release {} was previously skipped; shown below if you want to install it now.",
+                        info.tag_name
+                    );
+                    self.update_banner = UpdateBannerState::Available {
+                        info,
+                        previously_skipped: true,
+                    };
+                }
+                UpdaterEvent::Checked(Err(err)) => {
+                    self.update_check_in_flight = false;
+                    self.status_log = format!("[Updater] {err}");
+                    self.update_banner = UpdateBannerState::Error(err);
+                }
+                UpdaterEvent::Downloaded(Ok(staged)) => {
+                    self.status_log = staged.instructions.clone();
+                    self.update_banner = UpdateBannerState::StagedReady(staged);
+                }
+                UpdaterEvent::Downloaded(Err(err)) => {
+                    self.status_log = format!("[Updater verification failed] {err}");
+                    self.update_banner = UpdateBannerState::Error(err);
+                }
+            }
         }
     }
 
@@ -252,6 +374,7 @@ impl ProjectRLauncherApp {
 impl eframe::App for ProjectRLauncherApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_remote_discord_command();
+        self.poll_updater_events();
         egui::TopBottomPanel::top("projectr_header").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("Project R — OT1 (Alpha) to Current Season (v44.10)");
@@ -261,6 +384,20 @@ impl eframe::App for ProjectRLauncherApp {
                 ui.selectable_value(&mut self.active_tab, LauncherTab::ShopAiStudio, "ProjectR-ShopAI");
                 ui.selectable_value(&mut self.active_tab, LauncherTab::BackportStudio, "Backport Studio");
                 ui.selectable_value(&mut self.active_tab, LauncherTab::SecurityShield, "Security (Shield)");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let check_btn = ui.add_enabled(
+                        !self.update_check_in_flight,
+                        egui::Button::new(if self.update_check_in_flight {
+                            "Checking..."
+                        } else {
+                            "Check for Updates"
+                        }),
+                    );
+                    if check_btn.clicked() {
+                        self.start_manual_update_check(ctx);
+                    }
+                    ui.label(PROJECTR_RELEASE_TAG);
+                });
             });
         });
 
@@ -268,7 +405,110 @@ impl eframe::App for ProjectRLauncherApp {
             ui.label(format!("Status: {}", self.status_log));
         });
 
-        egui::CentralPanel::default().show(ctx, |ui| match self.active_tab {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            match self.update_banner.clone() {
+                UpdateBannerState::Hidden => {}
+                UpdateBannerState::Available {
+                    info,
+                    previously_skipped,
+                } => {
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let label = if previously_skipped {
+                                format!(
+                                    "Release {} available (previously skipped; running {})",
+                                    info.tag_name, PROJECTR_RELEASE_TAG
+                                )
+                            } else {
+                                format!(
+                                    "Update available: {} (running {})",
+                                    info.tag_name, PROJECTR_RELEASE_TAG
+                                )
+                            };
+                            ui.strong(label);
+                            ui.label(format!(
+                                "• {} ({:.1} MB)",
+                                info.asset_name,
+                                info.asset_size as f64 / (1024.0 * 1024.0)
+                            ));
+                        });
+                        ui.small(&info.release_notes_excerpt);
+                        ui.horizontal(|ui| {
+                            if ui.button("Download & Verify (SHA-256)").clicked() {
+                                self.start_verified_update_download(info.clone(), ctx);
+                            }
+                            if ui.button("Skip This Version").clicked() {
+                                match write_skipped_tag(Path::new("."), &info.tag_name) {
+                                    Ok(()) => {
+                                        self.status_log = format!(
+                                            "Skipped update {}. You can re-check anytime via Check for Updates.",
+                                            info.tag_name
+                                        );
+                                        self.update_banner = UpdateBannerState::Hidden;
+                                    }
+                                    Err(err) => self.status_log = err,
+                                }
+                            }
+                            ui.hyperlink_to("GitHub Release Page", &info.html_url);
+                            if ui.button("Dismiss").clicked() {
+                                self.update_banner = UpdateBannerState::Hidden;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                }
+                UpdateBannerState::Downloading { tag_name } => {
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.label(format!(
+                            "Downloading {tag_name} and verifying SHA256SUMS.txt..."
+                        ));
+                    });
+                    ui.add_space(6.0);
+                }
+                UpdateBannerState::StagedReady(staged) => {
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.strong(format!(
+                            "Update {} downloaded & SHA-256 verified",
+                            staged.tag_name
+                        ));
+                        ui.small(format!(
+                            "SHA-256: {} | Staged file: {}",
+                            staged.sha256_hex,
+                            staged.downloaded_file.display()
+                        ));
+                        ui.horizontal(|ui| {
+                            if ui.button("Apply Staged Update & Exit").clicked() {
+                                self.stop_session();
+                                match spawn_staged_apply_helper(&staged.apply_helper_path) {
+                                    Ok(()) => {
+                                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                    }
+                                    Err(err) => {
+                                        self.status_log = err;
+                                    }
+                                }
+                            }
+                            if ui.button("Dismiss").clicked() {
+                                self.update_banner = UpdateBannerState::Hidden;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                }
+                UpdateBannerState::Error(err) => {
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(format!("Update check/download notice: {err}"));
+                            if ui.button("Dismiss").clicked() {
+                                self.update_banner = UpdateBannerState::Hidden;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                }
+            }
+
+            match self.active_tab {
             LauncherTab::PlaySetup => {
                 ui.heading("1-Click Setup & Play (OT1 – v44.10)");
                 ui.horizontal(|ui| {
@@ -578,6 +818,7 @@ impl eframe::App for ProjectRLauncherApp {
                 egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                     ui.monospace(&self.shield_status_preview);
                 });
+            }
             }
         });
     }

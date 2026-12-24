@@ -264,8 +264,8 @@ Xbox consoles connect over your home LAN to a **Windows, Mac, or Linux Host** ru
 | `project-r-backend` | Axum HTTP/EOS server, XMPP presence router, Party V2, ShopAI, and isolated `redb` 2.1 storage. |
 | `project-r-gameserver` | C++20 `/MT` static DLL with SEH-safe reflection probes, `runtime_diagnostics.json`, 60 Hz match phases, storm shrinking, real weapon stats (`gameplay_data.hpp`), and self-hosted Boss/Henchman/Follower BT AI & vendor engine (`boss_vendor_ai.hpp`). |
 | `project-r-hook` | In-process Win32 detour hook redirecting Epic hosts to your configured backend with env-based safeguards. |
-| `project-r-launcher` | Native `egui` launcher with one-click setup, preflight diagnostics, Wine/Proton detection, and device bridge exporter. |
-| `project-r-discord` | Discord Gateway v10 bot syncing all 18 slash commands, AK47 equipped loadout cards, admin gating, and Rich Presence. |
+| `project-r-launcher` | Native `egui` launcher with one-click setup, preflight diagnostics, Wine/Proton detection, opt-in GitHub release updater (`SHA256SUMS.txt` verified), and device bridge exporter. |
+| `project-r-discord` | Discord Gateway v10 bot syncing slash commands, AK47 equipped loadout cards, admin gating, and Rich Presence. |
 | `project-r-backporter` | .NET 10 CLI using CUE4Parse & UAssetAPI to stage assets and Kicks metadata (`retoc`/`UnrealPak` ready). |
 | `src/` + `server.ts` | React/TypeScript web companion portal plus the zero-dependency local voice relay (`server/voiceRelay.ts`); never opens `redb` directly. |
 | `pr33-fixes/` | Optional staged patch (`pr33_fixes.patch`) covering upstream PR #33 race/MinGW/MSVC `/WX`/Rust review fixes. |
@@ -277,6 +277,7 @@ Xbox consoles connect over your home LAN to a **Windows, Mac, or Linux Host** ru
 | Feature Area | Status | Notes |
 | :--- | :--- | :--- |
 | Multi-era HTTP/EOS MCP + XMPP WebSocket (`OT1`–`v44.10`) | **Implemented** | `redb` 2.1 single-writer mutex + `.redb.bak` backup before schema v2 migrations. |
+| Opt-In Verified Launcher Updater (`Check for Updates`) | **Implemented** | User-triggered check against GitHub Releases (`releases/latest`); strictly verifies `SHA256SUMS.txt` before staging, and lets users **Apply**, **Skip**, or **Dismiss** (no silent background patching). |
 | Matchmaking pool, Party V2, Locker V4, ShopAI + lockout | **Implemented** | Deterministic UTC seed rotation + partial-ownership bundle pricing. |
 | C++20 `/MT` gameserver foundation + STW/BR/LTM/Sprites/AI | **Implemented** | SEH-safe multi-era reflection probes (`GObjects`/`GNames`/`ProcessEvent`). Requires MSVC + live client testing on Windows. |
 | Discord Bot + AK47 1080×1080 Equipped Loadout Card | **Implemented** | Admin-gated mutating commands (`/chapter`, `/season`, `/grant`, `/lockout`, `/vbucks`, `/peely`, `/platform`, `/locker mode`). |

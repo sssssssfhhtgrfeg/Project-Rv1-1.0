@@ -9,7 +9,9 @@ Having a hiccup? Here are the quick fixes for the most common issues on Windows,
 Custom in-process DLL hooks are routinely flagged as false positives by antivirus software on first download.
 
 ### Verify File Integrity (SHA-256)
-Before launching, compare your downloaded files against `SHA256SUMS.txt` from the official GitHub Release:
+`ProjectR-Launcher` also includes a non-intrusive **Check for Updates** button in the top bar that queries GitHub Releases only when clicked, verifies downloads automatically against `SHA256SUMS.txt`, and stages updates under `ProjectR_Data/updates/` for you to apply or skip (never silent background self-patching).
+
+Before launching manually downloaded archives, compare your files against `SHA256SUMS.txt` from the official GitHub Release:
 ```powershell
 Get-FileHash .\ProjectR-Windows-x64.zip -Algorithm SHA256
 Get-FileHash .\ProjectR_Hook.dll -Algorithm SHA256

@@ -124,6 +124,8 @@ pub fn run_standalone_verification(mock_verify: bool) -> Result<(), String> {
         .unwrap_or_else(|| PathBuf::from("."));
 
     verify_hook_dll_exports(&exe_dir)?;
+    crate::updater::verify_updater_self_check()?;
+    println!("[OK] Release updater version & SHA256SUMS verification self-check passed");
 
     let (mut spawned_backend, _already_running) = spawn_temp_backend()?;
 
