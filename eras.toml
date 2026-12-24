@@ -1,0 +1,145 @@
+# Project R — Era Capability Matrix & Catalog Filtering Configuration
+# Drives era filtering (clean_all, everything_raw, progression), executable detection,
+# and C++20 McpLoadoutApplier safety guards across OT1 through v44.10+.
+
+schema_version = 1
+
+[filter_modes]
+# clean_all: Released cosmetics only, filtered to items valid for the active era (excludes unreleased/TBD/debug).
+# everything_raw: Unfiltered archive catalog including legacy/internal alpha templates.
+# progression: Strict earned/purchased inventory mode (Unlock All disabled).
+default_mode = "clean_all"
+supported = ["clean_all", "everything_raw", "progression"]
+
+[[eras]]
+id = "ot_alpha"
+label = "Online Tests / Alpha (OT1 – OT11)"
+min_major = 0
+max_major = 0
+ue_generation = "ue4_legacy"
+engine_range = "UE 4.10 – UE 4.14"
+supports_locker_v4 = false
+supports_back_bling = false
+supports_contrail = false
+supports_wraps = false
+supports_kicks = false
+supports_vehicles = false
+supports_instruments = false
+supports_iostore = false
+supports_demo_net_driver = false
+default_playlist = "Playlist_Campaign_TwinePeaks"
+example_builds = ["OT1", "OT6.5", "OT10", "OT11"]
+
+[[eras]]
+id = "ch1_early"
+label = "Chapter 1 Early (v1.0 – v6.31)"
+min_major = 1
+max_major = 6
+ue_generation = "ue4_legacy"
+engine_range = "UE 4.16 – UE 4.21"
+supports_locker_v4 = false
+supports_back_bling = true
+supports_contrail = true
+supports_wraps = false
+supports_kicks = false
+supports_vehicles = false
+supports_instruments = false
+supports_iostore = false
+supports_demo_net_driver = true
+default_playlist = "Playlist_DefaultSolo"
+example_builds = ["1.8.0", "3.50", "5.41"]
+
+[[eras]]
+id = "ch1_late"
+label = "Chapter 1 Late (v7.0 – v10.40)"
+min_major = 7
+max_major = 10
+ue_generation = "ue4_legacy"
+engine_range = "UE 4.21 – UE 4.23"
+supports_locker_v4 = false
+supports_back_bling = true
+supports_contrail = true
+supports_wraps = true
+supports_kicks = false
+supports_vehicles = false
+supports_instruments = false
+supports_iostore = false
+supports_demo_net_driver = true
+default_playlist = "Playlist_DefaultSolo"
+example_builds = ["7.40", "8.51", "10.40"]
+
+[[eras]]
+id = "ch2_era"
+label = "Chapter 2 (v11.0 – v18.40)"
+min_major = 11
+max_major = 18
+ue_generation = "ue4_late"
+engine_range = "UE 4.24 – UE 4.27"
+supports_locker_v4 = false
+supports_back_bling = true
+supports_contrail = true
+supports_wraps = true
+supports_kicks = false
+supports_vehicles = false
+supports_instruments = false
+supports_iostore = true
+supports_demo_net_driver = true
+default_playlist = "Playlist_DefaultSolo"
+example_builds = ["12.41", "12.61", "14.60", "17.50"]
+
+[[eras]]
+id = "ch3_ch4"
+label = "Chapter 3 – 4 (v19.0 – v27.11)"
+min_major = 19
+max_major = 27
+ue_generation = "ue5_early"
+engine_range = "UE 5.0 – UE 5.3"
+supports_locker_v4 = false
+supports_back_bling = true
+supports_contrail = true
+supports_wraps = true
+supports_kicks = false
+supports_vehicles = false
+supports_instruments = false
+supports_iostore = true
+supports_demo_net_driver = true
+default_playlist = "Playlist_DefaultSolo"
+example_builds = ["20.40", "24.40", "27.00"]
+
+[[eras]]
+id = "ch5_era"
+label = "Chapter 5 (v28.0 – v32.x)"
+min_major = 28
+max_major = 32
+ue_generation = "ue5_four"
+engine_range = "UE 5.4"
+supports_locker_v4 = true
+supports_back_bling = true
+supports_contrail = true
+supports_wraps = true
+supports_kicks = true
+supports_vehicles = true
+supports_instruments = true
+supports_iostore = true
+supports_demo_net_driver = true
+default_playlist = "Playlist_DefaultSolo"
+example_builds = ["29.40", "31.40", "32.00"]
+
+[[eras]]
+id = "ch6_plus"
+label = "Chapter 6 – Current Infinite Era (v33.0 – v44.10+)"
+min_major = 33
+max_major = 44
+ue_generation = "ue5_current"
+engine_range = "UE 5.5 – UE 5.6"
+supports_locker_v4 = true
+supports_back_bling = true
+supports_contrail = true
+supports_wraps = true
+supports_kicks = true
+supports_vehicles = true
+supports_instruments = true
+supports_iostore = true
+supports_demo_net_driver = true
+default_playlist = "Playlist_DefaultSolo"
+example_builds = ["33.00", "35.00", "40.00", "44.00", "44.10"]

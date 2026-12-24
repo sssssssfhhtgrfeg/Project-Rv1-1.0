@@ -1,0 +1,2256 @@
+mod locker_image;
+
+use futures_util::{SinkExt, StreamExt};
+use project_r_shared::{
+    generate_device_engine_ini, is_private_lan_ipv4, is_supported_build_version, ProjectRConfig,
+    TargetDevicePlatform,
+};
+use reqwest::Client;
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::Message;
+
+const DISCORD_API_BASE: &str = "https://discord.com/api/v10";
+const DISCORD_GATEWAY_URL: &str = "wss://gateway.discord.gg/?v=10&encoding=json";
+const COLOR_RED: u32 = 0xDC2626;
+
+#[derive(Clone)]
+struct BotRuntimeState {
+    backend_online: bool,
+    discord_ipc_connected: bool,
+    discord_gateway_online: bool,
+    active_version: String,
+    vbucks: i64,
+    progression_mode: String,
+    registered_commands: usize,
+}
+
+fn http_get_json_sync(addr: &str, path: &str) -> Option<Value> {
+    let mut stream = if let Ok(sock_addr) = addr.parse::<SocketAddr>() {
+        TcpStream::connect_timeout(&sock_addr, Duration::from_millis(250)).ok()?
+    } else {
+        TcpStream::connect(addr).ok()?
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).ok()?;
+    let mut resp = String::new();
+    stream.read_to_string(&mut resp).ok()?;
+    let (_, body) = resp.split_once("\r\n\r\n")?;
+    serde_json::from_str(body).ok()
+}
+
+fn build_rich_presence_payload(
+    cfg: &ProjectRConfig,
+    state_text: &str,
+    details_text: &str,
+    start_ts: u64,
+) -> String {
+    json!({
+        "cmd": "SET_ACTIVITY",
+        "args": {
+            "pid": std::process::id(),
+            "activity": {
+                "details": details_text,
+                "state": state_text,
+                "timestamps": { "start": start_ts },
+                "assets": {
+                    "large_image": "projectr_logo",
+                    "large_text": format!("{} ({})", cfg.project.name, cfg.project.build_version)
+                }
+            }
+        },
+        "nonce": format!("projectr_{start_ts}")
+    })
+    .to_string()
+}
+
+#[cfg(windows)]
+struct DiscordIpcClient {
+    pipe: std::fs::File,
+}
+
+#[cfg(windows)]
+impl DiscordIpcClient {
+    fn connect(client_id: &str) -> Option<Self> {
+        use std::fs::OpenOptions;
+
+        for idx in 0..10 {
+            let pipe_path = format!(r"\\.\pipe\discord-ipc-{idx}");
+            if let Ok(mut pipe) = OpenOptions::new().read(true).write(true).open(&pipe_path) {
+                let handshake = json!({
+                    "v": 1,
+                    "client_id": client_id
+                })
+                .to_string();
+                if Self::write_frame(&mut pipe, 0, &handshake).is_ok()
+                    && Self::read_frame(&mut pipe).is_some()
+                {
+                    return Some(Self { pipe });
+                }
+            }
+        }
+        None
+    }
+
+    fn write_frame(pipe: &mut std::fs::File, opcode: u32, payload: &str) -> std::io::Result<()> {
+        let bytes = payload.as_bytes();
+        let mut frame = Vec::with_capacity(8 + bytes.len());
+        frame.extend_from_slice(&opcode.to_le_bytes());
+        frame.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        frame.extend_from_slice(bytes);
+        pipe.write_all(&frame)?;
+        pipe.flush()
+    }
+
+    fn read_frame(pipe: &mut std::fs::File) -> Option<String> {
+        let mut header = [0u8; 8];
+        pipe.read_exact(&mut header).ok()?;
+        let len = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+        if len > 1024 * 1024 {
+            return None;
+        }
+        let mut buf = vec![0u8; len];
+        pipe.read_exact(&mut buf).ok()?;
+        Some(String::from_utf8_lossy(&buf).to_string())
+    }
+
+    fn set_activity(&mut self, payload: &str) -> bool {
+        if Self::write_frame(&mut self.pipe, 1, payload).is_err() {
+            return false;
+        }
+        let _ = Self::read_frame(&mut self.pipe);
+        true
+    }
+}
+
+fn spawn_bot_status_server(port: u16, shared: Arc<Mutex<BotRuntimeState>>) {
+    std::thread::spawn(move || {
+        let addr = format!("127.0.0.1:{port}");
+        let Ok(listener) = TcpListener::bind(&addr) else {
+            return;
+        };
+        for mut stream in listener.incoming().flatten() {
+            let mut req_buf = [0u8; 1024];
+            let _ = stream.read(&mut req_buf);
+            let snapshot = shared
+                .lock()
+                .map(|g| {
+                    json!({
+                        "status": "ok",
+                        "bot": "ProjectR-Bot",
+                        "backendOnline": g.backend_online,
+                        "discordConnected": g.discord_ipc_connected || g.discord_gateway_online,
+                        "discordIpcConnected": g.discord_ipc_connected,
+                        "discordGatewayOnline": g.discord_gateway_online,
+                        "registeredCommands": g.registered_commands,
+                        "activeVersion": g.active_version,
+                        "vbucks": g.vbucks,
+                        "progressionMode": g.progression_mode
+                    })
+                    .to_string()
+                })
+                .unwrap_or_else(|_| "{}".to_string());
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                snapshot.len(),
+                snapshot
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+}
+
+fn slash_command_definitions() -> Value {
+    json!([
+        {
+            "name": "status",
+            "description": "Show live Project R backend, active Fortnite season, and launcher status",
+            "type": 1
+        },
+        {
+            "name": "stats",
+            "description": "View or modify Locker items, V-Bucks, Wins, Eliminations, and BP Level without launching the game",
+            "type": 1,
+            "options": [
+                {
+                    "name": "wins",
+                    "description": "Set Career Victory Royales count",
+                    "type": 4,
+                    "required": false,
+                    "min_value": 0,
+                    "max_value": 100000
+                },
+                {
+                    "name": "eliminations",
+                    "description": "Set Career Eliminations count",
+                    "type": 4,
+                    "required": false,
+                    "min_value": 0,
+                    "max_value": 1000000
+                },
+                {
+                    "name": "level",
+                    "description": "Set Battle Pass Level (1 - 1000)",
+                    "type": 4,
+                    "required": false,
+                    "min_value": 1,
+                    "max_value": 1000
+                }
+            ]
+        },
+        {
+            "name": "season",
+            "description": "Switch the active Project R Fortnite build version (OT1 - 44.10)",
+            "type": 1,
+            "options": [{
+                "name": "version",
+                "description": "Target build version OT1 - 44.10 (e.g. 44.10, 31.40, 12.61, 8.51, OT6.5)",
+                "type": 3,
+                "required": true
+            }]
+        },
+        {
+            "name": "chapter",
+            "description": "Switch the active Project R build to a Chapter's flagship version (Chapters 1 - 8)",
+            "type": 1,
+            "options": [{
+                "name": "number",
+                "description": "Chapter number (1 - 8)",
+                "type": 4,
+                "required": true,
+                "min_value": 1,
+                "max_value": 8
+            }]
+        },
+        {
+            "name": "lockout",
+            "description": "Admin: lock Item Shop purchases for a duration (0 minutes clears lockout)",
+            "type": 1,
+            "options": [{
+                "name": "minutes",
+                "description": "Lockout duration in minutes (0 - 10080)",
+                "type": 4,
+                "required": true,
+                "min_value": 0,
+                "max_value": 10080
+            }]
+        },
+        {
+            "name": "launcher",
+            "description": "Control or check ProjectR-Launcher.exe session, playlist, and AI bots",
+            "type": 1,
+            "options": [
+                {
+                    "name": "action",
+                    "description": "Action to send to ProjectR-Launcher.exe",
+                    "type": 3,
+                    "required": true,
+                    "choices": [
+                        { "name": "Status", "value": "status" },
+                        { "name": "Prepare Build Folder", "value": "prepare" },
+                        { "name": "Launch Game Session", "value": "launch" },
+                        { "name": "Stop Game Session", "value": "stop" }
+                    ]
+                },
+                {
+                    "name": "playlist",
+                    "description": "Game mode / playlist ID",
+                    "type": 3,
+                    "required": false,
+                    "choices": [
+                        { "name": "Battle Royale (Solo)", "value": "Playlist_DefaultSolo" },
+                        { "name": "Zero Build (Solo)", "value": "Playlist_NoBuildBR_Solo" },
+                        { "name": "Reload (Solo)", "value": "Playlist_BlastBerry_Solo" },
+                        { "name": "Reload (Squads)", "value": "Playlist_BlastBerry_Squads" },
+                        { "name": "Party Royale", "value": "Playlist_Papaya" },
+                        { "name": "Creative", "value": "Playlist_PlaygroundV2" },
+                        { "name": "Save the World (Twine Peaks)", "value": "Playlist_Campaign_TwinePeaks" }
+                    ]
+                },
+                {
+                    "name": "bots",
+                    "description": "AI Bot Fill count (0 - 99)",
+                    "type": 4,
+                    "required": false,
+                    "min_value": 0,
+                    "max_value": 99
+                },
+                {
+                    "name": "version",
+                    "description": "Optional build version override (OT1 - 44.10)",
+                    "type": 3,
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "locker",
+            "description": "Generate an AK47 x Fortnite.gg locker collage PNG (or toggle unlock_all/progression)",
+            "type": 1,
+            "options": [
+                {
+                    "name": "source",
+                    "description": "Locker data source",
+                    "type": 3,
+                    "required": false,
+                    "choices": [
+                        { "name": "Account", "value": "account" },
+                        { "name": "Equipped Loadout (1:1)", "value": "equipped" },
+                        { "name": "Fortnite.gg ID/URL", "value": "fortnite_gg" },
+                        { "name": "athena.json", "value": "athena_json" }
+                    ]
+                },
+                {
+                    "name": "target",
+                    "description": "Optional: Fortnite.gg ID/URL, custom athena.json path, or leave blank for synced Vault",
+                    "type": 3,
+                    "required": false
+                },
+                {
+                    "name": "theme",
+                    "description": "Visual renderer theme",
+                    "type": 3,
+                    "required": false,
+                    "choices": [
+                        { "name": "AK47 (1:1)", "value": "ak47" },
+                        { "name": "AK47 Square Loadout Card", "value": "ak47_square" },
+                        { "name": "Fortnite.gg Grid", "value": "fortnite_gg" }
+                    ]
+                },
+                {
+                    "name": "category",
+                    "description": "Category section filter",
+                    "type": 3,
+                    "required": false,
+                    "choices": [
+                        { "name": "All", "value": "all" },
+                        { "name": "Outfits", "value": "outfits" },
+                        { "name": "Back Blings", "value": "back_blings" },
+                        { "name": "Pickaxes", "value": "pickaxes" },
+                        { "name": "Gliders", "value": "gliders" },
+                        { "name": "Emotes", "value": "emotes" },
+                        { "name": "Wraps", "value": "wraps" },
+                        { "name": "Kicks", "value": "kicks" },
+                        { "name": "Vehicles", "value": "vehicles" },
+                        { "name": "Jam Tracks", "value": "jam_tracks" },
+                        { "name": "Extras", "value": "extras" },
+                        { "name": "Exclusives", "value": "exclusives" }
+                    ]
+                },
+                {
+                    "name": "sort",
+                    "description": "Item sort order",
+                    "type": 3,
+                    "required": false,
+                    "choices": [
+                        { "name": "Rarity", "value": "rarity" },
+                        { "name": "Price (V-Bucks)", "value": "price" },
+                        { "name": "Season", "value": "season" },
+                        { "name": "Alphabetical", "value": "alphabetical" }
+                    ]
+                },
+                {
+                    "name": "exclusives_only",
+                    "description": "Only show OG / Exclusive highlighted items",
+                    "type": 5,
+                    "required": false
+                },
+                {
+                    "name": "mode",
+                    "description": "Optional: toggle vault mode without generating an image",
+                    "type": 3,
+                    "required": false,
+                    "choices": [
+                        { "name": "Unlock All (OT1 through v44.10)", "value": "unlock_all" },
+                        { "name": "Progression Mode", "value": "progression" }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "grant",
+            "description": "Grant a Fortnite cosmetic or item template ID to your offline locker",
+            "type": 1,
+            "options": [{
+                "name": "template_id",
+                "description": "Example: AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider",
+                "type": 3,
+                "required": true
+            }]
+        },
+        {
+            "name": "vbucks",
+            "description": "Set your offline Project R V-Bucks balance",
+            "type": 1,
+            "options": [{
+                "name": "amount",
+                "description": "V-Bucks balance (0 - 1,000,000)",
+                "type": 4,
+                "required": true,
+                "min_value": 0,
+                "max_value": 1000000
+            }]
+        },
+        {
+            "name": "peely",
+            "description": "Set Solid Gold Peely (to Level 350) or Scratched 8-Ball corruption %",
+            "type": 1,
+            "options": [
+                {
+                    "name": "skin",
+                    "description": "Target progressive skin",
+                    "type": 3,
+                    "required": true,
+                    "choices": [
+                        { "name": "Golden Peely", "value": "peely" },
+                        { "name": "Scratched 8-Ball", "value": "8ball" }
+                    ]
+                },
+                {
+                    "name": "percent",
+                    "description": "Completion percentage (0 - 100)",
+                    "type": 4,
+                    "required": true,
+                    "min_value": 0,
+                    "max_value": 100
+                }
+            ]
+        },
+        {
+            "name": "shop",
+            "description": "View today's 24h ProjectR-ShopAI rotation or force a refresh",
+            "type": 1,
+            "options": [{
+                "name": "rotate",
+                "description": "Force a new 24h AI Item Shop rotation",
+                "type": 5,
+                "required": false
+            }]
+        },
+        {
+            "name": "stw",
+            "description": "List playable Save the World missions (Stonewood through Twine Peaks PL 145)",
+            "type": 1
+        },
+        {
+            "name": "shield",
+            "description": "Inspect ProjectR-Shield integrity and loopback endpoint bindings",
+            "type": 1
+        },
+        {
+            "name": "platform",
+            "description": "Configure target device (Linux, Mac M1-M6+, Xbox Dev Mode, PS5, Laptop, Handheld)",
+            "type": 1,
+            "options": [
+                {
+                    "name": "device",
+                    "description": "Target device profile",
+                    "type": 3,
+                    "required": true,
+                    "choices": [
+                        { "name": "Windows Desktop (x64)", "value": "windows_desktop" },
+                        { "name": "Gaming Laptop (144Hz+ DX12)", "value": "gaming_laptop" },
+                        { "name": "Windows Handheld (ROG Ally / Legion Go / Claw)", "value": "handheld_windows" },
+                        { "name": "Linux Desktop (Ubuntu / Fedora / Arch / Proton)", "value": "linux_desktop" },
+                        { "name": "Steam Deck / Linux Handheld (SteamOS)", "value": "handheld_linux" },
+                        { "name": "Chromebook (ChromeOS Linux / Crostini / Android)", "value": "chromebook" },
+                        { "name": "Mac (Apple Silicon M1-M6+ & Intel)", "value": "mac_apple" },
+                        { "name": "Xbox Dev Mode (Series X|S / One)", "value": "xbox_dev_mode" },
+                        { "name": "Jailbroken PS5 (etaHEN / kstuff + Itemzflow)", "value": "ps5_jailbroken" }
+                    ]
+                },
+                {
+                    "name": "host_ip",
+                    "description": "Private LAN IP of host Mac/PC (e.g. 192.168.1.50) for Xbox Dev Mode or PS5",
+                    "type": 3,
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "presets",
+            "description": "Shows your BR locker presets.",
+            "type": 1
+        },
+        {
+            "name": "backpack",
+            "description": "Shows your STW backpack inventory.",
+            "type": 1
+        },
+        {
+            "name": "claim",
+            "description": "Claim STW rewards, mission alerts, or reward caches",
+            "type": 1,
+            "options": [{
+                "name": "type",
+                "description": "Claim type",
+                "type": 3,
+                "required": false,
+                "choices": [
+                    { "name": "All Rewards & Chests", "value": "all" },
+                    { "name": "Mission Alerts", "value": "alerts" },
+                    { "name": "Reward Caches", "value": "caches" }
+                ]
+            }]
+        },
+        {
+            "name": "stwshop",
+            "description": "Save the World daily shop and purchases",
+            "type": 1,
+            "options": [{
+                "name": "action",
+                "description": "Shop action",
+                "type": 3,
+                "required": false,
+                "choices": [
+                    { "name": "View Shop", "value": "view" },
+                    { "name": "Buy All Items", "value": "buyall" }
+                ]
+            }]
+        },
+        {
+            "name": "stw-quests",
+            "description": "Save the World quest log and details",
+            "type": 1,
+            "options": [{
+                "name": "mode",
+                "description": "Quest action",
+                "type": 3,
+                "required": false,
+                "choices": [
+                    { "name": "View Quest Log", "value": "view" },
+                    { "name": "Quest Details", "value": "detail" }
+                ]
+            }]
+        }
+    ])
+}
+
+fn opt_str<'a>(options: &'a [Value], key: &str) -> Option<&'a str> {
+    options
+        .iter()
+        .find(|o| o["name"].as_str() == Some(key))
+        .and_then(|o| o["value"].as_str())
+}
+
+fn opt_i64(options: &[Value], key: &str) -> Option<i64> {
+    options
+        .iter()
+        .find(|o| o["name"].as_str() == Some(key))
+        .and_then(|o| o["value"].as_i64())
+}
+
+fn opt_bool(options: &[Value], key: &str) -> Option<bool> {
+    options
+        .iter()
+        .find(|o| o["name"].as_str() == Some(key))
+        .and_then(|o| o["value"].as_bool())
+}
+
+fn map_chapter_to_build_version(chapter: i64) -> Option<&'static str> {
+    match chapter {
+        1 => Some("10.40"),
+        2 => Some("12.61"),
+        3 => Some("20.40"),
+        4 => Some("27.00"),
+        5 => Some("31.40"),
+        6 => Some("33.00"),
+        7 => Some("40.00"),
+        8 => Some("44.10"),
+        _ => None,
+    }
+}
+
+fn is_mutating_admin_command(cmd_name: &str, options: &[Value]) -> bool {
+    match cmd_name {
+        "season" | "chapter" | "grant" | "lockout" | "vbucks" | "peely" | "platform" => true,
+        "locker" => opt_str(options, "mode").is_some(),
+        _ => false,
+    }
+}
+
+fn is_authorized_admin(interaction_data: &Value) -> bool {
+    const PERM_ADMINISTRATOR: u64 = 0x8;
+    let user_id = interaction_data["member"]["user"]["id"]
+        .as_str()
+        .or_else(|| interaction_data["user"]["id"].as_str())
+        .unwrap_or("")
+        .trim();
+
+    let owner_id = std::env::var("DISCORD_OWNER_ID").unwrap_or_default();
+    if !owner_id.trim().is_empty() && !user_id.is_empty() && owner_id.trim() == user_id {
+        return true;
+    }
+
+    let dev_ids = std::env::var("PROJECTR_DEV_DISCORD_IDS").unwrap_or_default();
+    if !dev_ids.trim().is_empty() && !user_id.is_empty() {
+        if dev_ids
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .any(|id| id == user_id)
+        {
+            return true;
+        }
+    }
+
+    if let Some(perms_str) = interaction_data["member"]["permissions"].as_str() {
+        if let Ok(bits) = perms_str.parse::<u64>() {
+            return (bits & PERM_ADMINISTRATOR) != 0;
+        }
+        return false;
+    }
+
+    // Fail-closed if explicit owner/dev IDs are configured on non-guild interactions.
+    owner_id.trim().is_empty() && dev_ids.trim().is_empty()
+}
+
+fn extract_equipped_loadout_slots(vault: &Value) -> locker_image::EquippedLoadoutSlots {
+    let eq = &vault["equipped"];
+    let opt_field = |k: &str| {
+        eq[k]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+    };
+    let mut dances = Vec::new();
+    if let Some(arr) = eq["dances"].as_array() {
+        for d in arr.iter().take(6) {
+            if let Some(s) = d.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                dances.push(s.to_string());
+            }
+        }
+    } else if let Some(single) = opt_field("emote") {
+        dances.push(single);
+    }
+    let mut wraps = Vec::new();
+    if let Some(arr) = eq["wraps"].as_array() {
+        for w in arr.iter().take(7) {
+            if let Some(s) = w.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                wraps.push(s.to_string());
+            }
+        }
+    } else if let Some(single) = opt_field("wrap") {
+        wraps.push(single);
+    }
+    locker_image::EquippedLoadoutSlots {
+        character: opt_field("character"),
+        backpack: opt_field("backpack"),
+        pickaxe: opt_field("pickaxe"),
+        glider: opt_field("glider"),
+        contrail: opt_field("contrail"),
+        dances,
+        wraps,
+    }
+}
+
+const PORTAL_VAULT_PATH: &str = "ProjectR_Data/portal_vault.json";
+
+fn infer_item_category(template_id: &str) -> &'static str {
+    let prefix = template_id.split(':').next().unwrap_or("");
+    match prefix {
+        "AthenaCharacter" => "Outfit",
+        "AthenaBackpack" => "Back Bling",
+        "AthenaPickaxe" => "Pickaxe",
+        "AthenaGlider" => "Glider",
+        "AthenaDance" => "Emote",
+        "AthenaItemWrap" => "Wrap",
+        "CosmeticShoes" => "Kicks",
+        p if p.starts_with("VehicleCosmetics") => "Vehicle",
+        p if p.starts_with("Sparks") => "Instrument",
+        _ => "Other",
+    }
+}
+
+fn prettify_template_name(template_id: &str) -> String {
+    let tail = template_id.split(':').nth(1).unwrap_or(template_id);
+    let cleaned = tail.replace('_', " ");
+    if cleaned.trim().is_empty() {
+        template_id.to_string()
+    } else {
+        cleaned.trim().to_string()
+    }
+}
+
+fn load_or_init_portal_vault(cfg: &ProjectRConfig) -> Value {
+    if let Ok(raw) = std::fs::read_to_string(PORTAL_VAULT_PATH) {
+        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+            return val;
+        }
+    }
+    json!({
+        "accountId": "ProjectR_Offline_Account",
+        "displayName": "ProjectRPlayer",
+        "buildVersion": cfg.project.build_version,
+        "progressionMode": "unlock_all",
+        "vbucks": cfg.economy.starting_vbucks,
+        "returnTickets": 3,
+        "battlePassLevel": 200,
+        "xp": 16000000,
+        "solidGoldPeelyPercent": 100,
+        "scratched8BallPercent": 100,
+        "stwPowerLevel": 145,
+        "stwTwinePeaksUnlocked": true,
+        "targetDevice": "windows_desktop",
+        "lanHostIp": "127.0.0.1",
+        "playlistId": "Playlist_DefaultSolo",
+        "botCount": 99,
+        "launcherPendingAction": Value::Null,
+        "sessionActive": false,
+        "lastModifiedBy": "ProjectR-Bot",
+        "stats": {
+            "wins": 42,
+            "eliminations": 618,
+            "matchesPlayed": 114,
+            "stwMissionsCompleted": 29,
+            "creativeMinutes": 240
+        },
+        "equipped": {
+            "character": "AthenaCharacter:CID_690_Athena_Commando_M_Midas_Gold",
+            "backpack": "AthenaBackpack:BID_004_BlackKnight",
+            "pickaxe": "AthenaPickaxe:HalloweenScythe",
+            "glider": "AthenaGlider:Glider_ID_001_Shark",
+            "emote": "AthenaDance:EID_TakeTheL",
+            "wrap": "AthenaItemWrap:Wrap_042_Gold",
+            "shoes": "CosmeticShoes:Shoes_AirJordan1_Chicago",
+            "vehicle": "VehicleCosmetics_Body:CarBody_Octane_Classic"
+        },
+        "grantedItems": [],
+        "shopOffers": [
+            { "offerId": "offer_default_0", "title": "Renegade Raider", "section": "Featured", "priceVbucks": 1200 },
+            { "offerId": "offer_default_1", "title": "Skull Trooper (Purple Glow)", "section": "Featured", "priceVbucks": 1500 },
+            { "offerId": "offer_default_2", "title": "Star Wand", "section": "Daily", "priceVbucks": 800 },
+            { "offerId": "offer_default_3", "title": "Griddy", "section": "Daily", "priceVbucks": 500 }
+        ]
+    })
+}
+
+fn save_portal_vault(vault: &mut Value, actor: &str) {
+    vault["lastModifiedBy"] = Value::String(actor.to_string());
+    if let Some(parent) = Path::new(PORTAL_VAULT_PATH).parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(serialized) = serde_json::to_string_pretty(vault) {
+        let _ = std::fs::write(PORTAL_VAULT_PATH, serialized);
+    }
+}
+
+async fn execute_slash_command(
+    client: &Client,
+    cfg: &ProjectRConfig,
+    command_name: &str,
+    options: &[Value],
+    invoker: &str,
+) -> (String, String, u32) {
+    let http_base = format!("http://{}", cfg.http_addr());
+    let admin_base = format!("http://{}", cfg.admin_addr());
+    let actor = format!("Discord (@{invoker})");
+    const COLOR_GOLD: u32 = 0xF59E0B;
+    const COLOR_GREEN: u32 = 0x16A34A;
+    const COLOR_RED: u32 = 0xDC2626;
+
+    match command_name {
+        "status" => {
+            let health = client.get(format!("{http_base}/health")).send().await;
+            let vault = client
+                .get(format!("{admin_base}/api/projectr/admin/vault"))
+                .send()
+                .await;
+            let launcher = client
+                .get(format!("{admin_base}/api/projectr/launcher/remote"))
+                .send()
+                .await;
+
+            match health {
+                Ok(resp) if resp.status().is_success() => {
+                    let h: Value = resp.json().await.unwrap_or_default();
+                    let v: Value = match vault {
+                        Ok(vr) if vr.status().is_success() => vr.json().await.unwrap_or_default(),
+                        _ => Value::Null,
+                    };
+                    let l: Value = match launcher {
+                        Ok(lr) if lr.status().is_success() => lr.json().await.unwrap_or_default(),
+                        _ => Value::Null,
+                    };
+                    let ver = h["version"].as_str().unwrap_or(&cfg.project.build_version);
+                    let vbucks = v["vbucks"].as_i64().unwrap_or(cfg.economy.starting_vbucks);
+                    let mode = v["progression_mode"].as_str().unwrap_or("unlock_all");
+                    let session_on = l["session_active"].as_bool().unwrap_or(false);
+                    let playlist = l["playlist_id"].as_str().unwrap_or("Playlist_DefaultSolo");
+                    let bots = l["bot_count"].as_u64().unwrap_or(99);
+                    (
+                        format!("Project R Online — v{ver}"),
+                        format!(
+                            "**Backend:** `127.0.0.1:{}` (Online)\n**GameServer:** `127.0.0.1:{}` (`{} Hz`)\n**Launcher Session:** `{}`\n**Playlist / Bots:** `{playlist}` (`{bots}` AI bots)\n**Locker Mode:** `{mode}`\n**V-Bucks:** `{vbucks}`",
+                            cfg.network.http_eos_port,
+                            cfg.network.gameserver_udp_port,
+                            cfg.network.net_tick_rate,
+                            if session_on { "Running" } else { "Standby" }
+                        ),
+                        COLOR_GREEN,
+                    )
+                }
+                _ => {
+                    let v = load_or_init_portal_vault(cfg);
+                    let ver = v["buildVersion"].as_str().unwrap_or(&cfg.project.build_version);
+                    let mode = v["progressionMode"].as_str().unwrap_or("unlock_all");
+                    let vbucks = v["vbucks"].as_i64().unwrap_or(cfg.economy.starting_vbucks);
+                    let level = v["battlePassLevel"].as_i64().unwrap_or(200);
+                    let device = v["targetDevice"].as_str().unwrap_or("windows_desktop");
+                    let playlist = v["playlistId"].as_str().unwrap_or("Playlist_DefaultSolo");
+                    let bots = v["botCount"].as_u64().unwrap_or(99);
+                    let item_count = v["grantedItems"].as_array().map(|a| a.len()).unwrap_or(0);
+                    (
+                        format!("Project R Vault (Standby) — v{ver}"),
+                        format!(
+                            "**Game Client:** `Closed / Standby` (Edits apply directly without launching)\n**Locker Mode:** `{mode}` (`{item_count}` tracked items)\n**V-Bucks:** `{vbucks}` | **BP Level:** `{level}`\n**Target Device:** `{device}` | **Playlist:** `{playlist}` (`{bots}` AI bots)"
+                        ),
+                        COLOR_GOLD,
+                    )
+                }
+            }
+        }
+        "stats" => {
+            let mut v = load_or_init_portal_vault(cfg);
+            let set_wins = opt_i64(options, "wins");
+            let set_elims = opt_i64(options, "eliminations");
+            let set_level = opt_i64(options, "level");
+            let updated_any = set_wins.is_some() || set_elims.is_some() || set_level.is_some();
+
+            if let Some(w) = set_wins {
+                v["stats"]["wins"] = json!(w.clamp(0, 100_000));
+            }
+            if let Some(e) = set_elims {
+                v["stats"]["eliminations"] = json!(e.clamp(0, 1_000_000));
+            }
+            if let Some(lvl) = set_level {
+                let clamped = lvl.clamp(1, 1_000);
+                v["battlePassLevel"] = json!(clamped);
+                v["xp"] = json!(clamped * 80_000);
+            }
+            if updated_any {
+                save_portal_vault(&mut v, &actor);
+            }
+
+            let name = v["displayName"].as_str().unwrap_or("ProjectRPlayer");
+            let ver = v["buildVersion"].as_str().unwrap_or(&cfg.project.build_version);
+            let mode = v["progressionMode"].as_str().unwrap_or("unlock_all");
+            let vbucks = v["vbucks"].as_i64().unwrap_or(13500);
+            let level = v["battlePassLevel"].as_i64().unwrap_or(200);
+            let wins = v["stats"]["wins"].as_i64().unwrap_or(0);
+            let elims = v["stats"]["eliminations"].as_i64().unwrap_or(0);
+            let matches = v["stats"]["matchesPlayed"].as_i64().unwrap_or(0);
+            let peely = v["solidGoldPeelyPercent"].as_i64().unwrap_or(100);
+            let eight_ball = v["scratched8BallPercent"].as_i64().unwrap_or(100);
+            let stw_pl = v["stwPowerLevel"].as_i64().unwrap_or(145);
+
+            (
+                if updated_any {
+                    format!("Updated Locker & Career Stats — {name}")
+                } else {
+                    format!("Locker & Career Stats — {name}")
+                },
+                format!(
+                    "**Active Season:** `v{ver}` | **Locker Mode:** `{mode}`\n**V-Bucks:** `{vbucks}` | **BP Level:** `{level}`\n**Wins:** `{wins}` | **Eliminations:** `{elims}` | **Matches:** `{matches}`\n**Golden Peely:** `{peely}%` | **Scratched 8-Ball:** `{eight_ball}%` | **STW:** `PL {stw_pl}`"
+                ),
+                if updated_any { COLOR_GREEN } else { COLOR_GOLD },
+            )
+        }
+        "season" => {
+            let version = opt_str(options, "version").unwrap_or("44.10").trim().trim_start_matches(['v', 'V']);
+            if !is_supported_build_version(version) {
+                return (
+                    "Unsupported Season".to_string(),
+                    format!("Version `{version}` is outside the supported range `OT1 – 44.10`."),
+                    COLOR_RED,
+                );
+            }
+            let mut v = load_or_init_portal_vault(cfg);
+            v["buildVersion"] = json!(version);
+            save_portal_vault(&mut v, &actor);
+
+            match client
+                .post(format!("{admin_base}/api/projectr/admin/season"))
+                .json(&json!({ "build_version": version }))
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => {
+                    let body: Value = r.json().await.unwrap_or_default();
+                    (
+                        format!("Switched Active Season to v{version}"),
+                        format!(
+                            "Calendar & Athena profile updated to Season `{}` (`v{version}`).",
+                            body["seasonNum"].as_u64().unwrap_or(44)
+                        ),
+                        COLOR_GREEN,
+                    )
+                }
+                _ => (
+                    format!("Switched Vault Season to v{version}"),
+                    "Saved directly to `portal_vault.json` without needing the game launched.".to_string(),
+                    COLOR_GREEN,
+                ),
+            }
+        }
+        "chapter" => {
+            let chapter_num = opt_i64(options, "number").unwrap_or(5);
+            let Some(version) = map_chapter_to_build_version(chapter_num) else {
+                return (
+                    "Unsupported Chapter".to_string(),
+                    format!("Chapter `{chapter_num}` is outside supported range `1 – 8`."),
+                    COLOR_RED,
+                );
+            };
+            let mut v = load_or_init_portal_vault(cfg);
+            v["buildVersion"] = json!(version);
+            save_portal_vault(&mut v, &actor);
+
+            match client
+                .post(format!("{admin_base}/api/projectr/admin/season"))
+                .json(&json!({ "build_version": version }))
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => (
+                    format!("Switched to Chapter {chapter_num} (v{version})"),
+                    format!("Calendar & Athena profile updated to Chapter `{chapter_num}` (`v{version}`)."),
+                    COLOR_GREEN,
+                ),
+                _ => (
+                    format!("Switched Vault to Chapter {chapter_num} (v{version})"),
+                    "Saved directly to `portal_vault.json` without needing the game launched.".to_string(),
+                    COLOR_GREEN,
+                ),
+            }
+        }
+        "lockout" => {
+            let minutes = opt_i64(options, "minutes").unwrap_or(0).clamp(0, 10_080);
+            let now_secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let lockout_until = if minutes == 0 {
+                0
+            } else {
+                now_secs.saturating_add((minutes as u64) * 60)
+            };
+            let mut v = load_or_init_portal_vault(cfg);
+            v["shopLockoutUntil"] = json!(lockout_until);
+            save_portal_vault(&mut v, &actor);
+
+            let mut req = client
+                .post(format!("{admin_base}/api/projectr/admin/shop/lockout"))
+                .json(&json!({ "minutes": minutes, "lockout_until": lockout_until }));
+            if let Ok(secret) = std::env::var("PROJECTR_ADMIN_SECRET") {
+                if !secret.trim().is_empty() {
+                    req = req.header("X-ProjectR-Admin-Secret", secret.trim());
+                }
+            }
+            match req.send().await {
+                Ok(r) if r.status().is_success() => (
+                    if minutes == 0 {
+                        "Item Shop Lockout Cleared".to_string()
+                    } else {
+                        format!("Item Shop Locked for {minutes}m")
+                    },
+                    if minutes == 0 {
+                        "Shop purchases are now unlocked on the backend and vault.".to_string()
+                    } else {
+                        format!("Shop purchases paused until unix `{lockout_until}`.")
+                    },
+                    COLOR_GREEN,
+                ),
+                _ => (
+                    if minutes == 0 {
+                        "Item Shop Lockout Cleared (Vault)".to_string()
+                    } else {
+                        format!("Item Shop Locked for {minutes}m (Vault)")
+                    },
+                    "Saved lockout state to `portal_vault.json`; backend offline or rejected request.".to_string(),
+                    COLOR_GOLD,
+                ),
+            }
+        }
+        "launcher" => {
+            let action = opt_str(options, "action").unwrap_or("status");
+            if action == "status" {
+                match client
+                    .get(format!("{admin_base}/api/projectr/launcher/remote"))
+                    .send()
+                    .await
+                {
+                    Ok(r) if r.status().is_success() => {
+                        let s: Value = r.json().await.unwrap_or_default();
+                        return (
+                            "ProjectR-Launcher Status".to_string(),
+                            format!(
+                                "**Session Active:** `{}`\n**Version:** `v{}`\n**Playlist:** `{}`\n**AI Bot Fill:** `{}`\n**Pending Action:** `{}`",
+                                s["session_active"].as_bool().unwrap_or(false),
+                                s["build_version"].as_str().unwrap_or("44.10"),
+                                s["playlist_id"].as_str().unwrap_or("Playlist_DefaultSolo"),
+                                s["bot_count"].as_u64().unwrap_or(99),
+                                s["pending_action"].as_str().unwrap_or("none")
+                            ),
+                            COLOR_GOLD,
+                        );
+                    }
+                    _ => {
+                        let v = load_or_init_portal_vault(cfg);
+                        return (
+                            "ProjectR-Launcher Standby Vault".to_string(),
+                            format!(
+                                "**Session Active:** `{}`\n**Version:** `v{}`\n**Playlist:** `{}`\n**AI Bot Fill:** `{}`\n**Queued Action:** `{}`",
+                                v["sessionActive"].as_bool().unwrap_or(false),
+                                v["buildVersion"].as_str().unwrap_or("44.10"),
+                                v["playlistId"].as_str().unwrap_or("Playlist_DefaultSolo"),
+                                v["botCount"].as_u64().unwrap_or(99),
+                                v["launcherPendingAction"].as_str().unwrap_or("none")
+                            ),
+                            COLOR_GOLD,
+                        );
+                    }
+                }
+            }
+
+            let playlist_opt = opt_str(options, "playlist");
+            let bots_opt = opt_i64(options, "bots").map(|b| b.clamp(0, 99) as u32);
+            let ver_opt = opt_str(options, "version").map(|v| v.trim().trim_start_matches(['v', 'V']).to_string());
+            if let Some(ref ver) = ver_opt {
+                if !is_supported_build_version(ver) {
+                    return (
+                        "Unsupported Build Version".to_string(),
+                        format!("Version `{ver}` is outside the supported range `OT1 – 44.10`."),
+                        COLOR_RED,
+                    );
+                }
+            }
+
+            let mut v = load_or_init_portal_vault(cfg);
+            v["launcherPendingAction"] = json!(action);
+            if let Some(pl) = playlist_opt {
+                v["playlistId"] = json!(pl);
+            }
+            if let Some(bots) = bots_opt {
+                v["botCount"] = json!(bots);
+            }
+            if let Some(ref ver) = ver_opt {
+                v["buildVersion"] = json!(ver);
+            }
+            if action == "launch" {
+                v["sessionActive"] = json!(true);
+            } else if action == "stop" {
+                v["sessionActive"] = json!(false);
+            }
+            save_portal_vault(&mut v, &actor);
+
+            let payload = json!({
+                "action": action,
+                "playlist_id": playlist_opt,
+                "bot_count": bots_opt,
+                "build_version": ver_opt,
+                "requested_by": invoker
+            });
+            match client
+                .post(format!("{admin_base}/api/projectr/launcher/remote"))
+                .json(&payload)
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => {
+                    let s: Value = r.json().await.unwrap_or_default();
+                    (
+                        format!("Launcher Action Queued: {action}"),
+                        format!(
+                            "Sent `{action}` to `ProjectR-Launcher` (Version `v{}`, Playlist `{}`, Bots `{}`).",
+                            s["build_version"].as_str().unwrap_or("44.10"),
+                            s["playlist_id"].as_str().unwrap_or("Playlist_DefaultSolo"),
+                            s["bot_count"].as_u64().unwrap_or(99)
+                        ),
+                        COLOR_GREEN,
+                    )
+                }
+                _ => (
+                    format!("Launcher Preset Queued (Game Closed): {action}"),
+                    format!(
+                        "Saved `{action}` to `portal_vault.json` (Version `v{}`, Playlist `{}`, Bots `{}`).",
+                        v["buildVersion"].as_str().unwrap_or("44.10"),
+                        v["playlistId"].as_str().unwrap_or("Playlist_DefaultSolo"),
+                        v["botCount"].as_u64().unwrap_or(99)
+                    ),
+                    COLOR_GREEN,
+                ),
+            }
+        }
+        "locker" => {
+            let mode = if opt_str(options, "mode") == Some("progression") {
+                "progression"
+            } else {
+                "unlock_all"
+            };
+            let mut v = load_or_init_portal_vault(cfg);
+            v["progressionMode"] = json!(mode);
+            save_portal_vault(&mut v, &actor);
+
+            match client
+                .post(format!("{admin_base}/api/projectr/admin/mode"))
+                .json(&json!({ "progression_mode": mode }))
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => {
+                    let body: Value = r.json().await.unwrap_or_default();
+                    (
+                        format!("Locker Mode Updated: {mode}"),
+                        format!(
+                            "Athena items synced (`{}` unlocked items). Live XMPP refresh pushed.",
+                            body["athenaItemCount"].as_u64().unwrap_or(0)
+                        ),
+                        COLOR_GREEN,
+                    )
+                }
+                _ => (
+                    format!("Locker Mode Saved: {mode}"),
+                    "Saved directly to `portal_vault.json` without needing the game launched.".to_string(),
+                    COLOR_GREEN,
+                ),
+            }
+        }
+        "grant" => {
+            let tid = opt_str(options, "template_id").unwrap_or("").trim();
+            if tid.is_empty() || tid.len() > 160 {
+                return (
+                    "Invalid Template ID".to_string(),
+                    "Provide a valid Fortnite template ID like `AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider`.".to_string(),
+                    COLOR_RED,
+                );
+            }
+            let mut v = load_or_init_portal_vault(cfg);
+            let exists = v["grantedItems"]
+                .as_array()
+                .map(|arr| arr.iter().any(|x| x["templateId"].as_str().map(|s| s.eq_ignore_ascii_case(tid)).unwrap_or(false)))
+                .unwrap_or(false);
+            if !exists {
+                let season_added = v["buildVersion"].as_str().unwrap_or("44.10").to_string();
+                let item = json!({
+                    "templateId": tid,
+                    "name": prettify_template_name(tid),
+                    "category": infer_item_category(tid),
+                    "rarity": "Epic",
+                    "seasonAdded": season_added,
+                    "grantedAt": "offline-bot"
+                });
+                if let Some(arr) = v["grantedItems"].as_array_mut() {
+                    arr.insert(0, item);
+                } else {
+                    v["grantedItems"] = json!([item]);
+                }
+                save_portal_vault(&mut v, &actor);
+            }
+
+            match client
+                .post(format!("{admin_base}/api/projectr/admin/locker/grant"))
+                .json(&json!({ "template_id": tid }))
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => (
+                    "Cosmetic Granted".to_string(),
+                    format!("Granted `{tid}` to your offline Locker with live XMPP refresh."),
+                    COLOR_GREEN,
+                ),
+                _ => (
+                    "Cosmetic Granted to Vault".to_string(),
+                    format!("Added `{tid}` to `portal_vault.json` without needing the game launched."),
+                    COLOR_GREEN,
+                ),
+            }
+        }
+        "vbucks" => {
+            let amount = opt_i64(options, "amount").unwrap_or(13500).clamp(0, 1_000_000);
+            let mut v = load_or_init_portal_vault(cfg);
+            v["vbucks"] = json!(amount);
+            save_portal_vault(&mut v, &actor);
+
+            match client
+                .post(format!("{admin_base}/api/projectr/admin/locker/set_vbucks"))
+                .json(&json!({ "amount": amount }))
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => (
+                    "V-Bucks Updated".to_string(),
+                    format!("Offline balance set to **{amount} V-Bucks**."),
+                    COLOR_GREEN,
+                ),
+                _ => (
+                    "V-Bucks Saved to Vault".to_string(),
+                    format!("Balance set to **{amount} V-Bucks** without needing the game launched."),
+                    COLOR_GREEN,
+                ),
+            }
+        }
+        "peely" => {
+            let skin = opt_str(options, "skin").unwrap_or("peely");
+            let pct = opt_i64(options, "percent").unwrap_or(100).clamp(0, 100) as u32;
+            let (tid, level, label) = if skin == "8ball" {
+                (
+                    "AthenaCharacter:CID_563_Athena_Commando_M_8Ball",
+                    pct,
+                    "Scratched 8-Ball",
+                )
+            } else {
+                (
+                    "AthenaCharacter:CID_694_Athena_Commando_M_BananaAgent_Gold",
+                    (pct * 350) / 100,
+                    "Solid Gold Peely",
+                )
+            };
+
+            let mut v = load_or_init_portal_vault(cfg);
+            if skin == "8ball" {
+                v["scratched8BallPercent"] = json!(pct);
+            } else {
+                v["solidGoldPeelyPercent"] = json!(pct);
+            }
+            save_portal_vault(&mut v, &actor);
+
+            match client
+                .post(format!(
+                    "{admin_base}/api/projectr/admin/locker/progressive_level"
+                ))
+                .json(&json!({ "template_id": tid, "level": level }))
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => (
+                    format!("{label} Updated"),
+                    format!("Set **{label}** to **{pct}%** (Level `{level}`)."),
+                    COLOR_GREEN,
+                ),
+                _ => (
+                    format!("{label} Saved to Vault"),
+                    format!("Set **{label}** to **{pct}%** (Level `{level}`) without needing the game launched."),
+                    COLOR_GREEN,
+                ),
+            }
+        }
+        "shop" => {
+            let rotate = opt_bool(options, "rotate").unwrap_or(false);
+            let resp = if rotate {
+                client
+                    .post(format!("{http_base}/api/projectr/shop/rotate"))
+                    .json(&json!({}))
+                    .send()
+                    .await
+            } else {
+                client
+                    .get(format!("{http_base}/fortnite/api/storefront/v2/catalog"))
+                    .send()
+                    .await
+            };
+            match resp {
+                Ok(r) if r.status().is_success() => {
+                    let s: Value = r.json().await.unwrap_or_default();
+                    let mut lines = Vec::new();
+                    for section in ["featured", "daily", "curated_bundles"] {
+                        if let Some(arr) = s[section].as_array() {
+                            for item in arr.iter().take(4) {
+                                let title = item["title"].as_str().unwrap_or("Item");
+                                let price = item["price_vbucks"].as_i64().unwrap_or(0);
+                                lines.push(format!("• **{title}** — `{price} V-Bucks`"));
+                            }
+                        }
+                    }
+                    let summary = s["curator_summary"].as_str().unwrap_or("ProjectR-ShopAI Catalog");
+                    (
+                        if rotate {
+                            "ProjectR-ShopAI Rotated".to_string()
+                        } else {
+                            "ProjectR-ShopAI 24h Item Shop".to_string()
+                        },
+                        format!("{summary}\n\n{}", lines.join("\n")),
+                        COLOR_GOLD,
+                    )
+                }
+                _ => {
+                    let mut v = load_or_init_portal_vault(cfg);
+                    if rotate {
+                        if let Some(arr) = v["shopOffers"].as_array_mut() {
+                            if !arr.is_empty() {
+                                arr.rotate_left(1);
+                            }
+                        }
+                        save_portal_vault(&mut v, &actor);
+                    }
+                    let mut lines = Vec::new();
+                    if let Some(arr) = v["shopOffers"].as_array() {
+                        for item in arr.iter().take(8) {
+                            let title = item["title"].as_str().unwrap_or("Item");
+                            let section = item["section"].as_str().unwrap_or("Featured");
+                            let price = item["priceVbucks"].as_i64().unwrap_or(0);
+                            lines.push(format!("• **{title}** ({section}) — `{price} V-Bucks`"));
+                        }
+                    }
+                    (
+                        if rotate {
+                            "ProjectR-ShopAI Rotated (Vault)".to_string()
+                        } else {
+                            "ProjectR-ShopAI 24h Item Shop (Vault)".to_string()
+                        },
+                        lines.join("\n"),
+                        COLOR_GOLD,
+                    )
+                }
+            }
+        }
+        "stw" => match client
+            .get(format!("{http_base}/api/projectr/stw/missions"))
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => {
+                let s: Value = r.json().await.unwrap_or_default();
+                let pl = s["powerLevel"].as_u64().unwrap_or(145);
+                let mut lines = Vec::new();
+                if let Some(missions) = s["missions"].as_array() {
+                    for m in missions {
+                        let zone = m["zone_name"].as_str().unwrap_or("Zone");
+                        let name = m["mission_name"].as_str().unwrap_or("Mission");
+                        let vb = m["vbucks_reward"].as_i64().unwrap_or(200);
+                        lines.push(format!("• **{zone}**: {name} (`+{vb} V-Bucks`)"));
+                    }
+                }
+                (
+                    format!("Save the World — Power Level {pl}"),
+                    format!("Twine Peaks & 144 Schematics Unlocked:\n\n{}", lines.join("\n")),
+                    COLOR_GOLD,
+                )
+            }
+            _ => {
+                let v = load_or_init_portal_vault(cfg);
+                let pl = v["stwPowerLevel"].as_u64().unwrap_or(145);
+                (
+                    format!("Save the World — Power Level {pl}"),
+                    "Twine Peaks & 144 Schematics Unlocked:\n\n• **Stonewood**: Fight the Storm (PL 5) (`+50 V-Bucks`)\n• **Plankerton**: Ride the Lightning (PL 34) (`+75 V-Bucks`)\n• **Canny Valley**: Deliver the Bomb (PL 70) (`+100 V-Bucks`)\n• **Twine Peaks**: Category 4 Storm (PL 145) (`+200 V-Bucks`)\n• **Twine Peaks**: Mythic Storm King (PL 140) (`+250 V-Bucks`)".to_string(),
+                    COLOR_GOLD,
+                )
+            }
+        },
+        "shield" => match client
+            .get(format!("{admin_base}/api/projectr/shield/status"))
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => {
+                let s: Value = r.json().await.unwrap_or_default();
+                let ver = s["shield_version"].as_str().unwrap_or("ProjectR-Shield");
+                let isolated = s["offline_isolated"].as_bool().unwrap_or(true);
+                let events = s["total_events"].as_u64().unwrap_or(0);
+                let last = s["last_event"]["message"].as_str().unwrap_or("Nominal");
+                (
+                    ver.to_string(),
+                    format!(
+                        "**Loopback Isolation:** `{isolated}`\n**Telemetry Events:** `{events}`\n**Latest:** {last}"
+                    ),
+                    COLOR_GREEN,
+                )
+            }
+            _ => {
+                let v = load_or_init_portal_vault(cfg);
+                (
+                    "ProjectR-Shield Isolation Status".to_string(),
+                    format!(
+                        "**Loopback Isolation:** `true` (`127.0.0.1:3553`)\n**Target Device:** `{}`\n**Vault Sync:** Active without launching Fortnite",
+                        v["targetDevice"].as_str().unwrap_or("windows_desktop")
+                    ),
+                    COLOR_GREEN,
+                )
+            }
+        },
+        "platform" => {
+            let dev_raw = opt_str(options, "device").unwrap_or("windows_desktop");
+            let Some(device) = TargetDevicePlatform::parse(dev_raw) else {
+                return (
+                    "Unsupported Platform".to_string(),
+                    format!("Unknown target device `{dev_raw}`."),
+                    COLOR_RED,
+                );
+            };
+            let host_ip = opt_str(options, "host_ip").map(|s| s.trim()).unwrap_or("");
+            if !host_ip.is_empty() && !is_private_lan_ipv4(host_ip) {
+                return (
+                    "Invalid LAN Host IP".to_string(),
+                    "Use a private LAN IPv4 address (192.168.x.x, 10.x.x.x, 172.16.x.x, or 127.0.0.1).".to_string(),
+                    COLOR_RED,
+                );
+            }
+            let effective_ip = if host_ip.is_empty() {
+                cfg.advertised_host()
+            } else {
+                host_ip
+            };
+
+            let mut v = load_or_init_portal_vault(cfg);
+            v["targetDevice"] = json!(device.id());
+            v["lanHostIp"] = json!(effective_ip);
+            save_portal_vault(&mut v, &actor);
+
+            let payload = json!({
+                "target_device": device,
+                "lan_host_ip": effective_ip,
+                "requested_by": invoker
+            });
+            let _ = client
+                .post(format!("{admin_base}/api/projectr/launcher/remote"))
+                .json(&payload)
+                .send()
+                .await;
+
+            let ini_preview = generate_device_engine_ini(
+                effective_ip,
+                cfg.network.http_eos_port,
+                cfg.network.xmpp_ws_port,
+            );
+            let extra = if device == TargetDevicePlatform::Ps5Jailbroken {
+                "\n**PS5 PKG Fix:** Do NOT install native PS5 builds as `.pkg` (causes `CE-100028-1`). Copy decrypted folder to `/data/games/ProjectR/` or exFAT USB + enable `kstuff` -> launch directly via **Itemzflow**."
+            } else {
+                ""
+            };
+            (
+                format!("Target Device: {}", device.label()),
+                format!(
+                    "**Delivery:** {}\n**Bridge Host:** `{effective_ip}:{}`{extra}\n\n```ini\n{ini_preview}```",
+                    device.delivery_method(),
+                    cfg.network.http_eos_port
+                ),
+                COLOR_GREEN,
+            )
+        }
+        "presets" => {
+            let v = load_or_init_portal_vault(cfg);
+            let name = v["displayName"].as_str().unwrap_or("ProjectRPlayer");
+            let equipped = &v["equipped"];
+            let char_id = equipped["character"].as_str().unwrap_or("none");
+            let back_id = equipped["backpack"].as_str().unwrap_or("none");
+            let pick_id = equipped["pickaxe"].as_str().unwrap_or("none");
+            let glider_id = equipped["glider"].as_str().unwrap_or("none");
+            let emote_id = equipped["emote"].as_str().unwrap_or("none");
+            let wrap_id = equipped["wrap"].as_str().unwrap_or("none");
+            let preset_count = v["presets"].as_array().map(|a| a.len()).unwrap_or(0);
+            (
+                format!("BR Locker Presets — {name}"),
+                format!(
+                    "**Saved Presets:** `{preset_count}`\n**Outfit:** `{char_id}`\n**Back Bling:** `{back_id}`\n**Pickaxe:** `{pick_id}`\n**Glider:** `{glider_id}`\n**Emote:** `{emote_id}`\n**Wrap:** `{wrap_id}`"
+                ),
+                COLOR_GOLD,
+            )
+        }
+        "backpack" => {
+            let v = load_or_init_portal_vault(cfg);
+            let pl = v["stwPowerLevel"].as_i64().unwrap_or(145);
+            let twine = v["stwTwinePeaksUnlocked"].as_bool().unwrap_or(false);
+            let granted = v["grantedItems"].as_array().map(|a| a.len()).unwrap_or(0);
+            let stw_missions = v["stats"]["stwMissionsCompleted"].as_i64().unwrap_or(0);
+            match client
+                .get(format!("{admin_base}/api/projectr/admin/vault"))
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => {
+                    let bv: Value = r.json().await.unwrap_or_default();
+                    let b_vbucks = bv["vbucks"].as_i64().unwrap_or(0);
+                    let b_items = bv["owned_item_count"].as_u64().unwrap_or(granted as u64);
+                    (
+                        format!("STW Backpack & Storage (PL {pl})"),
+                        format!(
+                            "**Source:** Live Backend Vault\n**Twine Peaks:** `{}`\n**Completed Missions:** `{stw_missions}`\n**Vault Items:** `{b_items}` | **V-Bucks:** `{b_vbucks}`",
+                            if twine { "Unlocked" } else { "Locked" }
+                        ),
+                        COLOR_GREEN,
+                    )
+                }
+                _ => (
+                    format!("STW Backpack & Storage (PL {pl})"),
+                    format!(
+                        "**Source:** Offline `portal_vault.json`\n**Twine Peaks:** `{}`\n**Completed Missions:** `{stw_missions}`\n**Tracked Vault Items:** `{granted}`",
+                        if twine { "Unlocked" } else { "Locked" }
+                    ),
+                    COLOR_GOLD,
+                ),
+            }
+        }
+        "claim" => {
+            let claim_type = opt_str(options, "type").unwrap_or("all");
+            match client
+                .post(format!("{http_base}/api/projectr/stw/claim"))
+                .json(&json!({ "type": claim_type }))
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => {
+                    let body: Value = r.json().await.unwrap_or_default();
+                    let msg = body["message"]
+                        .as_str()
+                        .unwrap_or("Claimed pending STW rewards.");
+                    (
+                        "Save the World Rewards Claimed".to_string(),
+                        msg.to_string(),
+                        COLOR_GREEN,
+                    )
+                }
+                Ok(r) => (
+                    "Claim Request Not Completed".to_string(),
+                    format!("Backend returned HTTP `{}` for `/api/projectr/stw/claim` (type `{claim_type}`).", r.status()),
+                    COLOR_RED,
+                ),
+                Err(_) => (
+                    "Backend Offline".to_string(),
+                    "Start `ProjectR-Backend` to claim Save the World rewards (`type`: `{claim_type}`). No vault items were modified.".to_string(),
+                    COLOR_GOLD,
+                ),
+            }
+        }
+        "stwshop" => {
+            let action = opt_str(options, "action").unwrap_or("view");
+            let resp = client
+                .get(format!("{http_base}/api/projectr/stw/missions"))
+                .send()
+                .await;
+            match resp {
+                Ok(r) if r.status().is_success() => {
+                    let s: Value = r.json().await.unwrap_or_default();
+                    let pl = s["powerLevel"].as_u64().unwrap_or(145);
+                    let count = s["missions"].as_array().map(|a| a.len()).unwrap_or(0);
+                    (
+                        format!("Save the World Shop ({action}) — PL {pl}"),
+                        format!("Connected to live backend (`{count}` active STW missions). Use the portal Shop view or backend storefront API to purchase specific offers."),
+                        COLOR_GOLD,
+                    )
+                }
+                _ => {
+                    let v = load_or_init_portal_vault(cfg);
+                    let vbucks = v["vbucks"].as_i64().unwrap_or(0);
+                    let offers = v["shopOffers"].as_array().map(|a| a.len()).unwrap_or(0);
+                    (
+                        format!("Save the World Shop ({action}) — Offline"),
+                        format!("Backend is offline. Cached vault balance: `{vbucks} V-Bucks` | Cached offers: `{offers}`."),
+                        COLOR_GOLD,
+                    )
+                }
+            }
+        }
+        "stw-quests" => {
+            let mode = opt_str(options, "mode").unwrap_or("view");
+            match client
+                .get(format!("{http_base}/api/projectr/stw/missions"))
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => {
+                    let s: Value = r.json().await.unwrap_or_default();
+                    let pl = s["powerLevel"].as_u64().unwrap_or(145);
+                    let mut lines = Vec::new();
+                    if let Some(missions) = s["missions"].as_array() {
+                        for m in missions.iter().take(if mode == "detail" { 10 } else { 5 }) {
+                            let zone = m["zone_name"].as_str().unwrap_or("Zone");
+                            let name = m["mission_name"].as_str().unwrap_or("Mission");
+                            let vb = m["vbucks_reward"].as_i64().unwrap_or(0);
+                            lines.push(format!("• **{zone}**: {name} (`+{vb} V-Bucks`)"));
+                        }
+                    }
+                    (
+                        format!("Save the World Quest Log (PL {pl})"),
+                        if lines.is_empty() {
+                            "No active quests returned by backend.".to_string()
+                        } else {
+                            lines.join("\n")
+                        },
+                        COLOR_GREEN,
+                    )
+                }
+                _ => {
+                    let v = load_or_init_portal_vault(cfg);
+                    let pl = v["stwPowerLevel"].as_i64().unwrap_or(145);
+                    let done = v["stats"]["stwMissionsCompleted"].as_i64().unwrap_or(0);
+                    let twine = v["stwTwinePeaksUnlocked"].as_bool().unwrap_or(false);
+                    (
+                        format!("Save the World Quest Log (PL {pl}) — Offline"),
+                        format!(
+                            "**Completed Missions:** `{done}`\n**Twine Peaks:** `{}`\nStart `ProjectR-Backend` for live quest objectives.",
+                            if twine { "Unlocked" } else { "Locked" }
+                        ),
+                        COLOR_GOLD,
+                    )
+                }
+            }
+        }
+        other => (
+            "Unknown Command".to_string(),
+            format!("Unrecognized command `{other}`."),
+            COLOR_RED,
+        ),
+    }
+}
+
+async fn register_discord_slash_commands(
+    client: &Client,
+    token: &str,
+    cfg: &ProjectRConfig,
+) -> Result<usize, String> {
+    let auth_header = format!("Bot {token}");
+    let app_id = match client
+        .get(format!("{DISCORD_API_BASE}/oauth2/applications/@me"))
+        .header("Authorization", &auth_header)
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => {
+            let val: Value = resp.json().await.unwrap_or_default();
+            val["id"]
+                .as_str()
+                .map(ToString::to_string)
+                .unwrap_or_else(|| cfg.discord.client_id.clone())
+        }
+        _ => cfg.discord.client_id.clone(),
+    };
+
+    let commands = slash_command_definitions();
+    let count = commands.as_array().map(|a| a.len()).unwrap_or(0);
+
+    // Always register commands ONCE globally and clear any per-guild overrides
+    // so Discord never displays duplicate commands in a server.
+    let global_url = format!("{DISCORD_API_BASE}/applications/{app_id}/commands");
+    let resp = client
+        .put(&global_url)
+        .header("Authorization", &auth_header)
+        .header("User-Agent", "DiscordBot (ProjectR, 0.31.40)")
+        .json(&commands)
+        .send()
+        .await
+        .map_err(|e| format!("Failed registering slash commands: {e}"))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("Discord command sync HTTP {status}: {text}"));
+    }
+
+    let mut guild_ids_to_clear: Vec<String> = Vec::new();
+    let configured_guild = cfg.discord.guild_id.trim();
+    if !configured_guild.is_empty() && configured_guild.chars().all(|c| c.is_ascii_digit()) {
+        guild_ids_to_clear.push(configured_guild.to_string());
+    }
+    if let Ok(guilds_resp) = client
+        .get(format!("{DISCORD_API_BASE}/users/@me/guilds"))
+        .header("Authorization", &auth_header)
+        .header("User-Agent", "DiscordBot (ProjectR, 0.31.40)")
+        .send()
+        .await
+    {
+        if guilds_resp.status().is_success() {
+            if let Ok(arr) = guilds_resp.json::<Vec<Value>>().await {
+                for g in arr {
+                    if let Some(gid) = g["id"].as_str() {
+                        if !guild_ids_to_clear.iter().any(|existing| existing == gid) {
+                            guild_ids_to_clear.push(gid.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for gid in guild_ids_to_clear {
+        let _ = client
+            .put(format!(
+                "{DISCORD_API_BASE}/applications/{app_id}/guilds/{gid}/commands"
+            ))
+            .header("Authorization", &auth_header)
+            .header("User-Agent", "DiscordBot (ProjectR, 0.31.40)")
+            .json(&json!([]))
+            .send()
+            .await;
+    }
+
+    Ok(count)
+}
+
+async fn run_discord_gateway_loop(
+    token: String,
+    cfg: ProjectRConfig,
+    shared: Arc<Mutex<BotRuntimeState>>,
+) {
+    let client = Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap_or_else(|_| Client::new());
+
+    match register_discord_slash_commands(&client, &token, &cfg).await {
+        Ok(count) => {
+            println!("[ProjectR-Bot] Registered {count} Discord slash commands.");
+            if let Ok(mut g) = shared.lock() {
+                g.registered_commands = count;
+            }
+        }
+        Err(e) => {
+            eprintln!("[ProjectR-Bot] {e}");
+        }
+    }
+
+    loop {
+        let ws_res = tokio_tungstenite::connect_async(DISCORD_GATEWAY_URL).await;
+        let Ok((ws_stream, _)) = ws_res else {
+            eprintln!("[ProjectR-Bot] Gateway connect retry in 5s...");
+            if let Ok(mut g) = shared.lock() {
+                g.discord_gateway_online = false;
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            continue;
+        };
+
+        let (mut write, mut read) = ws_stream.split();
+        let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+
+        let writer_task = tokio::spawn(async move {
+            while let Some(msg) = rx.recv().await {
+                if write.send(Message::Text(msg)).await.is_err() {
+                    break;
+                }
+            }
+        });
+
+        let mut heartbeat_handle: Option<tokio::task::JoinHandle<()>> = None;
+        let last_seq = Arc::new(Mutex::new(None::<u64>));
+
+        while let Some(inbound) = read.next().await {
+            let Ok(Message::Text(raw)) = inbound else {
+                if matches!(inbound, Ok(Message::Close(_)) | Err(_)) {
+                    break;
+                }
+                continue;
+            };
+            let Ok(payload) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            if let Some(seq) = payload["s"].as_u64() {
+                if let Ok(mut g) = last_seq.lock() {
+                    *g = Some(seq);
+                }
+            }
+            let op = payload["op"].as_u64().unwrap_or(99);
+            match op {
+                10 => {
+                    let interval_ms = payload["d"]["heartbeat_interval"].as_u64().unwrap_or(41250);
+                    if let Some(h) = heartbeat_handle.take() {
+                        h.abort();
+                    }
+                    let hb_tx = tx.clone();
+                    let hb_seq = last_seq.clone();
+                    heartbeat_handle = Some(tokio::spawn(async move {
+                        let mut ticker = tokio::time::interval(Duration::from_millis(interval_ms));
+                        ticker.tick().await;
+                        loop {
+                            ticker.tick().await;
+                            let seq_val = hb_seq.lock().ok().and_then(|g| *g);
+                            let hb = json!({ "op": 1, "d": seq_val }).to_string();
+                            if hb_tx.send(hb).is_err() {
+                                break;
+                            }
+                        }
+                    }));
+
+                    let identify = json!({
+                        "op": 2,
+                        "d": {
+                            "token": token.as_str(),
+                            "intents": 0,
+                            "properties": {
+                                "os": "windows",
+                                "browser": "projectr-bot",
+                                "device": "projectr-bot"
+                            },
+                            "presence": {
+                                "status": "online",
+                                "afk": false,
+                                "activities": [{
+                                    "name": format!("Project R (v{})", cfg.project.build_version),
+                                    "type": 0
+                                }]
+                            }
+                        }
+                    })
+                    .to_string();
+                    let _ = tx.send(identify);
+                }
+                1 => {
+                    let seq_val = last_seq.lock().ok().and_then(|g| *g);
+                    let _ = tx.send(json!({ "op": 1, "d": seq_val }).to_string());
+                }
+                7 | 9 => break,
+                0 => {
+                    let event_name = payload["t"].as_str().unwrap_or("");
+                    if event_name == "READY" {
+                        if let Ok(mut g) = shared.lock() {
+                            g.discord_gateway_online = true;
+                        }
+                        println!("[ProjectR-Bot] Discord Bot Gateway connected and ONLINE.");
+                    } else if event_name == "INTERACTION_CREATE" {
+                        let data = payload["d"].clone();
+                        if data["type"].as_u64() == Some(2) {
+                            let rest_client = client.clone();
+                            let cfg_clone = cfg.clone();
+                            tokio::spawn(async move {
+                                let id = data["id"].as_str().unwrap_or("");
+                                let token_str = data["token"].as_str().unwrap_or("");
+                                let app_id = data["application_id"].as_str().unwrap_or("");
+                                let cmd_name = data["data"]["name"].as_str().unwrap_or("");
+                                let options = data["data"]["options"]
+                                    .as_array()
+                                    .cloned()
+                                    .unwrap_or_default();
+                                let invoker = data["member"]["user"]["username"]
+                                    .as_str()
+                                    .or_else(|| data["user"]["username"].as_str())
+                                    .unwrap_or("DiscordUser");
+
+                                let cb_url = format!(
+                                    "{DISCORD_API_BASE}/interactions/{id}/{token_str}/callback"
+                                );
+
+                                if is_mutating_admin_command(cmd_name, &options)
+                                    && !is_authorized_admin(&data)
+                                {
+                                    let _ = rest_client
+                                        .post(&cb_url)
+                                        .json(&json!({
+                                            "type": 4,
+                                            "data": {
+                                                "flags": 64,
+                                                "embeds": [{
+                                                    "title": "Permission Denied",
+                                                    "description": format!("`/{cmd_name}` requires Discord Administrator permission, `DISCORD_OWNER_ID`, or membership in `PROJECTR_DEV_DISCORD_IDS`."),
+                                                    "color": COLOR_RED
+                                                }]
+                                            }
+                                        }))
+                                        .send()
+                                        .await;
+                                    return;
+                                }
+
+                                if cmd_name == "locker" && opt_str(&options, "mode").is_none() {
+                                    let _ = rest_client
+                                        .post(&cb_url)
+                                        .json(&json!({ "type": 5 }))
+                                        .send()
+                                        .await;
+
+                                    let index = locker_image::load_or_fetch_metadata_index(&rest_client).await;
+                                    let source = opt_str(&options, "source").unwrap_or("account");
+                                    let target = opt_str(&options, "target").unwrap_or("");
+                                    let theme_raw = opt_str(&options, "theme").unwrap_or("ak47");
+                                    let patch_url = format!(
+                                        "{DISCORD_API_BASE}/webhooks/{app_id}/{token_str}/messages/@original"
+                                    );
+
+                                    if theme_raw == "ak47_square" || source == "equipped" {
+                                        let v = load_or_init_portal_vault(&cfg_clone);
+                                        let slots = extract_equipped_loadout_slots(&v);
+                                        let dname = v["displayName"].as_str().unwrap_or("ProjectRPlayer");
+                                        let lvl = v["battlePassLevel"].as_u64().unwrap_or(1) as u32;
+                                        match locker_image::render_ak47_square_card(
+                                            &rest_client,
+                                            dname,
+                                            lvl,
+                                            &slots,
+                                            &index,
+                                        )
+                                        .await
+                                        {
+                                            Ok(out) => {
+                                                let payload = json!({
+                                                    "embeds": [{
+                                                        "title": format!("{} — Equipped Loadout (1:1)", out.display_name),
+                                                        "description": format!(
+                                                            "**Items Equipped:** `{}` | **Value:** `{} V-Bucks` | **Exclusives:** `{}`",
+                                                            out.total_items, out.total_value_vbucks, out.exclusives_count
+                                                        ),
+                                                        "color": 0xF5C542,
+                                                        "image": { "url": format!("attachment://{}", out.filename) },
+                                                        "footer": { "text": "Generated by Project R • AK47 1080×1080" }
+                                                    }],
+                                                    "attachments": [{ "id": 0, "filename": out.filename }]
+                                                });
+                                                let part = reqwest::multipart::Part::bytes(out.bytes)
+                                                    .file_name(out.filename.clone());
+                                                let form = reqwest::multipart::Form::new()
+                                                    .text("payload_json", payload.to_string())
+                                                    .part("files[0]", part);
+                                                let _ = rest_client.patch(&patch_url).multipart(form).send().await;
+                                            }
+                                            Err(e) => {
+                                                let _ = rest_client
+                                                    .patch(&patch_url)
+                                                    .json(&json!({ "embeds": [{ "title": "Loadout Card Error", "description": e, "color": COLOR_RED }] }))
+                                                    .send()
+                                                    .await;
+                                            }
+                                        }
+                                        return;
+                                    }
+
+                                    let theme = if theme_raw == "fortnite_gg" {
+                                        locker_image::LockerTheme::FortniteGg
+                                    } else {
+                                        locker_image::LockerTheme::Ak47
+                                    };
+                                    let sort = match opt_str(&options, "sort") {
+                                        Some("price") => locker_image::LockerSort::Price,
+                                        Some("season") => locker_image::LockerSort::Season,
+                                        Some("alphabetical") => locker_image::LockerSort::Alphabetical,
+                                        _ => locker_image::LockerSort::Rarity,
+                                    };
+                                    let exclusives_only = options
+                                        .iter()
+                                        .find(|o| o["name"] == "exclusives_only")
+                                        .and_then(|o| o["value"].as_bool())
+                                        .unwrap_or(false);
+                                    let category = options
+                                        .iter()
+                                        .find(|o| o["name"] == "category")
+                                        .and_then(|o| o["value"].as_str())
+                                        .unwrap_or("all");
+
+                                    let loaded: Result<(String, u32, Vec<locker_image::LockerRenderEntry>), String> =
+                                        match source {
+                                            "fortnite_gg" => locker_image::parse_fortnite_gg_locker(&rest_client, target, &index)
+                                                .await
+                                                .map(|(n, e)| (n, 1, e)),
+                                            "athena_json" | "athena" if !target.trim().is_empty() => {
+                                                let trimmed = target.trim();
+                                                if trimmed.starts_with('{') {
+                                                    locker_image::parse_athena_profile_json(trimmed, &index)
+                                                } else {
+                                                    std::fs::read_to_string(trimmed)
+                                                        .map_err(|e| format!("Could not read {trimmed}: {e}"))
+                                                        .and_then(|txt| locker_image::parse_athena_profile_json(&txt, &index))
+                                                }
+                                            }
+                                            "athena_json" | "athena" => {
+                                                let default_athena = "ProjectR_Data/athena.json";
+                                                if let Ok(txt) = std::fs::read_to_string(default_athena) {
+                                                    locker_image::parse_athena_profile_json(&txt, &index)
+                                                } else {
+                                                    let v = load_or_init_portal_vault(&cfg_clone);
+                                                    let is_unlock_all = v["progressionMode"].as_str() == Some("unlock_all");
+                                                    let mut items = Vec::new();
+                                                    if is_unlock_all && !index.is_empty() {
+                                                        for meta in index.values() {
+                                                            items.push(locker_image::LockerRenderEntry {
+                                                                unlocked_styles: meta.style_count,
+                                                                meta: meta.clone(),
+                                                            });
+                                                        }
+                                                    } else if let Some(arr) = v["grantedItems"].as_array() {
+                                                        for it in arr {
+                                                            if let Some(tid) = it["templateId"].as_str() {
+                                                                let raw_id = tid.split(':').nth(1).unwrap_or(tid);
+                                                                if let Some(meta) = index.get(&raw_id.to_lowercase()) {
+                                                                    items.push(locker_image::LockerRenderEntry {
+                                                                        unlocked_styles: meta.style_count,
+                                                                        meta: meta.clone(),
+                                                                    });
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    Ok((
+                                                        v["displayName"].as_str().unwrap_or("ProjectRPlayer").to_string(),
+                                                        if is_unlock_all {
+                                                            v["battlePassLevel"].as_u64().unwrap_or(1000).max(1000) as u32
+                                                        } else {
+                                                            v["battlePassLevel"].as_u64().unwrap_or(1) as u32
+                                                        },
+                                                        items,
+                                                    ))
+                                                }
+                                            }
+                                            _ => {
+                                                let v = load_or_init_portal_vault(&cfg_clone);
+                                                let is_unlock_all = v["progressionMode"].as_str() == Some("unlock_all");
+                                                let mut items = Vec::new();
+                                                if is_unlock_all && !index.is_empty() {
+                                                    for meta in index.values() {
+                                                        items.push(locker_image::LockerRenderEntry {
+                                                            unlocked_styles: meta.style_count,
+                                                            meta: meta.clone(),
+                                                        });
+                                                    }
+                                                } else if let Some(arr) = v["grantedItems"].as_array() {
+                                                    for it in arr {
+                                                        if let Some(tid) = it["templateId"].as_str() {
+                                                            let raw_id = tid.split(':').nth(1).unwrap_or(tid);
+                                                            if let Some(meta) = index.get(&raw_id.to_lowercase()) {
+                                                                items.push(locker_image::LockerRenderEntry {
+                                                                    unlocked_styles: meta.style_count,
+                                                                    meta: meta.clone(),
+                                                                });
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Ok((
+                                                    v["displayName"].as_str().unwrap_or("ProjectRPlayer").to_string(),
+                                                    if is_unlock_all {
+                                                        v["battlePassLevel"].as_u64().unwrap_or(1000).max(1000) as u32
+                                                    } else {
+                                                        v["battlePassLevel"].as_u64().unwrap_or(1) as u32
+                                                    },
+                                                    items,
+                                                ))
+                                            }
+                                        };
+
+                                    match loaded {
+                                        Ok((dname, lvl, mut entries)) => {
+                                            if exclusives_only {
+                                                entries.retain(|e| e.meta.exclusive);
+                                            } else {
+                                                match category {
+                                                    "outfits" => entries.retain(|e| e.meta.category == "Outfits"),
+                                                    "back_blings" => entries.retain(|e| e.meta.category == "Back Blings"),
+                                                    "pickaxes" => entries.retain(|e| e.meta.category == "Pickaxes"),
+                                                    "gliders" => entries.retain(|e| e.meta.category == "Gliders"),
+                                                    "emotes" => entries.retain(|e| e.meta.category == "Emotes"),
+                                                    "wraps" => entries.retain(|e| e.meta.category == "Wraps"),
+                                                    "kicks" => entries.retain(|e| e.meta.category == "Kicks"),
+                                                    "vehicles" => entries.retain(|e| e.meta.category == "Vehicles"),
+                                                    "jam_tracks" => entries.retain(|e| e.meta.category == "Jam Tracks"),
+                                                    "extras" => entries.retain(|e| e.meta.category == "Extras"),
+                                                    "exclusives" => entries.retain(|e| e.meta.exclusive),
+                                                    _ => {}
+                                                }
+                                            }
+                                            match locker_image::render_ak47_collage(
+                                                &rest_client,
+                                                &dname,
+                                                lvl,
+                                                entries,
+                                                theme,
+                                                sort,
+                                            )
+                                            .await
+                                            {
+                                                Ok(out) => {
+                                                    let payload = json!({
+                                                        "embeds": [{
+                                                            "title": format!("{} — Locker Check", out.display_name),
+                                                            "description": format!(
+                                                                "**Locker Value:** `{} V-Bucks` | **Items:** `{}` | **Exclusives:** `{}`",
+                                                                out.total_value_vbucks, out.total_items, out.exclusives_count
+                                                            ),
+                                                            "color": 0xF5C542,
+                                                            "image": { "url": format!("attachment://{}", out.filename) },
+                                                            "footer": { "text": "Generated by Project R • AK47 × Fortnite.gg" }
+                                                        }],
+                                                        "attachments": [{ "id": 0, "filename": out.filename }]
+                                                    });
+                                                    let part = reqwest::multipart::Part::bytes(out.bytes)
+                                                        .file_name(out.filename.clone());
+                                                    let form = reqwest::multipart::Form::new()
+                                                        .text("payload_json", payload.to_string())
+                                                        .part("files[0]", part);
+                                                    let _ = rest_client.patch(&patch_url).multipart(form).send().await;
+                                                }
+                                                Err(e) => {
+                                                    let _ = rest_client
+                                                        .patch(&patch_url)
+                                                        .json(&json!({ "embeds": [{ "title": "Locker Render Error", "description": e, "color": COLOR_RED }] }))
+                                                        .send()
+                                                        .await;
+                                                }
+                                            }
+                                        }
+                                        Err(e) => {
+                                            let _ = rest_client
+                                                .patch(&patch_url)
+                                                .json(&json!({ "embeds": [{ "title": "Locker Import Error", "description": e, "color": COLOR_RED }] }))
+                                                .send()
+                                                .await;
+                                        }
+                                    }
+                                    return;
+                                }
+
+                                let (title, desc, color) = execute_slash_command(
+                                    &rest_client,
+                                    &cfg_clone,
+                                    cmd_name,
+                                    &options,
+                                    invoker,
+                                )
+                                .await;
+
+                                let _ = rest_client
+                                    .post(&cb_url)
+                                    .json(&json!({
+                                        "type": 4,
+                                        "data": {
+                                            "embeds": [{
+                                                "title": title,
+                                                "description": desc,
+                                                "color": color
+                                            }]
+                                        }
+                                    }))
+                                    .send()
+                                    .await;
+                            });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if let Some(h) = heartbeat_handle.take() {
+            h.abort();
+        }
+        writer_task.abort();
+        if let Ok(mut g) = shared.lock() {
+            g.discord_gateway_online = false;
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let once = args.iter().any(|a| a == "--once");
+
+    let cfg = ProjectRConfig::load_or_default(Path::new("ProjectR.toml"));
+    let http_addr = cfg.http_addr();
+    let admin_addr = cfg.admin_addr();
+    let start_ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    let shared = Arc::new(Mutex::new(BotRuntimeState {
+        backend_online: false,
+        discord_ipc_connected: false,
+        discord_gateway_online: false,
+        active_version: cfg.project.build_version.clone(),
+        vbucks: cfg.economy.starting_vbucks,
+        progression_mode: "unlock_all".to_string(),
+        registered_commands: 0,
+    }));
+
+    if !once {
+        spawn_bot_status_server(cfg.discord.ipc_port, shared.clone());
+    }
+
+    println!(
+        "[ProjectR-Bot] Discord Rich Presence & Bot Bridge started (127.0.0.1:{})",
+        cfg.discord.ipc_port
+    );
+
+    if !once {
+        let token_env = cfg.discord.bot_token_env.trim();
+        if let Ok(bot_token) = std::env::var(if token_env.is_empty() {
+            "DISCORD_BOT_TOKEN"
+        } else {
+            token_env
+        }) {
+            if !bot_token.trim().is_empty() {
+                let gw_cfg = cfg.clone();
+                let gw_shared = shared.clone();
+                tokio::spawn(async move {
+                    run_discord_gateway_loop(bot_token.trim().to_string(), gw_cfg, gw_shared).await;
+                });
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    let mut ipc_client: Option<DiscordIpcClient> = if cfg.discord.enabled {
+        DiscordIpcClient::connect(&cfg.discord.client_id)
+    } else {
+        None
+    };
+
+    loop {
+        let health = http_get_json_sync(&http_addr, "/health");
+        let vault = http_get_json_sync(&admin_addr, "/api/projectr/admin/vault");
+
+        let active_ver = health
+            .as_ref()
+            .and_then(|v| v["version"].as_str())
+            .unwrap_or(&cfg.project.build_version)
+            .to_string();
+        let vbucks = vault
+            .as_ref()
+            .and_then(|v| v["vbucks"].as_i64())
+            .unwrap_or(cfg.economy.starting_vbucks);
+        let mode = vault
+            .as_ref()
+            .and_then(|v| v["progression_mode"].as_str())
+            .unwrap_or("unlock_all")
+            .to_string();
+
+        let details = format!("Offline Preservation • v{active_ver}");
+        let state_text = if health.is_some() {
+            format!("Lobby / Match • {vbucks} V-Bucks ({mode})")
+        } else {
+            "Standby — Waiting for Backend".to_string()
+        };
+        let payload = build_rich_presence_payload(&cfg, &state_text, &details, start_ts);
+
+        let mut discord_ipc_ok = false;
+        #[cfg(windows)]
+        {
+            if cfg.discord.enabled {
+                if ipc_client.is_none() {
+                    ipc_client = DiscordIpcClient::connect(&cfg.discord.client_id);
+                }
+                if let Some(ref mut client) = ipc_client {
+                    discord_ipc_ok = client.set_activity(&payload);
+                    if !discord_ipc_ok {
+                        ipc_client = None;
+                    }
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = payload;
+        }
+
+        if let Ok(mut guard) = shared.lock() {
+            guard.backend_online = health.is_some();
+            guard.discord_ipc_connected = discord_ipc_ok;
+            guard.active_version = active_ver;
+            guard.vbucks = vbucks;
+            guard.progression_mode = mode;
+        }
+
+        if once {
+            println!(
+                "[ProjectR-Bot] Backend={} | DiscordIPC={}",
+                if health.is_some() { "online" } else { "offline" },
+                if discord_ipc_ok { "connected" } else { "not_running" }
+            );
+            return;
+        }
+
+        tokio::time::sleep(Duration::from_secs(cfg.discord.presence_update_secs.max(5))).await;
+    }
+}

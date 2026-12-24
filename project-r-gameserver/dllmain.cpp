@@ -1,0 +1,137 @@
+#include "ue5_reflection.hpp"
+#include <algorithm>
+#include <cstdlib>
+#include <string>
+
+namespace {
+std::string ReadEnvString(const char* key, const char* fallback = "") {
+    char buf[256]{};
+    const DWORD len = GetEnvironmentVariableA(key, buf, static_cast<DWORD>(sizeof(buf)));
+    if (len > 0 && len < sizeof(buf)) {
+        return std::string(buf, len);
+    }
+    return fallback ? std::string(fallback) : std::string();
+}
+
+uint32_t ReadEnvU32(const char* key, uint32_t fallback) {
+    const std::string raw = ReadEnvString(key);
+    if (raw.empty()) return fallback;
+    const unsigned long val = std::strtoul(raw.c_str(), nullptr, 10);
+    return val > 0 ? static_cast<uint32_t>(val) : fallback;
+}
+
+bool ReadEnvBool(const char* key, bool fallback) {
+    const std::string raw = ReadEnvString(key);
+    if (raw.empty()) return fallback;
+    return raw == "1" || raw == "true" || raw == "TRUE" || raw == "yes";
+}
+
+ProjectR::Server::MatchConfig BuildConfigFromEnvironment() {
+    ProjectR::Server::MatchConfig cfg;
+    cfg.bind_host = ReadEnvString("PROJECTR_BIND_HOST", "127.0.0.1");
+    cfg.udp_port = static_cast<uint16_t>(std::min<uint32_t>(ReadEnvU32("PROJECTR_UDP_PORT", 7777), 65535));
+    cfg.tick_rate_hz = ReadEnvU32("PROJECTR_TICK_RATE", 60);
+    cfg.playlist_id = ReadEnvString("PROJECTR_PLAYLIST", "Playlist_DefaultSolo");
+    cfg.build_version = ReadEnvString("PROJECTR_BUILD_VERSION", "44.10");
+    cfg.account_id = ReadEnvString("PROJECTR_ACCOUNT_ID", "ProjectR_OfflineUser");
+    cfg.match_id = ReadEnvString("PROJECTR_MATCH_ID", "");
+    cfg.bot_count = ReadEnvU32("PROJECTR_BOT_COUNT", 99);
+    cfg.team_size = ReadEnvU32("PROJECTR_TEAM_SIZE", 1);
+    cfg.auto_fill = ReadEnvBool("PROJECTR_AUTO_FILL", false);
+    cfg.late_game = ReadEnvBool("PROJECTR_LATE_GAME", false);
+    cfg.bubble_builds = ReadEnvBool("PROJECTR_BUBBLE_BUILDS", false);
+    cfg.simple_building = ReadEnvBool("PROJECTR_SIMPLE_BUILDING", false);
+    cfg.auto_reset_builds_1v1 = ReadEnvBool("PROJECTR_AUTO_RESET_BUILDS", false);
+    return cfg;
+}
+} // namespace
+
+extern "C" {
+
+__declspec(dllexport) bool ProjectR_GS_Init(uint16_t udp_port, uint32_t tick_rate_hz) {
+    auto cfg = BuildConfigFromEnvironment();
+    if (udp_port) cfg.udp_port = udp_port;
+    if (tick_rate_hz) cfg.tick_rate_hz = tick_rate_hz;
+    return ProjectR::Server::GameModeManager::Instance().Start(cfg);
+}
+
+__declspec(dllexport) void ProjectR_GS_Shutdown() {
+    ProjectR::Server::GameModeManager::Instance().Stop();
+}
+
+__declspec(dllexport) uint32_t ProjectR_GS_GetTickRate() {
+    return ProjectR::Server::GameModeManager::Instance().TickRate();
+}
+
+__declspec(dllexport) void ProjectR_GS_SetPlaylist(const char* playlist_id) {
+    if (playlist_id) {
+        ProjectR::Server::GameModeManager::Instance().SetPlaylist(playlist_id);
+    }
+}
+
+__declspec(dllexport) void ProjectR_GS_SetBuildVersion(const char* version) {
+    if (version) {
+        ProjectR::Server::GameModeManager::Instance().SetBuildVersion(version);
+    }
+}
+
+__declspec(dllexport) void ProjectR_GS_SetBotCount(uint32_t count) {
+    ProjectR::Server::BotManager::Instance().ConfigureBotFill(count);
+}
+
+__declspec(dllexport) void ProjectR_GS_SetLateGame(bool enabled) {
+    ProjectR::Server::GameModeManager::Instance().SetLateGame(enabled);
+}
+
+__declspec(dllexport) void ProjectR_GS_SetBubbleBuilds(bool enabled) {
+    ProjectR::Server::GameModeManager::Instance().SetBubbleBuilds(enabled);
+}
+
+__declspec(dllexport) void ProjectR_GS_SetSimpleBuilding(bool enabled) {
+    ProjectR::Server::GameModeManager::Instance().SetSimpleBuilding(enabled);
+}
+
+__declspec(dllexport) void ProjectR_GS_SetTeamConfig(uint32_t team_size, bool auto_fill) {
+    ProjectR::Server::GameModeManager::Instance().SetTeamConfig(team_size, auto_fill);
+}
+
+__declspec(dllexport) void ProjectR_GS_TriggerMatchEnd(bool victory, uint32_t eliminations, bool crown_win) {
+    ProjectR::Server::GameModeManager::Instance().TriggerMatchEnd(victory, eliminations, crown_win);
+}
+
+__declspec(dllexport) bool ProjectR_GS_IsReplaySupported() {
+    return ProjectR::UE5::ReflectionResolver::Instance().IsReplayDriverAvailable();
+}
+
+__declspec(dllexport) bool ProjectR_GS_AuthorizeAdmin(const char* secret) {
+    return secret && ProjectR::Server::ServerShield::Instance().AuthorizeAdminSecret(secret);
+}
+
+} // extern "C"
+
+namespace {
+DWORD WINAPI InitWorkerThread(LPVOID /*param*/) {
+    auto cfg = BuildConfigFromEnvironment();
+    ProjectR::Server::GameModeManager::Instance().Start(cfg);
+    return 0;
+}
+} // namespace
+
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID /*lpReserved*/) {
+    switch (ul_reason_for_call) {
+    case DLL_PROCESS_ATTACH: {
+        DisableThreadLibraryCalls(hModule);
+        HANDLE th = CreateThread(nullptr, 0, InitWorkerThread, nullptr, 0, nullptr);
+        if (th) {
+            CloseHandle(th);
+        }
+        break;
+    }
+    case DLL_PROCESS_DETACH:
+        ProjectR::Server::GameModeManager::Instance().Stop();
+        break;
+    default:
+        break;
+    }
+    return TRUE;
+}
