@@ -10,8 +10,7 @@
 ![Platforms](https://img.shields.io/badge/Platforms-Win%20%7C%20Mac%20%7C%20Linux%20%7C%20Chromebook%20%7C%20Consoles-10b981?style=for-the-badge)
 
 ### 🔗 Sites & Portals
-- **Online Multiplayer (Hosted Shared Portal):** [ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app](https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app)
-- **Development Preview Portal:** [ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app](https://ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app)
+- **Online Multiplayer (Hosted Shared Portal):** [ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app](https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.
 - **Offline Single-Player Local Portal:** `http://127.0.0.1:3000` *(Backend `:3551` · XMPP `:3552` · Match/Creative `:7777`)*
 - **LAN Multiplayer Portal & Voice Relay:** `http://<HOST_IP>:3000` · `ws://<HOST_IP>:3000/ws/voice`
 - **GitHub Repository & Releases:** [github.com/sssssssfhhtgrfeg/Project-RV1](https://github.com/sssssssfhhtgrfeg/Project-RV1)
