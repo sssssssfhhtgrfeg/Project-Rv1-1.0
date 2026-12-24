@@ -1,4 +1,6 @@
 #include "ue5_reflection.hpp"
+#include "src/creative/CreativeMinigameController.hpp"
+#include "src/creative/CreativeVolumeManager.hpp"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <algorithm>
@@ -369,6 +371,11 @@ void GameModeManager::InitializeMatchWorld(const ProjectR::UE5::EraCapabilities&
         (void)ref.InvokeNamedFunction(game_state, "OnRep_GamePhase");
     }
 
+    if (mode == GamePlaylistMode::Creative) {
+        (void)ProjectR::Creative::CreativeVolumeManager::Instance().InitializeCreativeSession(
+            CurrentPlaylist(), CurrentBuildVersion(), ActiveAccountId());
+    }
+
     PopulateEraLootAndShrines(caps);
     ApplyReplicationOptimizations(BotManager::Instance().ActiveBotCount() + 1);
 }
@@ -519,6 +526,10 @@ void GameModeManager::TriggerMatchEnd(bool victory, uint32_t eliminations, bool 
 void GameModeManager::PerformPostMatchCleanup() {
     BotManager::Instance().ClearAll();
     StwManager::Instance().Reset();
+    ProjectR::Creative::CreativeMinigameController::Instance().Reset();
+    ProjectR::Creative::CreativeDeviceEngine::Instance().Reset();
+    ProjectR::Creative::CreativePhoneHandler::Instance().Reset();
+    ProjectR::Creative::CreativeVolumeManager::Instance().Reset();
     std::lock_guard<std::mutex> lock(g_cfg_mtx);
     g_active_sprites.clear();
     g_world_initialized.store(false);
@@ -582,6 +593,9 @@ void GameModeManager::TickLoop() {
             if (is_stw) {
                 g_phase.store(static_cast<int>(MatchPhase::InMatch));
                 StwManager::Instance().TickMission(dt);
+            } else if (mode == GamePlaylistMode::Creative) {
+                g_phase.store(static_cast<int>(MatchPhase::InMatch));
+                ProjectR::Creative::CreativeMinigameController::Instance().TickMinigame(1, dt);
             } else {
                 const bool late = g_late_game.load();
                 if (!late && match_seconds < 15.0) {
@@ -597,7 +611,9 @@ void GameModeManager::TickLoop() {
                     AdvanceStormPhase(dt, match_seconds);
                 }
             }
-            BotManager::Instance().TickBots(dt, g_storm_radius.load() * 0.85, is_stw);
+            if (mode != GamePlaylistMode::Creative) {
+                BotManager::Instance().TickBots(dt, g_storm_radius.load() * 0.85, is_stw);
+            }
         }
 
         // Creative / Party Royale periodic 15-minute reward commit (54,000 ticks at 60 Hz)

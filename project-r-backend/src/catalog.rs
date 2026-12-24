@@ -527,10 +527,27 @@ pub fn build_default_vault(
                 })
             }
             McpProfileId::Creative => {
+                for slot in 1..=project_r_shared::CREATIVE_MAX_ISLAND_SLOTS {
+                    let key = format!("Creative:island_slot_{slot}");
+                    items.insert(
+                        key.clone(),
+                        McpItem {
+                            template_id: "CreativePlot:Athena_Creative_Meadow_01".to_string(),
+                            attributes: json!({
+                                "island_slot": slot,
+                                "island_code": project_r_shared::generate_island_code(account_id, slot),
+                                "title": format!("Creative Island {slot}"),
+                                "published": false,
+                                "deleted": false
+                            }),
+                            quantity: 1,
+                        },
+                    );
+                }
                 json!({
                     "attributes": {
                         "creative_dynamic_xp": true,
-                        "max_island_slots": 50,
+                        "max_island_slots": 10,
                         "offline_island_ready": true
                     }
                 })

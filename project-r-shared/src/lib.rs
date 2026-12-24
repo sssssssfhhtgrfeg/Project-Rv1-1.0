@@ -4,6 +4,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+pub mod creative;
+pub use creative::*;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectRConfig {
     pub project: ProjectSection,
@@ -74,10 +77,14 @@ pub struct EraCapability {
     pub supports_vehicles: bool,
     pub supports_festival_jam: bool,
     pub supports_demo_net_driver: bool,
+    pub creative_v1: bool,
+    pub creative_event_mode: CreativeEventMode,
 }
 
 pub fn resolve_era_capability(version: &str) -> EraCapability {
     let (major, _) = parse_major_minor(version);
+    let creative_event_mode = creative_event_mode_for_version(version);
+    let creative_v1 = supports_creative_v1(version);
     if is_ot_build_version(version) || major == 0 {
         return EraCapability {
             era_id: "ot_alpha",
@@ -94,6 +101,8 @@ pub fn resolve_era_capability(version: &str) -> EraCapability {
             supports_vehicles: false,
             supports_festival_jam: false,
             supports_demo_net_driver: false,
+            creative_v1: false,
+            creative_event_mode: CreativeEventMode::None,
         };
     }
     match major {
@@ -112,6 +121,8 @@ pub fn resolve_era_capability(version: &str) -> EraCapability {
             supports_vehicles: false,
             supports_festival_jam: false,
             supports_demo_net_driver: false,
+            creative_v1,
+            creative_event_mode,
         },
         3..=6 => EraCapability {
             era_id: "ch1_mid",
@@ -128,6 +139,8 @@ pub fn resolve_era_capability(version: &str) -> EraCapability {
             supports_vehicles: false,
             supports_festival_jam: false,
             supports_demo_net_driver: true,
+            creative_v1,
+            creative_event_mode,
         },
         7..=10 => EraCapability {
             era_id: "ch1_late",
@@ -144,6 +157,8 @@ pub fn resolve_era_capability(version: &str) -> EraCapability {
             supports_vehicles: false,
             supports_festival_jam: false,
             supports_demo_net_driver: true,
+            creative_v1,
+            creative_event_mode,
         },
         11..=18 => EraCapability {
             era_id: "ch2",
@@ -160,6 +175,8 @@ pub fn resolve_era_capability(version: &str) -> EraCapability {
             supports_vehicles: major >= 13,
             supports_festival_jam: false,
             supports_demo_net_driver: true,
+            creative_v1,
+            creative_event_mode,
         },
         19..=27 => EraCapability {
             era_id: "ch3_ch4",
@@ -176,6 +193,8 @@ pub fn resolve_era_capability(version: &str) -> EraCapability {
             supports_vehicles: true,
             supports_festival_jam: false,
             supports_demo_net_driver: true,
+            creative_v1,
+            creative_event_mode,
         },
         28..=32 => EraCapability {
             era_id: "ch5",
@@ -192,6 +211,8 @@ pub fn resolve_era_capability(version: &str) -> EraCapability {
             supports_vehicles: true,
             supports_festival_jam: true,
             supports_demo_net_driver: true,
+            creative_v1,
+            creative_event_mode,
         },
         _ => EraCapability {
             era_id: "ch6_plus",
@@ -208,6 +229,8 @@ pub fn resolve_era_capability(version: &str) -> EraCapability {
             supports_vehicles: true,
             supports_festival_jam: true,
             supports_demo_net_driver: true,
+            creative_v1,
+            creative_event_mode,
         },
     }
 }

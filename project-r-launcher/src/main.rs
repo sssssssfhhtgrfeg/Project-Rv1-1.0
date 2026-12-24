@@ -1,3 +1,4 @@
+mod creative_scanner;
 mod http_client;
 mod setup;
 mod updater;
@@ -228,6 +229,29 @@ impl ProjectRLauncherApp {
                     self.status_log = format!("[Updater verification failed] {err}");
                     self.update_banner = UpdateBannerState::Error(err);
                 }
+            }
+        }
+    }
+
+    fn trigger_creative_asset_scan(&mut self, source_path: &str) {
+        let catalogs_dir = PathBuf::from("ProjectR_Data").join("Catalogs");
+        match creative_scanner::scan_creative_assets_for_build(
+            source_path,
+            &self.target_version,
+            &catalogs_dir,
+        ) {
+            Ok((manifest, out_path)) => {
+                self.status_log = format!(
+                    "Creative scan ({}): {} assets indexed across {} .pak + {} .utoc -> {}",
+                    manifest.build_label,
+                    manifest.entries.len(),
+                    manifest.pak_files_scanned,
+                    manifest.utoc_files_scanned,
+                    out_path.display()
+                );
+            }
+            Err(err) => {
+                self.status_log = format!("Creative scan failed: {err}");
             }
         }
     }
@@ -576,6 +600,10 @@ impl eframe::App for ProjectRLauncherApp {
                             Err(err) => self.status_log = err,
                         }
                     }
+                    if ui.button("Scan Creative Assets").clicked() {
+                        let source = self.build_folder.clone();
+                        self.trigger_creative_asset_scan(&source);
+                    }
                 });
 
                 ui.add_space(6.0);
@@ -754,41 +782,47 @@ impl eframe::App for ProjectRLauncherApp {
                     ui.label("Retail Paks Path:");
                     ui.text_edit_singleline(&mut self.pak_source_input);
                 });
-                if ui.button("Run project-r-backporter").clicked() {
-                    let exe_dir = env::current_exe()
-                        .ok()
-                        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-                        .unwrap_or_else(|| PathBuf::from("."));
-                    let candidate_exe = exe_dir.join("project-r-backporter.exe");
-                    let output = if candidate_exe.exists() {
-                        Command::new(candidate_exe)
-                            .args(["--paks", &self.pak_source_input, "--out", "ProjectR_Data\\~mods"])
-                            .output()
-                    } else {
-                        Command::new("dotnet")
-                            .args([
-                                "run",
-                                "--project",
-                                "project-r-backporter/project-r-backporter.csproj",
-                                "--",
-                                "--paks",
-                                &self.pak_source_input,
-                                "--out",
-                                "ProjectR_Data\\~mods",
-                            ])
-                            .output()
-                    };
-                    match output {
-                        Ok(out) => {
-                            self.status_log = format!(
-                                "Backporter exit={}: {}",
-                                out.status,
-                                String::from_utf8_lossy(&out.stdout)
-                            );
+                ui.horizontal(|ui| {
+                    if ui.button("Run project-r-backporter").clicked() {
+                        let exe_dir = env::current_exe()
+                            .ok()
+                            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                            .unwrap_or_else(|| PathBuf::from("."));
+                        let candidate_exe = exe_dir.join("project-r-backporter.exe");
+                        let output = if candidate_exe.exists() {
+                            Command::new(candidate_exe)
+                                .args(["--paks", &self.pak_source_input, "--out", "ProjectR_Data\\~mods"])
+                                .output()
+                        } else {
+                            Command::new("dotnet")
+                                .args([
+                                    "run",
+                                    "--project",
+                                    "project-r-backporter/project-r-backporter.csproj",
+                                    "--",
+                                    "--paks",
+                                    &self.pak_source_input,
+                                    "--out",
+                                    "ProjectR_Data\\~mods",
+                                ])
+                                .output()
+                        };
+                        match output {
+                            Ok(out) => {
+                                self.status_log = format!(
+                                    "Backporter exit={}: {}",
+                                    out.status,
+                                    String::from_utf8_lossy(&out.stdout)
+                                );
+                            }
+                            Err(e) => self.status_log = format!("Backporter invocation failed: {e}"),
                         }
-                        Err(e) => self.status_log = format!("Backporter invocation failed: {e}"),
                     }
-                }
+                    if ui.button("Scan Creative Assets (.pak/.utoc)").clicked() {
+                        let paks = self.pak_source_input.clone();
+                        self.trigger_creative_asset_scan(&paks);
+                    }
+                });
             }
 
             LauncherTab::SecurityShield => {

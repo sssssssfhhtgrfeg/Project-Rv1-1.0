@@ -88,6 +88,11 @@
     <ClInclude Include="ue5_reflection.hpp" />
     <ClInclude Include="gameplay_data.hpp" />
     <ClInclude Include="boss_vendor_ai.hpp" />
+    <ClInclude Include="src\creative\CreativeReflection.hpp" />
+    <ClInclude Include="src\creative\CreativeVolumeManager.hpp" />
+    <ClInclude Include="src\creative\CreativePhoneHandler.hpp" />
+    <ClInclude Include="src\creative\CreativeDeviceEngine.hpp" />
+    <ClInclude Include="src\creative\CreativeMinigameController.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="dllmain.cpp" />
@@ -96,6 +101,11 @@
     <ClCompile Include="stw_runtime.cpp" />
     <ClCompile Include="anticheat.cpp" />
     <ClCompile Include="rewards.cpp" />
+    <ClCompile Include="src\creative\CreativeReflection.cpp" />
+    <ClCompile Include="src\creative\CreativeVolumeManager.cpp" />
+    <ClCompile Include="src\creative\CreativePhoneHandler.cpp" />
+    <ClCompile Include="src\creative\CreativeDeviceEngine.cpp" />
+    <ClCompile Include="src\creative\CreativeMinigameController.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

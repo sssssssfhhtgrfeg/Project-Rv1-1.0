@@ -27,6 +27,8 @@ supports_vehicles = false
 supports_instruments = false
 supports_iostore = false
 supports_demo_net_driver = false
+creative_v1 = false
+creative_event_mode = "none"
 default_playlist = "Playlist_Campaign_TwinePeaks"
 example_builds = ["OT1", "OT6.5", "OT10", "OT11"]
 
@@ -46,6 +48,8 @@ supports_vehicles = false
 supports_instruments = false
 supports_iostore = false
 supports_demo_net_driver = true
+creative_v1 = false
+creative_event_mode = "none"
 default_playlist = "Playlist_DefaultSolo"
 example_builds = ["1.8.0", "3.50", "5.41"]
 
@@ -65,6 +69,8 @@ supports_vehicles = false
 supports_instruments = false
 supports_iostore = false
 supports_demo_net_driver = true
+creative_v1 = true
+creative_event_mode = "channels"
 default_playlist = "Playlist_DefaultSolo"
 example_builds = ["7.40", "8.51", "10.40"]
 
@@ -85,6 +91,8 @@ supports_instruments = false
 # Note: IoStore (.ucas/.utoc) applies to v14.0+; v11.x-v13.40 use .pak only.
 supports_iostore = true
 supports_demo_net_driver = true
+creative_v1 = true
+creative_event_mode = "channels"
 default_playlist = "Playlist_DefaultSolo"
 example_builds = ["12.41", "12.61", "13.40", "14.60", "17.50"]
 
@@ -104,6 +112,9 @@ supports_vehicles = false
 supports_instruments = false
 supports_iostore = true
 supports_demo_net_driver = true
+creative_v1 = true
+# v19.00-v21.50 use Channels (1-300); v22.00+ (Ch3 S4+) introduce Direct Event Binding.
+creative_event_mode = "direct_binding"
 default_playlist = "Playlist_DefaultSolo"
 example_builds = ["20.40", "24.40", "27.00"]
 
@@ -123,6 +134,8 @@ supports_vehicles = true
 supports_instruments = true
 supports_iostore = true
 supports_demo_net_driver = true
+creative_v1 = true
+creative_event_mode = "direct_binding"
 default_playlist = "Playlist_DefaultSolo"
 example_builds = ["29.40", "31.40", "32.00"]
 
@@ -142,5 +155,7 @@ supports_vehicles = true
 supports_instruments = true
 supports_iostore = true
 supports_demo_net_driver = true
+creative_v1 = true
+creative_event_mode = "direct_binding"
 default_playlist = "Playlist_DefaultSolo"
 example_builds = ["33.00", "35.00", "40.00", "44.00", "44.10"]

@@ -1215,6 +1215,13 @@ public:
                               const std::string& quest_id,
                               uint32_t increment);
     bool PostVoiceRoomNotify(const std::string& match_id, const std::string& account_id);
+    bool PutCreativeIsland(const std::string& account_id,
+                           uint8_t slot_index,
+                           const std::string& island_json);
+    bool GetCreativeIsland(const std::string& account_id,
+                           uint8_t slot_index,
+                           std::string& out_json);
+    bool GetCreativeMnemonic(const std::string& mnemonic, std::string& out_json);
 };
 
 } // namespace ProjectR::Server

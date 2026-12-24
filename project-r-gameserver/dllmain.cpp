@@ -1,4 +1,6 @@
 #include "ue5_reflection.hpp"
+#include "src/creative/CreativeMinigameController.hpp"
+#include "src/creative/CreativeVolumeManager.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <string>
@@ -105,6 +107,22 @@ __declspec(dllexport) bool ProjectR_GS_IsReplaySupported() {
 
 __declspec(dllexport) bool ProjectR_GS_AuthorizeAdmin(const char* secret) {
     return secret && ProjectR::Server::ServerShield::Instance().AuthorizeAdminSecret(secret);
+}
+
+__declspec(dllexport) bool ProjectR_GS_Creative_StartMinigame(uint32_t volume_id, const char* host_account_id) {
+    std::vector<std::string> players;
+    if (host_account_id && *host_account_id) {
+        players.emplace_back(host_account_id);
+    }
+    return ProjectR::Creative::CreativeMinigameController::Instance().StartMinigame(volume_id, players);
+}
+
+__declspec(dllexport) bool ProjectR_GS_Creative_EndMinigame(uint32_t volume_id) {
+    return ProjectR::Creative::CreativeMinigameController::Instance().EndGame(volume_id);
+}
+
+__declspec(dllexport) uint32_t ProjectR_GS_Creative_GetVolumeMemory(uint32_t volume_id) {
+    return ProjectR::Creative::CreativeVolumeManager::Instance().GetVolumeMemoryUsage(volume_id);
 }
 
 } // extern "C"

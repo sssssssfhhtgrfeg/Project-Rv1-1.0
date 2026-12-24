@@ -16,7 +16,9 @@ internal sealed record BackportOptions(
     string? KicksTargetCharacterId,
     string TargetVersion,
     string? AesKeyHex,
-    bool VerifyOnly);
+    bool VerifyOnly,
+    bool ScanCreative,
+    string CreativeBuildLabel);
 
 internal sealed record BackportedAssetRecord(
     string SourcePath,
@@ -24,6 +26,13 @@ internal sealed record BackportedAssetRecord(
     string TargetEngineVersion,
     string? AttachedToCharacterPart,
     string? Warning);
+
+internal sealed record CreativeCatalogEntryDto(
+    string build_label,
+    string category,
+    string asset_name,
+    string class_path,
+    uint memory_cost);
 
 internal static class Program
 {
@@ -41,6 +50,11 @@ internal static class Program
     public static int Main(string[] args)
     {
         var opts = ParseArgs(args);
+        if (opts.ScanCreative)
+        {
+            return RunScanCreative(opts);
+        }
+
         var (targetUeEnum, targetCueGame, targetLabel) = ResolveTargetEngine(opts.TargetVersion);
         Console.WriteLine($"=== Project Rv1 Backport Studio (.NET 10 | Target: {targetLabel} / v{opts.TargetVersion}) ===");
         Console.WriteLine($"Paks Source : {opts.PaksDirectory}");
@@ -141,11 +155,17 @@ internal static class Program
         string targetVersion = "44.10";
         string? aesKey = Environment.GetEnvironmentVariable("PROJECTR_AES_KEY");
         bool verifyOnly = false;
+        bool scanCreative = false;
+        string creativeBuild = "44.10";
 
         for (int i = 0; i < args.Length; i++)
         {
             switch (args[i])
             {
+                case "scan-creative":
+                case "--scan-creative":
+                    scanCreative = true;
+                    break;
                 case "--paks" when i + 1 < args.Length:
                     paks = args[++i];
                     break;
@@ -160,6 +180,11 @@ internal static class Program
                     break;
                 case "--target-version" when i + 1 < args.Length:
                     targetVersion = args[++i];
+                    creativeBuild = targetVersion;
+                    break;
+                case "--build" when i + 1 < args.Length:
+                    creativeBuild = args[++i];
+                    targetVersion = creativeBuild;
                     break;
                 case "--aes-key" when i + 1 < args.Length:
                     aesKey = args[++i];
@@ -170,7 +195,7 @@ internal static class Program
             }
         }
 
-        return new BackportOptions(paks, output, filter, kicksTarget, targetVersion, aesKey, verifyOnly);
+        return new BackportOptions(paks, output, filter, kicksTarget, targetVersion, aesKey, verifyOnly, scanCreative, creativeBuild);
     }
 
     private static (EngineVersion UeApiVer, EGame CueGameVer, string Label) ResolveTargetEngine(string version)
@@ -271,5 +296,119 @@ internal static class Program
             Warnings = warnings
         }, new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(manifestPath, manifestJson);
+    }
+
+    private static (string Category, uint MemoryCost)? ClassifyCreativeAsset(string assetName, string virtualPath)
+    {
+        if (assetName.StartsWith("PG_", StringComparison.OrdinalIgnoreCase) ||
+            virtualPath.Contains("/Playsets/Galleries/", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("playset_gallery", 450);
+        }
+        if (assetName.StartsWith("PID_", StringComparison.OrdinalIgnoreCase) ||
+            assetName.StartsWith("Athena_Playset_", StringComparison.OrdinalIgnoreCase) ||
+            virtualPath.Contains("/Playsets/Prefabs/", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("playset_prefab", 1200);
+        }
+        if (assetName.StartsWith("CP_Device_", StringComparison.OrdinalIgnoreCase) ||
+            assetName.StartsWith("B_Device_", StringComparison.OrdinalIgnoreCase) ||
+            virtualPath.Contains("/Creative/Devices/", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("device", 350);
+        }
+        if (assetName.StartsWith("Creative_Island_", StringComparison.OrdinalIgnoreCase) ||
+            assetName.StartsWith("Athena_Creative_", StringComparison.OrdinalIgnoreCase) ||
+            virtualPath.Contains("/Creative/Maps/", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("island_template", 0);
+        }
+        if (assetName.StartsWith("CP_Prop_", StringComparison.OrdinalIgnoreCase) ||
+            virtualPath.Contains("/Creative/Props/", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("creative_prop", 25);
+        }
+        return null;
+    }
+
+    private static string ResolveCreativeEventMode(string buildLabel)
+    {
+        var firstPart = buildLabel.Trim().TrimStart('v', 'V').Split('.')[0];
+        if (!int.TryParse(firstPart, out int major)) return "channels";
+        if (major < 7) return "none";
+        return major <= 21 ? "channels" : "direct_binding";
+    }
+
+    private static int RunScanCreative(BackportOptions opts)
+    {
+        var (_, targetCueGame, targetLabel) = ResolveTargetEngine(opts.CreativeBuildLabel);
+        var entries = new Dictionary<string, CreativeCatalogEntryDto>(StringComparer.OrdinalIgnoreCase);
+        int pakCount = 0;
+        int utocCount = 0;
+
+        if (Directory.Exists(opts.PaksDirectory))
+        {
+            pakCount = Directory.GetFiles(opts.PaksDirectory, "*.pak", SearchOption.TopDirectoryOnly).Length;
+            utocCount = Directory.GetFiles(opts.PaksDirectory, "*.utoc", SearchOption.TopDirectoryOnly).Length;
+            try
+            {
+                using var provider = new DefaultFileProvider(
+                    opts.PaksDirectory,
+                    SearchOption.TopDirectoryOnly,
+                    true,
+                    new VersionContainer(targetCueGame));
+                provider.Initialize();
+                if (!string.IsNullOrWhiteSpace(opts.AesKeyHex))
+                {
+                    provider.SubmitKey(new FGuid(), new FAesKey(opts.AesKeyHex!));
+                }
+                provider.Mount();
+
+                foreach (var kvp in provider.Files)
+                {
+                    var vpath = kvp.Key;
+                    if (!vpath.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase)) continue;
+                    var assetName = Path.GetFileNameWithoutExtension(vpath);
+                    var classified = ClassifyCreativeAsset(assetName, vpath);
+                    if (classified is null) continue;
+                    if (!entries.ContainsKey(assetName))
+                    {
+                        var noExt = vpath.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase)
+                            ? vpath[..^7]
+                            : vpath;
+                        var classPath = $"{noExt}.{assetName}";
+                        entries[assetName] = new CreativeCatalogEntryDto(
+                            opts.CreativeBuildLabel,
+                            classified.Value.Category,
+                            assetName,
+                            classPath,
+                            classified.Value.MemoryCost);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[WARN] Creative archive mount note ({targetLabel}): {ex.Message}");
+            }
+        }
+
+        var safeBuild = string.Concat(opts.CreativeBuildLabel.Trim().Select(c =>
+            Path.GetInvalidFileNameChars().Contains(c) || c == ' ' ? '_' : c));
+        var catalogsDir = Path.Combine("ProjectR_Data", "Catalogs");
+        Directory.CreateDirectory(catalogsDir);
+        var manifestPath = Path.Combine(catalogsDir, $"creative_manifest_{safeBuild}.json");
+
+        var doc = new
+        {
+            build_label = opts.CreativeBuildLabel,
+            generated_at = DateTime.UtcNow,
+            event_mode = ResolveCreativeEventMode(opts.CreativeBuildLabel),
+            pak_files_scanned = pakCount,
+            utoc_files_scanned = utocCount,
+            entries = entries.Values.OrderBy(e => e.asset_name, StringComparer.OrdinalIgnoreCase).ToList()
+        };
+        File.WriteAllText(manifestPath, JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));
+        Console.WriteLine($"[OK] Creative manifest written: {manifestPath} ({entries.Count} asset(s), {pakCount} .pak, {utocCount} .utoc)");
+        return 0;
     }
 }

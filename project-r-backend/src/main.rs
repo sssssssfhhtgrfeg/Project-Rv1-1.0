@@ -863,6 +863,212 @@ async fn mcp_client_command(
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
             }
         }
+        "CreateNewIsland" => {
+            let slot_idx = payload
+                .get("slotIndex")
+                .or_else(|| payload.get("slot_index"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1)
+                .clamp(1, CREATIVE_MAX_ISLAND_SLOTS as u64) as u8;
+            let title = payload
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("New Creative Island")
+                .to_string();
+            let template_id = payload
+                .get("templateId")
+                .or_else(|| payload.get("template_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("Athena_Creative_Meadow_01")
+                .to_string();
+
+            let mut slot = CreativeIslandSlot::default_for_slot(&account_id, slot_idx, &client_ver);
+            slot.title = title;
+            slot.template_id = template_id.clone();
+            if let Err(e) = state.store.save_creative_island(&account_id, &slot) {
+                return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
+            }
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                if let Some(creative) = vault.profiles.get_mut("creative") {
+                    creative.items.insert(
+                        format!("Creative:island_slot_{}", slot.slot_index),
+                        McpItem {
+                            template_id: format!("CreativePlot:{template_id}"),
+                            attributes: json!({
+                                "island_slot": slot.slot_index,
+                                "island_code": slot.island_code,
+                                "title": slot.title,
+                                "description": slot.description,
+                                "deleted": false
+                            }),
+                            quantity: 1,
+                        },
+                    );
+                    creative.rvn += 1;
+                    creative.command_revision += 1;
+                }
+                Ok(())
+            });
+            match updated {
+                Ok(vault) => mcp_profile_response(
+                    &vault,
+                    McpProfileId::Creative,
+                    vec![json!({ "type": "CreativeIslandCreated", "island": slot })],
+                ),
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
+        "UpdateIslandDescription" => {
+            let slot_idx = payload
+                .get("slotIndex")
+                .or_else(|| payload.get("slot_index"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1)
+                .clamp(1, CREATIVE_MAX_ISLAND_SLOTS as u64) as u8;
+            let mut slot = match state
+                .store
+                .get_or_init_creative_island(&account_id, slot_idx, &client_ver)
+            {
+                Ok(s) => s,
+                Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+            };
+            if let Some(t) = payload.get("title").and_then(|v| v.as_str()) {
+                slot.title = t.to_string();
+            }
+            if let Some(d) = payload.get("description").and_then(|v| v.as_str()) {
+                slot.description = d.to_string();
+            }
+            if let Some(pub_flag) = payload.get("published").and_then(|v| v.as_bool()) {
+                slot.published = pub_flag;
+            }
+            slot.updated_at = Utc::now();
+            if let Err(e) = state.store.save_creative_island(&account_id, &slot) {
+                return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
+            }
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                if let Some(creative) = vault.profiles.get_mut("creative") {
+                    creative.rvn += 1;
+                    creative.command_revision += 1;
+                }
+                Ok(())
+            });
+            match updated {
+                Ok(vault) => mcp_profile_response(&vault, McpProfileId::Creative, Vec::new()),
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
+        "DeleteIsland" => {
+            let slot_idx = payload
+                .get("slotIndex")
+                .or_else(|| payload.get("slot_index"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1)
+                .clamp(1, CREATIVE_MAX_ISLAND_SLOTS as u64) as u8;
+            let _ = state.store.get_or_init_creative_island(&account_id, slot_idx, &client_ver);
+            let slot = match state.store.delete_creative_island(&account_id, slot_idx) {
+                Ok(s) => s,
+                Err(e) => return api_error(StatusCode::BAD_REQUEST, e),
+            };
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                if let Some(creative) = vault.profiles.get_mut("creative") {
+                    if let Some(item) = creative.items.get_mut(&format!("Creative:island_slot_{slot_idx}")) {
+                        if let Some(obj) = item.attributes.as_object_mut() {
+                            obj.insert("deleted".to_string(), json!(true));
+                        }
+                    }
+                    creative.rvn += 1;
+                    creative.command_revision += 1;
+                }
+                Ok(())
+            });
+            match updated {
+                Ok(vault) => mcp_profile_response(
+                    &vault,
+                    McpProfileId::Creative,
+                    vec![json!({ "type": "CreativeIslandDeleted", "slot": slot.slot_index })],
+                ),
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
+        "DuplicateIsland" => {
+            let src_idx = payload
+                .get("sourceSlotIndex")
+                .or_else(|| payload.get("slotIndex"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1)
+                .clamp(1, CREATIVE_MAX_ISLAND_SLOTS as u64) as u8;
+            let dst_idx = payload
+                .get("targetSlotIndex")
+                .and_then(|v| v.as_u64())
+                .map(|n| n.clamp(1, CREATIVE_MAX_ISLAND_SLOTS as u64) as u8);
+            let copy = match state
+                .store
+                .duplicate_creative_island(&account_id, src_idx, dst_idx, &client_ver)
+            {
+                Ok(s) => s,
+                Err(e) => return api_error(StatusCode::BAD_REQUEST, e),
+            };
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                if let Some(creative) = vault.profiles.get_mut("creative") {
+                    creative.items.insert(
+                        format!("Creative:island_slot_{}", copy.slot_index),
+                        McpItem {
+                            template_id: format!("CreativePlot:{}", copy.template_id),
+                            attributes: json!({
+                                "island_slot": copy.slot_index,
+                                "island_code": copy.island_code,
+                                "title": copy.title,
+                                "deleted": false
+                            }),
+                            quantity: 1,
+                        },
+                    );
+                    creative.rvn += 1;
+                    creative.command_revision += 1;
+                }
+                Ok(())
+            });
+            match updated {
+                Ok(vault) => mcp_profile_response(
+                    &vault,
+                    McpProfileId::Creative,
+                    vec![json!({ "type": "CreativeIslandDuplicated", "island": copy })],
+                ),
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
+        "RestoreDeletedIsland" => {
+            let slot_idx = payload
+                .get("slotIndex")
+                .or_else(|| payload.get("slot_index"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1)
+                .clamp(1, CREATIVE_MAX_ISLAND_SLOTS as u64) as u8;
+            let slot = match state.store.restore_deleted_creative_island(&account_id, slot_idx) {
+                Ok(s) => s,
+                Err(e) => return api_error(StatusCode::BAD_REQUEST, e),
+            };
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                if let Some(creative) = vault.profiles.get_mut("creative") {
+                    if let Some(item) = creative.items.get_mut(&format!("Creative:island_slot_{slot_idx}")) {
+                        if let Some(obj) = item.attributes.as_object_mut() {
+                            obj.insert("deleted".to_string(), json!(false));
+                        }
+                    }
+                    creative.rvn += 1;
+                    creative.command_revision += 1;
+                }
+                Ok(())
+            });
+            match updated {
+                Ok(vault) => mcp_profile_response(
+                    &vault,
+                    McpProfileId::Creative,
+                    vec![json!({ "type": "CreativeIslandRestored", "slot": slot.slot_index })],
+                ),
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
         // Standard read/quest profile operations (ClaimMfaEnabled, ClientQuestLogin, QueryProfile, UpdateQuestClientObjectives, ClaimQuestReward, etc.)
         _ => {
             let vault = match state.store.get_or_create_account(&account_id, "ProjectRUser") {
@@ -2313,6 +2519,161 @@ async fn account_receipts() -> impl IntoResponse {
     Json(json!([]))
 }
 
+async fn creative_island_get(
+    Path((account_id, slot_id)): Path<(String, u8)>,
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let active_ver = extract_client_version(&headers, &state);
+    match state
+        .store
+        .get_or_init_creative_island(&account_id, slot_id, &active_ver)
+    {
+        Ok(slot) => {
+            let decoded_actors = slot.decode_actors_payload().unwrap_or_default();
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "account_id": account_id,
+                    "slot": slot,
+                    "actors_decoded": decoded_actors
+                })),
+            )
+        }
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn creative_island_put(
+    Path((account_id, slot_id)): Path<(String, u8)>,
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(raw): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let active_ver = extract_client_version(&headers, &state);
+    let mut slot = match state
+        .store
+        .get_or_init_creative_island(&account_id, slot_id, &active_ver)
+    {
+        Ok(s) => s,
+        Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+
+    if let Some(title) = raw.get("title").and_then(|v| v.as_str()) {
+        slot.title = title.to_string();
+    }
+    if let Some(desc) = raw.get("description").and_then(|v| v.as_str()) {
+        slot.description = desc.to_string();
+    }
+    if let Some(tpl) = raw.get("template_id").and_then(|v| v.as_str()) {
+        slot.template_id = tpl.to_string();
+    }
+    if let Some(published) = raw.get("published").and_then(|v| v.as_bool()) {
+        slot.published = published;
+    }
+    if let Some(settings) = raw.get("settings_json") {
+        slot.settings_json = settings.clone();
+    }
+    if let Some(actors_val) = raw.get("actors_decoded") {
+        if let Ok(payload) = serde_json::from_value::<CreativeIslandActorsPayload>(actors_val.clone()) {
+            if let Err(e) = slot.encode_actors_payload(&payload) {
+                return api_error(StatusCode::BAD_REQUEST, e);
+            }
+        }
+    } else if let Some(blob_val) = raw.get("actors_blob") {
+        if let Ok(bytes) = serde_json::from_value::<Vec<u8>>(blob_val.clone()) {
+            slot.actors_blob = bytes;
+        }
+    }
+    slot.updated_at = Utc::now();
+
+    if let Err(e) = state.store.save_creative_island(&account_id, &slot) {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+
+    (
+        StatusCode::OK,
+        Json(json!({
+            "saved": true,
+            "account_id": account_id,
+            "slot": slot
+        })),
+    )
+}
+
+async fn creative_islands_list(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    match state.store.list_creative_islands(&account_id) {
+        Ok(slots) => (
+            StatusCode::OK,
+            Json(json!({
+                "account_id": account_id,
+                "islands": slots
+            })),
+        ),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn creative_mnemonic_get(
+    Path(mnemonic): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    match state.store.resolve_mnemonic(&mnemonic) {
+        Ok(Some((owner, slot))) => {
+            let actors = slot.decode_actors_payload().unwrap_or_default();
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "namespace": "fn",
+                    "mnemonic": slot.island_code,
+                    "accountId": owner,
+                    "creatorName": owner,
+                    "linkType": "Creative:Island",
+                    "active": !slot.deleted,
+                    "published": slot.published,
+                    "version": 1,
+                    "metadata": {
+                        "title": slot.title,
+                        "tagline": slot.description,
+                        "islandType": slot.template_id,
+                        "min_build": slot.min_build,
+                        "max_build": slot.max_build,
+                        "settings": slot.settings_json,
+                        "actors": actors
+                    }
+                })),
+            )
+        }
+        Ok(None) => api_error(
+            StatusCode::NOT_FOUND,
+            format!("Creative mnemonic '{mnemonic}' not found in this vault"),
+        ),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn creative_links_favorites(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let islands = state.store.list_creative_islands(&account_id).unwrap_or_default();
+    let results: Vec<serde_json::Value> = islands
+        .into_iter()
+        .filter(|s| !s.deleted)
+        .map(|s| {
+            json!({
+                "linkCode": s.island_code,
+                "isFavorite": false,
+                "sortDate": s.updated_at
+            })
+        })
+        .collect();
+    Json(json!({ "results": results, "hasMore": false }))
+}
+
 fn build_http_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -2370,6 +2731,19 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route(
             "/api/locker/v4/:deployment_id/account/:account_id/loadouts/:loadout_id",
             put(locker_v4_put),
+        )
+        .route(
+            "/fortnite/api/game/v2/creative/island/:account_id/:slot_id",
+            get(creative_island_get).put(creative_island_put),
+        )
+        .route(
+            "/fortnite/api/game/v2/creative/islands/:account_id",
+            get(creative_islands_list),
+        )
+        .route("/links/api/fn/mnemonic/:mnemonic", get(creative_mnemonic_get))
+        .route(
+            "/api/v1/links/favorites/:account_id/check",
+            get(creative_links_favorites),
         )
         .route("/api/projectr/match/reward", post(match_reward))
         .route("/api/projectr/gameplay/progress", post(gameplay_progress))

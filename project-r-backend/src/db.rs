@@ -1,5 +1,9 @@
 use dashmap::DashMap;
-use project_r_shared::{AccountVault, ProgressionMode, ProjectRConfig, ShieldTelemetryEvent, ShopAiCatalog};
+use project_r_shared::{
+    generate_island_code, is_valid_island_code, normalize_island_code, AccountVault,
+    CreativeIslandSlot, ProgressionMode, ProjectRConfig, ShieldTelemetryEvent, ShopAiCatalog,
+    CREATIVE_MAX_ISLAND_SLOTS,
+};
 use redb::{Database, ReadableTable, TableDefinition};
 use std::fs;
 use std::path::Path;
@@ -9,7 +13,9 @@ const ACCOUNTS_TABLE: TableDefinition<&str, &str> = TableDefinition::new("accoun
 const SHOP_TABLE: TableDefinition<&str, &str> = TableDefinition::new("shop_ai");
 const TELEMETRY_TABLE: TableDefinition<&str, &str> = TableDefinition::new("shield_telemetry");
 const META_TABLE: TableDefinition<&str, &str> = TableDefinition::new("meta");
-const CURRENT_SCHEMA_VERSION: u32 = 2;
+const CREATIVE_ISLANDS_TABLE: TableDefinition<&str, &str> = TableDefinition::new("creative_islands");
+const CREATIVE_MNEMONICS_TABLE: TableDefinition<&str, &str> = TableDefinition::new("creative_mnemonics");
+const CURRENT_SCHEMA_VERSION: u32 = 3;
 
 pub struct VaultStore {
     db: Database,
@@ -89,6 +95,12 @@ impl VaultStore {
             let _ = write_txn
                 .open_table(TELEMETRY_TABLE)
                 .map_err(|e| format!("Failed to init shield_telemetry table: {e}"))?;
+            let _ = write_txn
+                .open_table(CREATIVE_ISLANDS_TABLE)
+                .map_err(|e| format!("Failed to init creative_islands table: {e}"))?;
+            let _ = write_txn
+                .open_table(CREATIVE_MNEMONICS_TABLE)
+                .map_err(|e| format!("Failed to init creative_mnemonics table: {e}"))?;
             let mut meta = write_txn
                 .open_table(META_TABLE)
                 .map_err(|e| format!("Failed to init meta table: {e}"))?;
@@ -393,5 +405,326 @@ impl VaultStore {
         }
         out.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
         Ok(out)
+    }
+
+    fn island_key(account_id: &str, slot_index: u8) -> String {
+        format!("{}:{}", account_id.trim(), slot_index.clamp(1, CREATIVE_MAX_ISLAND_SLOTS))
+    }
+
+    fn read_creative_island_unlocked(
+        &self,
+        account_id: &str,
+        slot_index: u8,
+    ) -> Result<Option<CreativeIslandSlot>, String> {
+        let key = Self::island_key(account_id, slot_index);
+        let read_txn = self
+            .db
+            .begin_read()
+            .map_err(|e| format!("redb begin_read failed: {e}"))?;
+        let table = read_txn
+            .open_table(CREATIVE_ISLANDS_TABLE)
+            .map_err(|e| format!("redb open creative_islands failed: {e}"))?;
+        if let Some(raw) = table
+            .get(key.as_str())
+            .map_err(|e| format!("redb creative get failed: {e}"))?
+        {
+            let slot: CreativeIslandSlot = serde_json::from_str(raw.value())
+                .map_err(|e| format!("Corrupt creative slot JSON for {key}: {e}"))?;
+            return Ok(Some(slot));
+        }
+        Ok(None)
+    }
+
+    fn write_creative_island_unlocked(
+        &self,
+        account_id: &str,
+        slot: &CreativeIslandSlot,
+    ) -> Result<(), String> {
+        let key = Self::island_key(account_id, slot.slot_index);
+        let json = serde_json::to_string(slot)
+            .map_err(|e| format!("Failed serializing creative slot {key}: {e}"))?;
+        let mnemonic = if is_valid_island_code(&slot.island_code) {
+            slot.island_code.clone()
+        } else {
+            normalize_island_code(&slot.island_code)
+                .unwrap_or_else(|| generate_island_code(account_id, slot.slot_index))
+        };
+
+        let write_txn = self
+            .db
+            .begin_write()
+            .map_err(|e| format!("redb begin_write failed: {e}"))?;
+        {
+            let mut islands = write_txn
+                .open_table(CREATIVE_ISLANDS_TABLE)
+                .map_err(|e| format!("redb open creative_islands failed: {e}"))?;
+            islands
+                .insert(key.as_str(), json.as_str())
+                .map_err(|e| format!("redb creative insert failed: {e}"))?;
+
+            let mut mnemonics = write_txn
+                .open_table(CREATIVE_MNEMONICS_TABLE)
+                .map_err(|e| format!("redb open creative_mnemonics failed: {e}"))?;
+            mnemonics
+                .insert(mnemonic.as_str(), key.as_str())
+                .map_err(|e| format!("redb mnemonic insert failed: {e}"))?;
+        }
+        write_txn
+            .commit()
+            .map_err(|e| format!("redb commit failed: {e}"))?;
+        Ok(())
+    }
+
+    pub fn get_creative_island(
+        &self,
+        account_id: &str,
+        slot_index: u8,
+    ) -> Result<Option<CreativeIslandSlot>, String> {
+        self.read_creative_island_unlocked(account_id, slot_index)
+    }
+
+    pub fn get_or_init_creative_island(
+        &self,
+        account_id: &str,
+        slot_index: u8,
+        build_version: &str,
+    ) -> Result<CreativeIslandSlot, String> {
+        let clamped = slot_index.clamp(1, CREATIVE_MAX_ISLAND_SLOTS);
+        if let Some(existing) = self.read_creative_island_unlocked(account_id, clamped)? {
+            return Ok(existing);
+        }
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|_| "VaultStore write lock poisoned".to_string())?;
+        if let Some(existing) = self.read_creative_island_unlocked(account_id, clamped)? {
+            return Ok(existing);
+        }
+        let slot = CreativeIslandSlot::default_for_slot(account_id, clamped, build_version);
+        self.write_creative_island_unlocked(account_id, &slot)?;
+        Ok(slot)
+    }
+
+    pub fn save_creative_island(
+        &self,
+        account_id: &str,
+        slot: &CreativeIslandSlot,
+    ) -> Result<(), String> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|_| "VaultStore write lock poisoned".to_string())?;
+        self.write_creative_island_unlocked(account_id, slot)
+    }
+
+    pub fn list_creative_islands(&self, account_id: &str) -> Result<Vec<CreativeIslandSlot>, String> {
+        let prefix = format!("{}:", account_id.trim());
+        let read_txn = self
+            .db
+            .begin_read()
+            .map_err(|e| format!("redb begin_read failed: {e}"))?;
+        let table = read_txn
+            .open_table(CREATIVE_ISLANDS_TABLE)
+            .map_err(|e| format!("redb open creative_islands failed: {e}"))?;
+        let mut out = Vec::new();
+        for entry in table.iter().map_err(|e| format!("redb iter failed: {e}"))? {
+            let (k, v) = entry.map_err(|e| format!("redb entry failed: {e}"))?;
+            if k.value().starts_with(&prefix) {
+                if let Ok(slot) = serde_json::from_str::<CreativeIslandSlot>(v.value()) {
+                    out.push(slot);
+                }
+            }
+        }
+        out.sort_by_key(|s| s.slot_index);
+        Ok(out)
+    }
+
+    pub fn resolve_mnemonic(
+        &self,
+        mnemonic: &str,
+    ) -> Result<Option<(String, CreativeIslandSlot)>, String> {
+        let normalized = normalize_island_code(mnemonic).unwrap_or_else(|| mnemonic.trim().to_string());
+        let read_txn = self
+            .db
+            .begin_read()
+            .map_err(|e| format!("redb begin_read failed: {e}"))?;
+        let mnemonics = read_txn
+            .open_table(CREATIVE_MNEMONICS_TABLE)
+            .map_err(|e| format!("redb open creative_mnemonics failed: {e}"))?;
+        let Some(key_guard) = mnemonics
+            .get(normalized.as_str())
+            .map_err(|e| format!("redb mnemonic get failed: {e}"))?
+        else {
+            return Ok(None);
+        };
+        let key = key_guard.value().to_string();
+        let owner = key.split(':').next().unwrap_or("ProjectR_OfflineUser").to_string();
+
+        let islands = read_txn
+            .open_table(CREATIVE_ISLANDS_TABLE)
+            .map_err(|e| format!("redb open creative_islands failed: {e}"))?;
+        let Some(raw) = islands
+            .get(key.as_str())
+            .map_err(|e| format!("redb creative get failed: {e}"))?
+        else {
+            return Ok(None);
+        };
+        let slot: CreativeIslandSlot = serde_json::from_str(raw.value())
+            .map_err(|e| format!("Corrupt creative slot JSON for {key}: {e}"))?;
+        if slot.deleted {
+            return Ok(None);
+        }
+        Ok(Some((owner, slot)))
+    }
+
+    pub fn delete_creative_island(
+        &self,
+        account_id: &str,
+        slot_index: u8,
+    ) -> Result<CreativeIslandSlot, String> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|_| "VaultStore write lock poisoned".to_string())?;
+        let mut slot = self
+            .read_creative_island_unlocked(account_id, slot_index)?
+            .ok_or_else(|| format!("Island slot {slot_index} not found"))?;
+        slot.deleted = true;
+        slot.deleted_at = Some(chrono::Utc::now());
+        slot.updated_at = chrono::Utc::now();
+        self.write_creative_island_unlocked(account_id, &slot)?;
+        Ok(slot)
+    }
+
+    pub fn restore_deleted_creative_island(
+        &self,
+        account_id: &str,
+        slot_index: u8,
+    ) -> Result<CreativeIslandSlot, String> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|_| "VaultStore write lock poisoned".to_string())?;
+        let mut slot = self
+            .read_creative_island_unlocked(account_id, slot_index)?
+            .ok_or_else(|| format!("Island slot {slot_index} not found"))?;
+        slot.deleted = false;
+        slot.deleted_at = None;
+        slot.updated_at = chrono::Utc::now();
+        self.write_creative_island_unlocked(account_id, &slot)?;
+        Ok(slot)
+    }
+
+    pub fn duplicate_creative_island(
+        &self,
+        account_id: &str,
+        src_slot: u8,
+        dst_slot: Option<u8>,
+        build_version: &str,
+    ) -> Result<CreativeIslandSlot, String> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|_| "VaultStore write lock poisoned".to_string())?;
+        let source = self
+            .read_creative_island_unlocked(account_id, src_slot)?
+            .unwrap_or_else(|| CreativeIslandSlot::default_for_slot(account_id, src_slot, build_version));
+        let target_idx = match dst_slot {
+            Some(idx) => idx.clamp(1, CREATIVE_MAX_ISLAND_SLOTS),
+            None => {
+                let mut chosen = 1u8;
+                for candidate in 1..=CREATIVE_MAX_ISLAND_SLOTS {
+                    if self.read_creative_island_unlocked(account_id, candidate)?.is_none() {
+                        chosen = candidate;
+                        break;
+                    }
+                }
+                chosen
+            }
+        };
+        let mut copy = source;
+        copy.slot_index = target_idx;
+        copy.island_code = generate_island_code(account_id, target_idx);
+        copy.title = format!("{} (Copy)", copy.title);
+        copy.published = false;
+        copy.deleted = false;
+        copy.deleted_at = None;
+        copy.updated_at = chrono::Utc::now();
+        self.write_creative_island_unlocked(account_id, &copy)?;
+        Ok(copy)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use project_r_shared::{CreativeAssetCategory, CreativeIslandActorsPayload, CreativePlacedActor};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn offline_and_online_vaults_remain_strictly_isolated_for_creative_islands() {
+        let base_dir = std::env::temp_dir().join(format!("projectr_redb_creative_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base_dir);
+        fs::create_dir_all(&base_dir).unwrap();
+
+        let mut offline_cfg = ProjectRConfig::default();
+        offline_cfg.project.mode = "offline_single_player".to_string();
+        offline_cfg.storage.database_dir = base_dir.to_string_lossy().to_string();
+        offline_cfg.storage.database_file = base_dir.join("offline_vault.redb").to_string_lossy().to_string();
+
+        let mut online_cfg = ProjectRConfig::default();
+        online_cfg.project.mode = "online_multiplayer".to_string();
+        online_cfg.storage.database_dir = base_dir.to_string_lossy().to_string();
+        online_cfg.storage.database_file = base_dir.join("online_vault.redb").to_string_lossy().to_string();
+
+        let offline_store = VaultStore::open(&offline_cfg).unwrap();
+        let online_store = VaultStore::open(&online_cfg).unwrap();
+
+        let mut slot = offline_store
+            .get_or_init_creative_island("creator_offline", 1, "44.10")
+            .unwrap();
+        slot.title = "Secret Offline Island".to_string();
+        slot.published = true;
+        slot.encode_actors_payload(&CreativeIslandActorsPayload {
+            schema_version: 1,
+            current_memory: 350,
+            max_memory: 100_000,
+            actors: vec![CreativePlacedActor {
+                actor_id: "dev_1".to_string(),
+                asset_name: "CP_Device_Trigger".to_string(),
+                class_path: "/Game/Creative/Devices/CP_Device_Trigger.CP_Device_Trigger_C".to_string(),
+                category: CreativeAssetCategory::Device,
+                location: [100.0, 200.0, 0.0],
+                rotation: [0.0, 0.0, 0.0],
+                scale: [1.0, 1.0, 1.0],
+                memory_cost: 350,
+                property_overrides: BTreeMap::new(),
+                channel_bindings: vec![],
+                direct_bindings: vec![],
+            }],
+        })
+        .unwrap();
+        offline_store.save_creative_island("creator_offline", &slot).unwrap();
+
+        // Offline mnemonic resolves only on offline store, NEVER leaks to online_vault.redb
+        assert!(offline_store.resolve_mnemonic(&slot.island_code).unwrap().is_some());
+        assert!(online_store.resolve_mnemonic(&slot.island_code).unwrap().is_none());
+
+        // Soft delete hides mnemonic until restored
+        let deleted = offline_store.delete_creative_island("creator_offline", 1).unwrap();
+        assert!(deleted.deleted);
+        assert!(offline_store.resolve_mnemonic(&slot.island_code).unwrap().is_none());
+        let restored = offline_store.restore_deleted_creative_island("creator_offline", 1).unwrap();
+        assert!(!restored.deleted);
+        assert!(offline_store.resolve_mnemonic(&slot.island_code).unwrap().is_some());
+
+        // Duplicate to slot 2
+        let dup = offline_store
+            .duplicate_creative_island("creator_offline", 1, Some(2), "44.10")
+            .unwrap();
+        assert_eq!(dup.slot_index, 2);
+        assert_ne!(dup.island_code, slot.island_code);
+
+        let _ = fs::remove_dir_all(&base_dir);
     }
 }

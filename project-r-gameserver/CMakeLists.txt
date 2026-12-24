@@ -1,0 +1,66 @@
+cmake_minimum_required(VERSION 3.20)
+project(ProjectRGameServer LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Force static MSVC CRT (/MT / /MTd) so ProjectR_GS.dll requires zero external VC++ Redistributable DLLs.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+if(WIN32)
+    add_library(ProjectR_GS SHARED
+        dllmain.cpp
+        gamemode.cpp
+        bots.cpp
+        stw_runtime.cpp
+        anticheat.cpp
+        rewards.cpp
+        src/creative/CreativeReflection.cpp
+        src/creative/CreativeVolumeManager.cpp
+        src/creative/CreativePhoneHandler.cpp
+        src/creative/CreativeDeviceEngine.cpp
+        src/creative/CreativeMinigameController.cpp
+    )
+
+    target_include_directories(ProjectR_GS PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/creative
+    )
+
+    target_compile_definitions(ProjectR_GS PRIVATE
+        WIN32_LEAN_AND_MEAN
+        NOMINMAX
+        PROJECTR_GS_EXPORTS
+        _WINDOWS
+        _USRDLL
+    )
+
+    if(MSVC)
+        target_compile_options(ProjectR_GS PRIVATE /W3 /permissive- /MT$<$<CONFIG:Debug>:d>)
+    endif()
+
+    target_link_libraries(ProjectR_GS PRIVATE winhttp ws2_32)
+endif()
+
+enable_testing()
+
+add_executable(boss_vendor_ai_test tests/boss_vendor_ai_test.cpp)
+target_include_directories(boss_vendor_ai_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME boss_vendor_ai_test COMMAND boss_vendor_ai_test)
+
+add_executable(creative_engine_test
+    tests/creative_engine_test.cpp
+    src/creative/CreativeReflection.cpp
+    src/creative/CreativeVolumeManager.cpp
+    src/creative/CreativePhoneHandler.cpp
+    src/creative/CreativeDeviceEngine.cpp
+    src/creative/CreativeMinigameController.cpp
+)
+target_include_directories(creative_engine_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/creative
+)
+add_test(NAME creative_engine_test COMMAND creative_engine_test)

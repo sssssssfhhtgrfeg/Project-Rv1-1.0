@@ -281,8 +281,8 @@ Xbox consoles connect over your home LAN to a **Windows, Mac, or Linux Host** ru
 | Matchmaking pool, Party V2, Locker V4, ShopAI + lockout | **Implemented** | Deterministic UTC seed rotation + partial-ownership bundle pricing. |
 | C++20 `/MT` gameserver foundation + STW/BR/LTM/Sprites/AI | **Implemented** | SEH-safe multi-era reflection probes (`GObjects`/`GNames`/`ProcessEvent`). Requires MSVC + live client testing on Windows. |
 | Discord Bot + AK47 1080×1080 Equipped Loadout Card | **Implemented** | Admin-gated mutating commands (`/chapter`, `/season`, `/grant`, `/lockout`, `/vbucks`, `/peely`, `/platform`, `/locker mode`). |
-| UEFN Island Discovery | `[LIVE-SERVICE EXCLUDED]` | Requires Epic proprietary live backend discovery indices and CDN signing. |
-| On-Island Creative Phone & Live Devices | `[LIVE-SERVICE EXCLUDED]` | Requires live server-side Creative asset streaming and proprietary device RPCs. |
+| UEFN Island Discovery & CDN | `[LIVE-SERVICE EXCLUDED]` | Requires Epic proprietary live UEFN discovery indices and signed CDN island streaming. |
+| On-Island Creative Phone & Live Devices | **Implemented (Self-Hosted)** | Cross-era Creative 1.0 (`v7.00`–`v44.10+`): Hub + 16 portals, `WID_CreativeTool`, Flight/Phase, Playset/Gallery/Prefab spawning, top 25 interactive devices, Channels `1–300` + Direct Event Binding, `AFortMinigame` Start/End/Reset loop, build-aware `.pak`/`.utoc` scanning, `12`-digit `XXXX-XXXX-XXXX` codes, and isolated `redb 2.1` persistence (`offline_vault.redb` / `online_vault.redb`). |
 | Boss / Vendor Behavior-Tree AI | **Implemented (Self-Hosted)** | Pure-C++20 BT engine (`project-r-gameserver/boss_vendor_ai.hpp`) handles Patrol/Alert/Engage/Retreat/Enrage/Keycard drops, Follower follow/revive, and atomic Gold-Bar vendor transactions. Original Epic-authored `.uasset` BT graphs remain `[LIVE-SERVICE EXCLUDED]`. |
 | Voice Chat Relay | **Implemented (Self-Hosted)** | Zero-dependency HTTP + `/ws/voice` binary Opus/PCM relay (`server/voiceRelay.ts`) with HMAC room tokens and mute/deafen enforcement. Proprietary Vivox/EOS cloud SFU servers remain `[LIVE-SERVICE EXCLUDED]`. |
 
