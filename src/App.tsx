@@ -18,6 +18,7 @@ import {
   Terminal,
   Trash2,
   Trophy,
+  Users,
 } from 'lucide-react';
 import { isTrustedOAuthOrigin } from './lib/oauthOrigin';
 import { LockerCheckerPanel } from './components/LockerCheckerPanel';

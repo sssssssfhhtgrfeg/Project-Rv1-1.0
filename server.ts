@@ -842,6 +842,44 @@ app.post('/api/vault/platform', (req, res) => {
   res.json({ ok: true, vault });
 });
 
+app.get('/api/projectr/mode', (_req, res) => {
+  const vault = getVault();
+  const isOnline = vault.lanHostIp !== '127.0.0.1' || vault.targetDevice === 'xbox_dev_mode' || vault.targetDevice === 'ps5_jailbroken';
+  res.json({
+    ok: true,
+    mode: isOnline ? 'online_multiplayer' : 'offline_single_player',
+    lanHostIp: vault.lanHostIp,
+    targetDevice: vault.targetDevice,
+  });
+});
+
+app.post('/api/projectr/mode', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (!hasExactJsonKeys(req.body, ['mode', 'lanHostIp']) ||
+      typeof req.body.mode !== 'string' ||
+      typeof req.body.lanHostIp !== 'string') {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const mode = req.body.mode.trim();
+  const hostIp = req.body.lanHostIp.trim();
+  if (!['offline_single_player', 'online_multiplayer'].includes(mode)) {
+    res.status(400).json({ error: 'Invalid mode.' });
+    return;
+  }
+  if (hostIp && !isPrivateLanIpv4(hostIp)) {
+    res.status(400).json({ error: 'Invalid private LAN IPv4 address.' });
+    return;
+  }
+  const vault = updateVault((v) => {
+    v.lanHostIp = hostIp || (mode === 'online_multiplayer' ? '192.168.1.50' : '127.0.0.1');
+  }, 'Web Portal');
+  res.json({ ok: true, mode, lanHostIp: vault.lanHostIp, vault });
+});
+
 app.post('/api/vault/grant', (req, res) => {
   if (!isAllowedRequestOrigin(req.headers.origin)) {
     res.status(403).json({ error: 'Forbidden origin' });
