@@ -42,8 +42,13 @@ interface LockerRenderSummary {
     emotes: number;
     wraps: number;
     kicks?: number;
+    sidekicks?: number;
     vehicles?: number;
+    instruments?: number;
     jamTracks?: number;
+    lego?: number;
+    fallGuys?: number;
+    sprites?: number;
     extras?: number;
     exclusives: number;
   };
@@ -239,8 +244,13 @@ export function LockerCheckerPanel() {
               <option value="emotes">Emotes</option>
               <option value="wraps">Wraps</option>
               <option value="kicks">Kicks</option>
-              <option value="vehicles">Vehicles</option>
+              <option value="sidekicks">Sidekicks &amp; Pets</option>
+              <option value="vehicles">Vehicles &amp; Cars</option>
+              <option value="instruments">Instruments</option>
               <option value="jam_tracks">Jam Tracks</option>
+              <option value="lego">LEGO Styles &amp; Kits</option>
+              <option value="fall_guys">Fall Guys Beans</option>
+              <option value="sprites">Sprites (Ch6–8)</option>
               <option value="extras">Extras (Sprays / Music / Contrails)</option>
               <option value="exclusives">Exclusives</option>
             </select>
@@ -465,8 +475,15 @@ export function LockerCheckerPanel() {
               <span>Emotes: <strong className="text-zinc-300">{summary.counts.emotes.toLocaleString()}</strong></span>
               <span>Wraps: <strong className="text-zinc-300">{summary.counts.wraps.toLocaleString()}</strong></span>
               <span>Kicks: <strong className="text-zinc-300">{(summary.counts.kicks ?? 0).toLocaleString()}</strong></span>
+              <span>Sidekicks: <strong className="text-emerald-300">{(summary.counts.sidekicks ?? 0).toLocaleString()}</strong></span>
+              <span>Vehicles: <strong className="text-cyan-300">{(summary.counts.vehicles ?? 0).toLocaleString()}</strong></span>
+              <span>Instruments: <strong className="text-pink-300">{(summary.counts.instruments ?? 0).toLocaleString()}</strong></span>
+              <span>Jam Tracks: <strong className="text-purple-300">{(summary.counts.jamTracks ?? 0).toLocaleString()}</strong></span>
+              <span>LEGO: <strong className="text-yellow-300">{(summary.counts.lego ?? 0).toLocaleString()}</strong></span>
+              <span>Fall Guys: <strong className="text-rose-300">{(summary.counts.fallGuys ?? 0).toLocaleString()}</strong></span>
+              <span>Sprites: <strong className="text-sky-300">{(summary.counts.sprites ?? 0).toLocaleString()}</strong></span>
               <span>Extras: <strong className="text-zinc-200">{(summary.counts.extras ?? 0).toLocaleString()}</strong></span>
-              <span>Exclusives: <strong className="text-zinc-200">{summary.counts.exclusives.toLocaleString()}</strong></span>
+              <span>Exclusives: <strong className="text-amber-300">{summary.counts.exclusives.toLocaleString()}</strong></span>
             </div>
             {accountStats ? (
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-zinc-400 bg-zinc-900/30 border border-zinc-800/80 rounded-md px-3 py-2">

@@ -73,7 +73,6 @@ export const LEGACY_ID_ALIASES: Record<string, string> = {
   cid_a_406_athena_commando_m_webhead: 'character_fearlessflighthero',
   cid_971_athena_commando_m_jupiter: 'cid_971_athena_commando_m_jupiter_s0z6m',
   pickaxe_id_178_starwand: 'pickaxe_id_179_starwand',
-  pickaxe_id_013_teslacoil: 'pickaxe_lockjaw',
   glider_id_001_shark: 'glider_warthog',
   eid_griddy: 'eid_griddles',
   wrap_042_gold: 'wrap_201_catburglar',

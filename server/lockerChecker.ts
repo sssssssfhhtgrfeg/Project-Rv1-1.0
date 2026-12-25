@@ -22,8 +22,13 @@ export type LockerCategoryFilter =
   | 'emotes'
   | 'wraps'
   | 'kicks'
+  | 'sidekicks'
   | 'vehicles'
+  | 'instruments'
   | 'jam_tracks'
+  | 'lego'
+  | 'fall_guys'
+  | 'sprites'
   | 'extras';
 export type LockerSortMode = 'rarity' | 'price' | 'season' | 'alphabetical';
 
@@ -55,8 +60,12 @@ export type CanonicalCategory =
   | 'Emotes'
   | 'Wraps'
   | 'Kicks'
+  | 'Sidekicks'
   | 'Vehicles'
+  | 'Instruments'
   | 'Jam Tracks'
+  | 'LEGO'
+  | 'Fall Guys'
   | 'Extras';
 
 export interface ResolvedLockerEntry {
@@ -97,8 +106,13 @@ export interface LockerSummary {
     emotes: number;
     wraps: number;
     kicks: number;
+    sidekicks: number;
     vehicles: number;
+    instruments: number;
     jamTracks: number;
+    lego: number;
+    fallGuys: number;
+    sprites: number;
     extras: number;
     exclusives: number;
   };
@@ -125,18 +139,19 @@ const META_CACHE_FILE = path.join(CACHE_DIR, 'metadata_index.json');
 const ATHENA_EXPORT_FILE = path.resolve('ProjectR_Data', 'athena.json');
 const MAX_DISCORD_BYTES = 7.8 * 1024 * 1024;
 const INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const META_SCHEMA_VERSION = 6;
+const META_SCHEMA_VERSION = 8;
 
 export interface ExclusiveStyleRule {
   id: string;
   tags: string[];
   reason: string;
+  styleReason: string;
 }
 
 /**
  * Exact verified exclusive/OG cosmetic bare IDs (checked against fortnite-api.com & Fortnite.gg).
- * Zero broad substring regexes so regular shop items or unstyled returning skins are never
- * falsely marked Exclusive.
+ * Covers non-returning Hardware, Console, Mobile, Promotional, Twitch Prime, STW Founder/Pickaxe,
+ * Tournament/FNCS Champion, Victory Umbrellas, and Chapter 1 Battle Pass items across all categories.
  */
 const EXCLUSIVE_BY_ID: Record<string, string> = {
   // Hardware / Console / Mobile / Retail / Promotional exclusives (never sold in Item Shop)
@@ -144,6 +159,7 @@ const EXCLUSIVE_BY_ID: Record<string, string> = {
   bid_138_celestial: 'EXCLUSIVE', // Galactic Disc
   pickaxe_id_116_celestial: 'EXCLUSIVE', // Stellar Axe
   glider_id_090_celestial: 'EXCLUSIVE', // Discovery
+  trails_id_075_celestial: 'EXCLUSIVE', // Celestial Contrail
   cid_313_athena_commando_m_kpopfashion: 'EXCLUSIVE', // IKONIK (Samsung S10)
   eid_kpopdance03: 'EXCLUSIVE', // Scenario (IKONIK bundle)
   cid_479_athena_commando_f_davinci: 'EXCLUSIVE', // Glow (Samsung Galaxy)
@@ -151,51 +167,87 @@ const EXCLUSIVE_BY_ID: Record<string, string> = {
   cid_434_athena_commando_f_stealthhonor: 'EXCLUSIVE', // Wonder (Honor 20)
   cid_342_athena_commando_m_streetracermetallic: 'EXCLUSIVE', // Honor Guard (Honor View 20)
   cid_757_athena_commando_f_wildcat: 'EXCLUSIVE', // Wildcat (Nintendo Switch)
-  bid_604_wildcat: 'EXCLUSIVE', // Sleek Strike (Nintendo Switch)
+  bid_521_wildcat: 'EXCLUSIVE', // Sleek Strike (Nintendo Switch)
   cid_183_athena_commando_m_modernmilitaryred: 'EXCLUSIVE', // Double Helix (Nintendo Switch)
-  bid_143_modernmilitaryred: 'EXCLUSIVE', // Telemetry
-  pickaxe_id_120_modernmilitaryred: 'EXCLUSIVE', // Pinpoint
-  glider_id_093_modernmilitaryred: 'EXCLUSIVE', // Rotor
+  bid_114_modernmilitaryred: 'EXCLUSIVE', // Telemetry
+  pickaxe_id_099_modernmilitaryred: 'EXCLUSIVE', // Pinpoint
+  glider_id_075_modernmilitaryred: 'EXCLUSIVE', // Rotor
   cid_174_athena_commando_f_carbidewhite: 'EXCLUSIVE', // Eon (Xbox One S)
-  pickaxe_id_106_carbidewhite: 'EXCLUSIVE', // Resonator
-  glider_id_078_carbidewhite: 'EXCLUSIVE', // Aurora
+  pickaxe_id_077_carbidewhite: 'EXCLUSIVE', // Resonator
+  glider_id_056_carbidewhite: 'EXCLUSIVE', // Aurora
   cid_371_athena_commando_m_speedymidnight: 'EXCLUSIVE', // Dark Vertex (Xbox One S)
-  pickaxe_id_207_speedymidnight: 'EXCLUSIVE', // Dark Razor
-  glider_id_151_speedymidnight: 'EXCLUSIVE', // Dark Forerunner
+  bid_234_speedymidnight: 'EXCLUSIVE', // Dark Deflector
+  pickaxe_id_178_speedymidnight: 'EXCLUSIVE', // Dark Razor
+  glider_id_131_speedymidnight: 'EXCLUSIVE', // Dark Forerunner
   cid_516_athena_commando_m_blackwidowrogue: 'EXCLUSIVE', // Rogue Spider Knight (Xbox One S)
-  bid_356_blackwidowrogue: 'EXCLUSIVE', // Rogue Spider Shield
+  bid_346_blackwidowrogue: 'EXCLUSIVE', // Rogue Spider Shield
+  cid_259_athena_commando_m_streetops: 'EXCLUSIVE', // Reflex (NVIDIA GeForce Promo)
+  bid_140_streetopsmale: 'EXCLUSIVE', // Response Unit
+  pickaxe_id_118_streetops: 'EXCLUSIVE', // Angular Axe
+  glider_id_092_streetops: 'EXCLUSIVE', // Pivot
   cid_386_athena_commando_m_streetopsstealth: 'EXCLUSIVE', // Stealth Reflex (NVIDIA GeForce)
-  bid_234_streetopsstealth: 'EXCLUSIVE', // Stealth Response Unit
-  pickaxe_id_175_streetopsstealth: 'EXCLUSIVE', // Stealth Angular Axe
-  glider_id_131_streetopsstealth: 'EXCLUSIVE', // Stealth Pivot
+  bid_249_streetopsstealth: 'EXCLUSIVE', // Stealth Response Unit
+  pickaxe_id_189_streetopsstealth: 'EXCLUSIVE', // Stealth Angular Axe
+  glider_id_137_streetopsstealth: 'EXCLUSIVE', // Stealth Pivot
   cid_113_athena_commando_m_blueace: 'EXCLUSIVE', // Royale Bomber (PS4 bundle)
   cid_441_athena_commando_f_cyberscavengerblue: 'EXCLUSIVE', // Neo Versa (PS4 bundle)
   cid_052_athena_commando_f_psblue: 'EXCLUSIVE', // Blue Team Leader (PS Plus)
+  glider_id_013_psblue: 'EXCLUSIVE', // Blue Streak (PS Plus)
   cid_138_athena_commando_m_psburnout: 'EXCLUSIVE', // Blue Striker (PS Plus)
+  bid_055_psburnout: 'EXCLUSIVE', // Blue Shift (PS Plus)
+  pickaxe_id_088_psburnout: 'EXCLUSIVE', // Controller (PS Plus)
+  glider_id_067_psburnout: 'EXCLUSIVE', // Flappy (PS Plus)
+  trails_id_019_psburnout: 'EXCLUSIVE', // Artifact (PS Plus)
   cid_360_athena_commando_m_techopsblue: 'EXCLUSIVE', // Carbon Commando (PS Plus)
+  bid_224_techopsblue: 'EXCLUSIVE', // Carbon Pack (PS Plus)
+  pickaxe_id_256_techopsblue: 'EXCLUSIVE', // Pneumatic Twin (PS Plus)
+  glider_id_150_techopsblue: 'EXCLUSIVE', // Coaxial Blue (PS Plus)
+  wrap_121_techopsblue: 'EXCLUSIVE', // Radiant Blue (PS Plus)
   cid_296_athena_commando_m_math: 'EXCLUSIVE', // Prodigy (PS Plus)
   cid_657_athena_commando_f_techopsblue: 'EXCLUSIVE', // Trilogy (PS Plus)
+  bid_448_techopsbluefemale: 'EXCLUSIVE', // Reliant Blue (PS Plus)
   cid_711_athena_commando_m_longshorts: 'EXCLUSIVE', // Point Patroller (PS Plus)
+  bid_482_longshorts: 'EXCLUSIVE', // Recon Strike (PS Plus)
+  pickaxe_id_464_longshortsmale: 'EXCLUSIVE', // Perfect Point (PS Plus)
+  glider_id_217_longshortsmale: 'EXCLUSIVE', // Stratosphere (PS Plus)
+  trails_id_091_longshorts: 'EXCLUSIVE', // Down Arrow (PS Plus)
+  wrap_281_longshorts: 'EXCLUSIVE', // Point Patrol (PS Plus)
   cid_926_athena_commando_f_streetfashiondiamond: 'EXCLUSIVE', // Cloud Striker (PS Plus)
+  bid_644_streetfashiondiamond: 'EXCLUSIVE', // Elevation (PS Plus)
   cid_783_athena_commando_m_aquajacket: 'EXCLUSIVE', // Surf Strider (Intel bundle)
+  pickaxe_id_400_aquajacketmale: 'EXCLUSIVE', // Wavecrest (Intel bundle)
+  glider_id_212_aquajacketmale: 'EXCLUSIVE', // Sky Sail (Intel bundle)
   cid_850_athena_commando_f_skullbritecube: 'EXCLUSIVE', // Dark Skully (Xbox Series S)
+  bid_604_skullbritecube: 'EXCLUSIVE', // Dark Skully Satchel (Xbox Series S)
+  pickaxe_id_461_skullbritecube: 'EXCLUSIVE', // Dark Splitter (Xbox Series S)
   cid_660_athena_commando_f_bandageninjablue: 'EXCLUSIVE', // Indigo Kuno (PS Cup)
+  bid_452_bandageninjablue: 'EXCLUSIVE', // Indigo Kama (PS Cup)
+  pickaxe_id_338_bandageninjablue1h: 'EXCLUSIVE', // Twin Talons (PS Cup)
   cid_851_athena_commando_m_bittenhead: 'EXCLUSIVE', // Tart Tycoon (#FreeFortnite)
-  cid_478_athena_commando_f_worldcup: 'EXCLUSIVE', // World Warrior (2019 World Cup)
-  wrap_102_worldcup2019: 'EXCLUSIVE', // World Cup 2019 Wrap
-  eid_trophycelebration: 'EXCLUSIVE', // Kiss The Cup (2019 World Cup)
+  cid_478_athena_commando_f_worldcup: 'WORLD CUP', // World Warrior (2019 World Cup)
+  wrap_102_worldcup2019: 'WORLD CUP', // World Cup 2019 Wrap
+  eid_trophycelebration: 'WORLD CUP', // Kiss The Cup (2019 World Cup)
+  musicpack_016_worldcup: 'WORLD CUP', // Winner's Circle (2019 World Cup)
+  lsid_146_worldcup2019: 'WORLD CUP', // Quest for the Cup (2019 World Cup)
   pickaxe_id_294_candycane: 'EXCLUSIVE', // Merry Mint Axe (GameStop/retail promo)
   eid_wir: 'EXCLUSIVE', // Hot Marat (Ralph Breaks the Internet S6 promo)
+  eid_boogiedown: 'EXCLUSIVE', // Boogie Down (2FA reward)
+  cid_a_271_athena_commando_m_fncs_purple: 'FNCS', // Victor Elite (Ch2 S8 FNCS Exclusive)
+  pickaxe_id_376_fncs: 'FNCS', // The Axe of Champions (FNCS Winner)
+  pickaxe_id_804_fncss20male: 'FNCS', // The Axe of Champions 2.0
+  pickaxe_fncschampion: 'FNCS', // The Axe of Champions 3.0
 
   // Twitch Prime Pack 1 & Pack 2
   cid_085_athena_commando_m_twitch: 'TWITCH PRIME', // Sub Commander
   cid_089_athena_commando_m_retrogrey: 'TWITCH PRIME', // Havoc
+  bid_029_retrogrey: 'TWITCH PRIME', // Backup Plan
   cid_114_athena_commando_f_tacticalwoodland: 'TWITCH PRIME', // Trailblazer
   pickaxe_id_039_tacticalblack: 'TWITCH PRIME', // Instigator
+  pickaxe_id_044_tacticalurbanhammer: 'TWITCH PRIME', // Tenderizer
   glider_id_018_twitch: 'TWITCH PRIME', // Slipstream
   eid_hiphop01: 'TWITCH PRIME', // Freestylin'
 
-  // Save the World Founders & Pickaxe tiers
+  // Save the World Founders & STW Progression Pickaxes
   cid_095_athena_commando_m_founder: 'FOUNDER', // Warpaint
   cid_096_athena_commando_f_founder: 'FOUNDER', // Rose Team Leader
   bid_032_foundermale: 'FOUNDER', // Pursuit
@@ -204,6 +256,15 @@ const EXCLUSIVE_BY_ID: Record<string, string> = {
   founderumbrella: 'FOUNDER', // Founder's Umbrella
   umbrella_founders: 'FOUNDER', // Legacy Founder's Umbrella alias
   pickaxe_id_153_roseleader: 'FOUNDER', // Rose Glow
+  glider_id_161_roseleader: 'FOUNDER', // Rose Rider
+  eid_ridethepony_athena: 'FOUNDER / S2', // Ride The Pony (S2 BP / STW)
+  eid_ridetheponytwo: 'OG S2 / STW', // Pony Up (OG S2 owners in SX)
+  pickaxe_id_stw001_tier_1: 'STW PICKAXE', // Ol' Woody
+  pickaxe_id_stw002_tier_3: 'STW PICKAXE', // Tech Axe
+  pickaxe_id_stw003_tier_4: 'STW PICKAXE', // Hydraulic Wrecker
+  pickaxe_id_stw004_tier_5: 'STW PICKAXE', // Vindertech Elite
+  pickaxe_id_stw005_tier_6: 'STW PICKAXE', // Laser Pick
+  pickaxe_id_stw006_tier_7: 'STW PICKAXE', // Axehammer
 
   // Non-returning Chapter 1 Season 1 rewards & Battle Pass exclusives (S2 - SX)
   glider_warthog: 'OG S1', // Mako (Season 1 level 25 glider)
@@ -212,57 +273,96 @@ const EXCLUSIVE_BY_ID: Record<string, string> = {
   cid_033_athena_commando_f_medieval: 'OG S2', // Royale Knight
   cid_035_athena_commando_m_medieval: 'OG S2', // Black Knight
   cid_039_athena_commando_f_disco: 'OG S2', // Sparkle Specialist
+  bid_001_bluesquire: 'OG S2', // Squire Shield
+  bid_002_royaleknight: 'OG S2', // Royale Shield
   bid_004_blackknight: 'OG S2', // Black Shield
+  pickaxe_id_011_medieval: 'OG S2', // Axecalibur
+  pickaxe_id_012_district: 'OG S2', // Pulse Axe
+  pickaxe_id_013_teslacoil: 'OG S2', // AC/DC
+  glider_id_002_medieval: 'OG S2', // Sir Glider the Brave
+  glider_id_003_district: 'OG S2', // Royale X
+  glider_id_004_disco: 'OG S2', // Get Down!
   eid_floss: 'OG S2', // Floss
   eid_worm: 'OG S2', // The Worm
   cid_082_athena_commando_m_scavenger: 'OG S3', // Rust Lord
   cid_084_athena_commando_m_assassin: 'OG S3', // The Reaper
+  bid_028_spaceblack: 'OG S3', // Dark Matter
+  pickaxe_id_028_space: 'OG S3', // EVA
+  pickaxe_id_029_assassin: 'OG S3', // Trusty No. 2
+  glider_id_017_assassin: 'OG S3', // High Octane
   eid_bestmates: 'OG S3', // Best Mates
   eid_takethel: 'OG S3', // Take The L
   umbrella_assassin_suit: 'LIMITED',
   umbrella_assassinsuit: 'LIMITED', // One Shot (Wick's Bounty)
   cid_115_athena_commando_m_carbideblue: 'OG S4', // Carbide
   cid_116_athena_commando_m_carbideblack: 'OG S4', // Omega
+  pickaxe_id_047_carbideblue: 'OG S4', // Positron
+  pickaxe_id_048_carbideblack: 'OG S4', // Onslaught
+  glider_id_033_valor: 'OG S4', // Wings of Valor
+  glider_id_034_carbideblue: 'OG S4', // Intrepid
   eid_goodvibes: 'OG S4', // Orange Justice
   cid_161_athena_commando_m_drift: 'OG S5', // Drift
   cid_165_athena_commando_m_darkviking: 'OG S5', // Ragnarok
-  cid_230_athena_commando_f_cowgirl: 'OG S6', // Calamity
-  cid_238_athena_commando_m_werewolf: 'OG S6', // Dire
+  cid_200_athena_commando_m_darkpaintballer: 'OG S5', // Enforcer
+  bid_072_vikingmale: 'OG S5', // Enduring Cape
+  bid_073_darkviking: 'OG S5', // Frozen Shroud
+  bid_100_darkpaintballer: 'OG S5', // Subjugator
+  pickaxe_id_068_drift: 'OG S5', // Rift Edge
+  pickaxe_id_069_darkviking: 'OG S5', // Permafrost
+  cid_237_athena_commando_f_cowgirl: 'OG S6', // Calamity
+  cid_230_athena_commando_m_werewolf: 'OG S6', // Dire
+  bid_119_vampirefemale: 'OG S6', // Dusk Wings
+  bid_121_redriding: 'OG S6', // Fabled Cape
   cid_286_athena_commando_f_neoncat: 'OG S7', // Lynx
   cid_288_athena_commando_m_iceking: 'OG S7', // The Ice King
-  cid_349_athena_commando_m_pirateprogressive: 'OG S8', // Blackheart
+  cid_347_athena_commando_m_pirateprogressive: 'OG S8', // Blackheart
+  cid_349_athena_commando_m_banana: 'OG S8', // Peely
   cid_352_athena_commando_f_shiny: 'OG S8', // Luxe
-  cid_416_athena_commando_f_assassinuit: 'OG S9', // Rox
-  cid_420_athena_commando_m_cyberfu: 'OG S9', // Vendetta
-  cid_484_athena_commando_f_drift: 'OG SX', // Catalyst
-  cid_486_athena_commando_m_blackknight: 'OG SX', // Ultima Knight
+  eid_banana: 'OG S8', // Nana Nana
+  eid_conga: 'OG S8', // Conga
+  cid_408_athena_commando_f_strawberrypilot: 'OG S9', // Rox
+  cid_407_athena_commando_m_battlesuit: 'OG S9', // Vendetta
+  bid_265_battlesuit: 'OG S9', // Retribution
+  bid_270_streetdemon: 'OG S9', // Spectral Spine
+  pickaxe_id_206_strawberrypilot_1h: 'OG S9', // Harmonic Axes
+  pickaxe_id_210_bunkerman: 'OG S9', // Bunker Basher
+  cid_486_athena_commando_f_streetracerdrift: 'OG SX', // Catalyst
+  cid_484_athena_commando_m_knightremix: 'OG SX', // Ultima Knight
+  cid_483_athena_commando_f_graffitiremix: 'OG SX', // Tilted Teknique
+  cid_485_athena_commando_f_sparkleremix: 'OG SX', // Sparkle Supreme
+  cid_488_athena_commando_m_rustremix: 'OG SX', // X-Lord
+  cid_489_athena_commando_m_voyagerremix: 'OG SX', // Eternal Voyager
+  bid_319_streetracerdriftremix: 'OG SX', // Atmosphere
 };
 
 /**
- * Edit-style / Variant-gated exclusives (items that may have returned to shop or BP,
- * whose specific variant tag represents a permanent exclusive or OG owner reward).
+ * Edit-style / Variant-gated exclusives (items across all categories that have a
+ * rare / OG / platform-exclusive edit style that can NEVER return).
+ * Any cosmetic matching one of these rules is ALWAYS included in Exclusive / OG.
  */
 const EXCLUSIVE_STYLE_RULES: ExclusiveStyleRule[] = [
-  { id: 'cid_030_athena_commando_m_halloween', tags: ['clothingcolor.mat1'], reason: 'PURPLE GLOW (OG 2017)' },
-  { id: 'cid_029_athena_commando_f_halloween', tags: ['material.mat3'], reason: 'PINK GHOUL (OG 2017)' },
-  { id: 'bid_105_ghostportal', tags: ['particle.particle1'], reason: 'PURPLE PORTAL (OG 2017)' },
-  { id: 'cid_028_athena_commando_f', tags: ['material.mat3'], reason: 'BLACK & GOLD (OG S1)' },
-  { id: 'cid_017_athena_commando_m', tags: ['parts.stage2'], reason: 'BLACK & GOLD (OG S1)' },
-  { id: 'pickaxe_lockjaw', tags: ['particle.particle2'], reason: 'BLACK & GOLD (OG S1)' },
-  { id: 'cid_547_athena_commando_f_meteorwoman', tags: ['material.mat3'], reason: 'REALITY WARRIOR (OG SX)' },
-  { id: 'cid_315_athena_commando_m_teriyakifish', tags: ['parts.stage3'], reason: 'WORLD CUP 2019 STYLE' },
-  { id: 'cid_116_athena_commando_m_carbideblack', tags: ['emissive.emissive1', 'emissive.emissive2', 'emissive.emissive3', 'progressive.stage5'], reason: 'OMEGA LIGHTS (OG S4)' },
-  { id: 'cid_115_athena_commando_m_carbideblue', tags: ['emissive.emissive1', 'emissive.emissive2', 'emissive.emissive3', 'progressive.stage5'], reason: 'CARBIDE LIGHTS (OG S4)' },
-  { id: 'cid_701_athena_commando_m_bananaagent', tags: ['progressive.stage4', 'solidgold_level350'], reason: 'GOLDEN PEELY LV350' },
-  { id: 'cid_694_athena_commando_m_catburglar', tags: ['progressive.stage4', 'solidgold_level350'], reason: 'GOLDEN MIDAS LV140' },
-  { id: 'cid_692_athena_commando_m_henchmantough', tags: ['progressive.stage4'], reason: 'GOLDEN BRUTUS LV180' },
-  { id: 'cid_691_athena_commando_f_tntina', tags: ['progressive.stage4'], reason: 'GOLDEN TNTINA LV260' },
-  { id: 'cid_690_athena_commando_f_photographer', tags: ['progressive.stage4'], reason: 'GOLDEN SKYE LV300' },
-  { id: 'cid_693_athena_commando_m_buffcat', tags: ['progressive.stage4'], reason: 'GOLDEN MEOWSCLES LV220' },
-  { id: 'cid_566_athena_commando_m_crazyeight', tags: ['progressive.stage4', '100_scratched'], reason: 'CORRUPTED SCRATCH LV350' },
-  { id: 'cid_971_athena_commando_m_jupiter_s0z6m', tags: ['material.mat2'], reason: 'MATTE BLACK (XBOX SERIES)' },
-  { id: 'cid_a_295_athena_commando_m_rustybolt_fehj0', tags: ['material.mat2'], reason: 'MATTE BLACK (XBOX SERIES)' },
-  { id: 'cid_964_athena_commando_m_historian_869bc', tags: ['parts.stage2'], reason: 'ARMORED KRATOS (PS5)' },
+  { id: 'cid_030_athena_commando_m_halloween', tags: ['clothingcolor.mat1'], reason: 'PURPLE GLOW (OG 2017)', styleReason: 'PURPLE GLOW STYLE' },
+  { id: 'cid_029_athena_commando_f_halloween', tags: ['material.mat3'], reason: 'PINK GHOUL (OG 2017)', styleReason: 'PINK GHOUL STYLE' },
+  { id: 'bid_105_ghostportal', tags: ['particle.particle1'], reason: 'PURPLE PORTAL (OG 2017)', styleReason: 'PURPLE PORTAL STYLE' },
+  { id: 'cid_028_athena_commando_f', tags: ['material.mat3'], reason: 'BLACK & GOLD (OG S1)', styleReason: 'OG BLACK & GOLD STYLE' },
+  { id: 'cid_017_athena_commando_m', tags: ['parts.stage2'], reason: 'BLACK & GOLD (OG S1)', styleReason: 'OG BLACK & GOLD STYLE' },
+  { id: 'glider_id_001', tags: ['material.mat2', 'parts.stage2'], reason: 'BLACK & GOLD (OG S1)', styleReason: 'OG BLACK & GOLD STYLE' },
+  { id: 'pickaxe_lockjaw', tags: ['particle.particle2'], reason: 'BLACK & GOLD (OG S1)', styleReason: 'OG BLACK & GOLD STYLE' },
+  { id: 'cid_547_athena_commando_f_meteorwoman', tags: ['material.mat3'], reason: 'REALITY WARRIOR (OG SX)', styleReason: 'REALITY WARRIOR STYLE' },
+  { id: 'cid_315_athena_commando_m_teriyakifish', tags: ['parts.stage3'], reason: 'WORLD CUP 2019 STYLE', styleReason: 'WORLD CUP 2019 STYLE' },
+  { id: 'cid_116_athena_commando_m_carbideblack', tags: ['emissive.emissive1', 'emissive.emissive2', 'emissive.emissive3', 'progressive.stage5'], reason: 'OMEGA LIGHTS (OG S4)', styleReason: 'OG S4' },
+  { id: 'cid_115_athena_commando_m_carbideblue', tags: ['emissive.emissive1', 'emissive.emissive2', 'emissive.emissive3', 'progressive.stage5'], reason: 'CARBIDE LIGHTS (OG S4)', styleReason: 'OG S4' },
+  { id: 'cid_701_athena_commando_m_bananaagent', tags: ['progressive.stage4', 'solidgold_level350'], reason: 'GOLDEN PEELY LV350', styleReason: 'GOLDEN PEELY STYLE' },
+  { id: 'cid_694_athena_commando_m_catburglar', tags: ['progressive.stage4', 'solidgold_level350'], reason: 'GOLDEN MIDAS LV140', styleReason: 'GOLDEN MIDAS STYLE' },
+  { id: 'cid_692_athena_commando_m_henchmantough', tags: ['progressive.stage4'], reason: 'GOLDEN BRUTUS LV180', styleReason: 'GOLDEN BRUTUS STYLE' },
+  { id: 'cid_691_athena_commando_f_tntina', tags: ['progressive.stage4'], reason: 'GOLDEN TNTINA LV260', styleReason: 'GOLDEN TNTINA STYLE' },
+  { id: 'cid_690_athena_commando_f_photographer', tags: ['progressive.stage4'], reason: 'GOLDEN SKYE LV300', styleReason: 'GOLDEN SKYE STYLE' },
+  { id: 'cid_693_athena_commando_m_buffcat', tags: ['progressive.stage4'], reason: 'GOLDEN MEOWSCLES LV220', styleReason: 'GOLDEN MEOWSCLES STYLE' },
+  { id: 'cid_566_athena_commando_m_crazyeight', tags: ['progressive.stage4', '100_scratched'], reason: 'CORRUPTED SCRATCH LV350', styleReason: 'CORRUPTED SCRATCH STYLE' },
+  { id: 'cid_971_athena_commando_m_jupiter_s0z6m', tags: ['material.mat2'], reason: 'MATTE BLACK (XBOX SERIES)', styleReason: 'MATTE BLACK STYLE' },
+  { id: 'cid_a_295_athena_commando_m_rustybolt_fehj0', tags: ['material.mat2'], reason: 'MATTE BLACK (XBOX SERIES)', styleReason: 'MATTE BLACK STYLE' },
+  { id: 'cid_964_athena_commando_m_historian_869bc', tags: ['parts.stage2'], reason: 'ARMORED KRATOS (PS5)', styleReason: 'ARMORED PS5 STYLE' },
+  { id: 'cid_a_062_athena_commando_f_alchemy_xd6gp', tags: ['material.mat2', 'parts.stage2'], reason: 'ICE HUNTER (PS5)', styleReason: 'ICE HUNTER PS5 STYLE' },
 ];
 
 const RARITY_DEFAULT_PRICE: Record<string, number> = {
@@ -334,15 +434,16 @@ function backendTypeToCategory(backendType: string, templateId = ''): CanonicalC
   const bt = backendType.toLowerCase();
   const tid = templateId.toLowerCase();
   if (bt === 'athenacharacter' || tid.startsWith('athenacharacter:')) return 'Outfits';
+  if (bt === 'athenabackpack' || tid.startsWith('athenabackpack:')) return 'Back Blings';
   if (
-    bt === 'athenabackpack' ||
+    bt === 'cosmeticcompanion' ||
     bt === 'athenapet' ||
     bt === 'athenapetcarrier' ||
-    tid.startsWith('athenabackpack:') ||
+    tid.startsWith('cosmeticcompanion:') ||
     tid.startsWith('athenapet:') ||
     tid.startsWith('athenapetcarrier:')
   ) {
-    return 'Back Blings';
+    return 'Sidekicks';
   }
   if (bt === 'athenapickaxe' || tid.startsWith('athenapickaxe:')) return 'Pickaxes';
   if (bt === 'athenaglider' || tid.startsWith('athenaglider:')) return 'Gliders';
@@ -350,7 +451,10 @@ function backendTypeToCategory(backendType: string, templateId = ''): CanonicalC
   if (bt === 'athenaitemwrap' || tid.startsWith('athenaitemwrap:')) return 'Wraps';
   if (bt.includes('shoe') || tid.startsWith('cosmeticshoes:')) return 'Kicks';
   if (bt.includes('vehicle') || tid.startsWith('vehiclecosmetics')) return 'Vehicles';
-  if (bt.includes('sparks') || bt.includes('track') || tid.startsWith('sparks')) return 'Jam Tracks';
+  if (bt === 'sparkssong' || tid.startsWith('sparkssong:')) return 'Jam Tracks';
+  if (bt.startsWith('sparks') || tid.startsWith('sparks')) return 'Instruments';
+  if (bt.startsWith('juno') || tid.startsWith('juno')) return 'LEGO';
+  if (bt === 'beanoutfit' || tid.startsWith('beanoutfit:')) return 'Fall Guys';
   return 'Extras';
 }
 
@@ -371,10 +475,14 @@ function inferPriceVbucks(
   if (category === 'Pickaxes') return Math.min(1500, Math.round(base * 0.65 / 100) * 100 || 500);
   if (category === 'Gliders') return Math.min(1500, Math.round(base * 0.6 / 100) * 100 || 500);
   if (category === 'Back Blings') return Math.min(800, Math.round(base * 0.35 / 100) * 100 || 400);
+  if (category === 'Sidekicks') return 1200;
   if (category === 'Emotes') return Math.min(800, rarityKey === 'rare' || rarityKey === 'icon' ? 500 : 200);
   if (category === 'Wraps') return rarityKey === 'epic' ? 700 : rarityKey === 'rare' ? 500 : 300;
   if (category === 'Kicks') return 1000;
   if (category === 'Vehicles') return 1500;
+  if (category === 'Instruments') return 800;
+  if (category === 'Jam Tracks') return 500;
+  if (category === 'LEGO') return 500;
   return 500;
 }
 
@@ -388,21 +496,33 @@ export function detectExclusive(
   const bare = LEGACY_ID_ALIASES[bareRaw] || bareRaw;
   const normalizedTags = variantTags.map((t) => t.trim().toLowerCase()).filter(Boolean);
 
-  // Check exclusive edit styles first (e.g., Purple Glow Skull, Pink Ghoul, OG Black & Gold Renegade,
-  // World Cup Fishstick, Omega Lights, Golden Peely, Corrupted 8-Ball, Reality Warrior Paradigm, Matte Black Chief)
+  // 1. Check cosmetics with rare / OG / platform-exclusive edit styles.
+  // Any cosmetic that owns a non-returning exclusive edit style belongs in Exclusive / OG
+  // even when inspected from the base catalog or without explicit variant tags.
   for (const rule of EXCLUSIVE_STYLE_RULES) {
     if (rule.id === bare || rule.id === bareRaw) {
       const matched = normalizedTags.some((tag) =>
         rule.tags.some((req) => tag.includes(req)),
       );
-      if (matched) {
-        return { exclusive: true, reason: rule.reason };
-      }
+      return {
+        exclusive: true,
+        reason: matched ? rule.reason : rule.styleReason,
+      };
     }
   }
 
+  // 2. Exact exclusive cosmetic IDs across Outfits, Back Blings, Pickaxes, Gliders, Emotes, Wraps, etc.
   const reason = EXCLUSIVE_BY_ID[bare] || EXCLUSIVE_BY_ID[bareRaw];
   if (reason) return { exclusive: true, reason };
+
+  // 3. All Season / Event / Sprite / Ranked Victory Umbrellas & STW progression pickaxes
+  if (/^umbrella_/i.test(bare) && !/^umbrella_(bronze|silver|gold|platinum)$/i.test(bare)) {
+    return { exclusive: true, reason: 'VICTORY UMBRELLA' };
+  }
+  if (/^pickaxe_id_stw00[1-6]_tier_/i.test(bare)) {
+    return { exclusive: true, reason: 'STW PICKAXE' };
+  }
+
   return { exclusive: false, reason: null };
 }
 
@@ -515,15 +635,38 @@ function applyFortniteGgIconUrls(meta: CosmeticMetadata): void {
   }
 }
 
+export function isSpriteRelatedCosmetic(meta: Pick<CosmeticMetadata, 'id' | 'name' | 'seasonNum'>): boolean {
+  if (meta.seasonNum < 33) return false;
+  return (
+    /sprite|pixie/i.test(meta.name) ||
+    /sprite|pixie/i.test(meta.id) ||
+    /^umbrella_(cloud|blaze|bubble)puff$/i.test(meta.id)
+  );
+}
+
 function reclassifyIndexEntries(index: CompactMetaIndex): void {
   if (!index?.itemsById) return;
   for (const m of Object.values(index.itemsById)) {
+    m.category = backendTypeToCategory(m.backendType, m.templateId);
     const excl = detectExclusive(m.id, m.name);
     m.exclusive = excl.exclusive;
     m.ogReason = excl.reason;
     applyFortniteGgIconUrls(m);
     if (m.isReleased && isInternalIconlessAsset(m.id, m.name, m.backendType, Boolean(m.iconUrl))) {
       m.isReleased = false;
+    }
+  }
+  // Propagate Exclusive / OG flags to linked LEGO Styles (JIDO_*) and Fall Guys Beans (Bean_*)
+  for (const m of Object.values(index.itemsById)) {
+    if (m.exclusive) continue;
+    const bt = m.backendType.toLowerCase();
+    if (bt === 'junooutfitstyle' || bt === 'beanoutfit') {
+      const bare = m.id.replace(/^(jido_|bean_)/i, '').toLowerCase();
+      const linked = index.itemsById[bare];
+      if (linked?.exclusive) {
+        m.exclusive = true;
+        m.ogReason = linked.ogReason;
+      }
     }
   }
 }
@@ -569,8 +712,13 @@ export interface CosmeticCategoryCounts {
   emotes: number;
   wraps: number;
   kicks: number;
+  sidekicks: number;
   vehicles: number;
+  instruments: number;
   jamTracks: number;
+  lego: number;
+  fallGuys: number;
+  sprites: number;
   extras: number;
   exclusives: number;
 }
@@ -634,8 +782,13 @@ function emptyCategoryCounts(): CosmeticCategoryCounts {
     emotes: 0,
     wraps: 0,
     kicks: 0,
+    sidekicks: 0,
     vehicles: 0,
+    instruments: 0,
     jamTracks: 0,
+    lego: 0,
+    fallGuys: 0,
+    sprites: 0,
     extras: 0,
     exclusives: 0,
   };
@@ -884,13 +1037,14 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
             if (!raw.id || !raw.name) continue;
             const backendType = raw.type?.backendValue || 'SparksInstrument';
             const rarityKey = normalizeRarityKey(raw.rarity?.value, raw.series?.value);
+            const excl = detectExclusive(raw.id, raw.name);
             const seasonNum = seasonFromAddedDate(raw.added);
             registerItem({
               id: raw.id,
               templateId: `${backendType}:${raw.id}`,
               name: raw.name,
               backendType,
-              category: 'Jam Tracks',
+              category: 'Instruments',
               rarity: rarityKey,
               series: raw.series?.value || 'Festival',
               iconUrl: raw.images?.large || raw.images?.small || null,
@@ -899,8 +1053,8 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               introductionText: raw.added ? `Added ${raw.added.slice(0, 10)}` : `Season ${seasonNum}`,
               priceVbucks: 800,
               styleCount: 0,
-              exclusive: false,
-              ogReason: null,
+              exclusive: excl.exclusive,
+              ogReason: excl.reason,
               isReleased: isCosmeticReleased(raw, 'instruments'),
             });
             sectionCounts.instruments += 1;
@@ -910,6 +1064,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
             if (!raw.id || !raw.name) continue;
             const backendType = raw.type?.backendValue || 'VehicleCosmetics_Body';
             const rarityKey = normalizeRarityKey(raw.rarity?.value, raw.series?.value);
+            const excl = detectExclusive(raw.id, raw.name);
             const seasonNum = seasonFromAddedDate(raw.added);
             registerItem({
               id: raw.id,
@@ -923,10 +1078,10 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               fallbackIconUrl: null,
               seasonNum,
               introductionText: raw.added ? `Added ${raw.added.slice(0, 10)}` : `Season ${seasonNum}`,
-              priceVbucks: inferPriceVbucks('Vehicles', rarityKey, false),
+              priceVbucks: inferPriceVbucks('Vehicles', rarityKey, excl.exclusive),
               styleCount: 0,
-              exclusive: false,
-              ogReason: null,
+              exclusive: excl.exclusive,
+              ogReason: excl.reason,
               isReleased: isCosmeticReleased(raw, 'cars'),
             });
             sectionCounts.cars += 1;
@@ -942,7 +1097,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               templateId: `JunoOutfitStyle:${raw.id}`,
               name: `${baseName} (LEGO)`,
               backendType: 'JunoOutfitStyle',
-              category: 'Extras',
+              category: 'LEGO',
               rarity: linked?.rarity || 'common',
               series: linked?.series || 'LEGO',
               iconUrl: raw.images?.small || raw.images?.large || raw.images?.wide || null,
@@ -951,8 +1106,8 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               introductionText: linked?.introductionText || `Season ${seasonNum}`,
               priceVbucks: 0,
               styleCount: 0,
-              exclusive: false,
-              ogReason: null,
+              exclusive: Boolean(linked?.exclusive),
+              ogReason: linked?.ogReason || null,
               isReleased: isCosmeticReleased(raw, 'lego'),
             });
             sectionCounts.lego += 1;
@@ -967,7 +1122,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               templateId: `${backendType}:${raw.id}`,
               name: raw.name,
               backendType,
-              category: 'Extras',
+              category: 'LEGO',
               rarity: 'common',
               series: 'LEGO',
               iconUrl: raw.images?.small || raw.images?.large || raw.images?.wide || null,
@@ -993,7 +1148,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               templateId: `BeanOutfit:${raw.id}`,
               name: baseName.endsWith('(Bean)') ? baseName : `${baseName} (Bean)`,
               backendType: 'BeanOutfit',
-              category: 'Extras',
+              category: 'Fall Guys',
               rarity: linked?.rarity || 'common',
               series: linked?.series || 'Fall Guys',
               iconUrl: raw.images?.small || raw.images?.large || null,
@@ -1002,8 +1157,8 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               introductionText: linked?.introductionText || `Season ${seasonNum}`,
               priceVbucks: 0,
               styleCount: 0,
-              exclusive: false,
-              ogReason: null,
+              exclusive: Boolean(linked?.exclusive),
+              ogReason: linked?.ogReason || null,
               isReleased: isCosmeticReleased(raw, 'beans'),
             });
             sectionCounts.beans += 1;
@@ -1090,6 +1245,7 @@ export function getCosmeticCacheStats(): {
       if (m.isReleased) {
         releasedCount += 1;
         if (m.exclusive) byCategory.exclusives += 1;
+        if (isSpriteRelatedCosmetic(m)) byCategory.sprites += 1;
         switch (m.category) {
           case 'Outfits':
             byCategory.outfits += 1;
@@ -1112,11 +1268,23 @@ export function getCosmeticCacheStats(): {
           case 'Kicks':
             byCategory.kicks += 1;
             break;
+          case 'Sidekicks':
+            byCategory.sidekicks += 1;
+            break;
           case 'Vehicles':
             byCategory.vehicles += 1;
             break;
+          case 'Instruments':
+            byCategory.instruments += 1;
+            break;
           case 'Jam Tracks':
             byCategory.jamTracks += 1;
+            break;
+          case 'LEGO':
+            byCategory.lego += 1;
+            break;
+          case 'Fall Guys':
+            byCategory.fallGuys += 1;
             break;
           case 'Extras':
             byCategory.extras += 1;
@@ -2022,8 +2190,13 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     emotes: 0,
     wraps: 0,
     kicks: 0,
+    sidekicks: 0,
     vehicles: 0,
+    instruments: 0,
     jamTracks: 0,
+    lego: 0,
+    fallGuys: 0,
+    sprites: 0,
     extras: 0,
     exclusives: 0,
   };
@@ -2032,6 +2205,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
   for (const e of allEntries) {
     totalValueVbucks += e.meta.priceVbucks;
     if (e.isExclusiveHighlight) counts.exclusives += 1;
+    if (isSpriteRelatedCosmetic(e.meta)) counts.sprites += 1;
     switch (e.meta.category) {
       case 'Outfits':
         counts.outfits += 1;
@@ -2054,11 +2228,23 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
       case 'Kicks':
         counts.kicks += 1;
         break;
+      case 'Sidekicks':
+        counts.sidekicks += 1;
+        break;
       case 'Vehicles':
         counts.vehicles += 1;
         break;
+      case 'Instruments':
+        counts.instruments += 1;
+        break;
       case 'Jam Tracks':
         counts.jamTracks += 1;
+        break;
+      case 'LEGO':
+        counts.lego += 1;
+        break;
+      case 'Fall Guys':
+        counts.fallGuys += 1;
         break;
       case 'Extras':
         counts.extras += 1;
@@ -2087,10 +2273,20 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
         return e.meta.category === 'Wraps';
       case 'kicks':
         return e.meta.category === 'Kicks';
+      case 'sidekicks':
+        return e.meta.category === 'Sidekicks';
       case 'vehicles':
         return e.meta.category === 'Vehicles';
+      case 'instruments':
+        return e.meta.category === 'Instruments';
       case 'jam_tracks':
         return e.meta.category === 'Jam Tracks';
+      case 'lego':
+        return e.meta.category === 'LEGO';
+      case 'fall_guys':
+        return e.meta.category === 'Fall Guys';
+      case 'sprites':
+        return isSpriteRelatedCosmetic(e.meta);
       case 'extras':
         return e.meta.category === 'Extras';
     }
@@ -2110,8 +2306,12 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
       { cat: 'Emotes', accent: '#f472b6' },
       { cat: 'Wraps', accent: '#60a5fa' },
       { cat: 'Kicks', accent: '#fb923c' },
+      { cat: 'Sidekicks', accent: '#10b981' },
       { cat: 'Vehicles', accent: '#22d3ee' },
+      { cat: 'Instruments', accent: '#ec4899' },
       { cat: 'Jam Tracks', accent: '#c084fc' },
+      { cat: 'LEGO', accent: '#facc15' },
+      { cat: 'Fall Guys', accent: '#fb7185' },
       { cat: 'Extras', accent: '#94a3b8' },
     ];
     for (const { cat, accent } of orderedCats) {
@@ -2453,4 +2653,595 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
   };
 
   return { buffer: outBuf, summary };
+}
+
+// ---------------------------------------------------------------------------
+// 5. Chapter 6–8 Sprites Catalog & Paginated API Cosmetic Catalog Query
+// ---------------------------------------------------------------------------
+
+export interface ChapterSpriteDefinition {
+  id: string;
+  name: string;
+  chapter: 'Ch6' | 'Ch7' | 'Ch8';
+  seasonLabel: string;
+  rarity: 'Elemental' | 'Rare' | 'Epic' | 'Legendary' | 'Mythic';
+  variants: string[];
+  ability: string;
+  exclusive: boolean;
+  ogReason: string | null;
+  iconTemplateId: string;
+  iconUrl: string;
+}
+
+export const CH6_8_SPRITES_ROSTER: ChapterSpriteDefinition[] = [
+  {
+    id: 'sprite_air',
+    name: 'Air Sprite',
+    chapter: 'Ch6',
+    seasonLabel: 'Ch6 S1 • 鬼 Hunters',
+    rarity: 'Elemental',
+    variants: ['Base', 'Gold', 'Galaxy', 'Holofoil'],
+    ability: 'Deploys an upward wind vortex for redeploy & vehicle launch; Wind Boon boosts pickaxe speed.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaGlider:Umbrella_CloudPuff',
+    iconUrl: 'https://fortnite.gg/img/items/23687/icon.png',
+  },
+  {
+    id: 'sprite_water',
+    name: 'Water Sprite',
+    chapter: 'Ch6',
+    seasonLabel: 'Ch6 S1 • 鬼 Hunters',
+    rarity: 'Elemental',
+    variants: ['Base', 'Gold', 'Gummy', 'Galaxy', 'Holofoil', 'Quack', 'Gem'],
+    ability: 'Creates a healing fountain restoring Health & Shields to nearby squadmates.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaEmoji:Emoji_S33_PolishedJade',
+    iconUrl: 'https://fortnite.gg/img/items/15774/icon.png',
+  },
+  {
+    id: 'sprite_earth',
+    name: 'Earth Sprite',
+    chapter: 'Ch6',
+    seasonLabel: 'Ch6 S1 • 鬼 Hunters',
+    rarity: 'Elemental',
+    variants: ['Base', 'Gold', 'Gummy', 'Galaxy', 'Cube', 'Gem'],
+    ability: 'Consumes dropped items in exchange for upgraded Legendary chest loot rewards.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaBackpack:Backpack_CoconutShell',
+    iconUrl: 'https://fortnite.gg/img/items/16872/icon.png',
+  },
+  {
+    id: 'sprite_fire',
+    name: 'Fire Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S1 • Runners',
+    rarity: 'Elemental',
+    variants: ['Base', 'Gold', 'Gummy', 'Galaxy', 'Holofoil', 'Cube'],
+    ability: 'Fires explosive embers at enemies after damage thresholds; pairs with fast Fire Boon reloads.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaGlider:Umbrella_BlazePuff',
+    iconUrl: 'https://fortnite.gg/img/items/23689/icon.png',
+  },
+  {
+    id: 'sprite_void',
+    name: 'Void / Cube Sprite',
+    chapter: 'Ch6',
+    seasonLabel: 'Ch6 S1–S5',
+    rarity: 'Epic',
+    variants: ['Base', 'Cube', 'Demon', 'Cursed'],
+    ability: 'Eliminations ping nearby opponents and charge Dark Magic Shadow Dash energy.',
+    exclusive: true,
+    ogReason: 'CH6 EVENT EXCLUSIVE',
+    iconTemplateId: 'AthenaBackpack:Backpack_PixieParts_Lava',
+    iconUrl: 'https://fortnite.gg/img/items/23144/icon.png',
+  },
+  {
+    id: 'sprite_woodsprite',
+    name: 'Woodsprite',
+    chapter: 'Ch6',
+    seasonLabel: 'Ch6 S1 • Night Rose',
+    rarity: 'Rare',
+    variants: ['Base', 'Sakura', 'Jade'],
+    ability: 'Forest guardian companion back bling & woodland Shrine blessing helper.',
+    exclusive: true,
+    ogReason: 'CH6 S1 BATTLE PASS',
+    iconTemplateId: 'AthenaBackpack:Backpack_CoconutShell',
+    iconUrl: 'https://fortnite.gg/img/items/16872/icon.png',
+  },
+  {
+    id: 'sprite_plushie',
+    name: 'Sprite Plushie',
+    chapter: 'Ch6',
+    seasonLabel: 'Ch6 S5 • O.X.R.',
+    rarity: 'Rare',
+    variants: ['Base', 'Gummy'],
+    ability: 'Collectible plush companion celebrating Chapter 6 elemental Sprites.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaBackpack:Backpack_HeavenSip',
+    iconUrl: 'https://fortnite.gg/img/items/20233/icon.png',
+  },
+  {
+    id: 'sprite_pixie',
+    name: 'Pixie Sprite',
+    chapter: 'Ch6',
+    seasonLabel: 'Ch6 S5 • O.X.R.',
+    rarity: 'Epic',
+    variants: ['Base', 'Neon'],
+    ability: 'Chapter 6 Sprite-infused outfit & agile mobility specialist.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaCharacter:Character_BitFight',
+    iconUrl: 'https://fortnite.gg/img/items/19525/icon.png',
+  },
+  {
+    id: 'sprite_honey',
+    name: 'Honey Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S2 • Design Contest',
+    rarity: 'Legendary',
+    variants: ['Base', 'Gold', 'Gummy'],
+    ability: 'Community Design-A-Sprite winner granting sticky healing nectar bursts on extraction.',
+    exclusive: true,
+    ogReason: 'CONTEST EXCLUSIVE',
+    iconTemplateId: 'AthenaBackpack:Backpack_WarmPrize',
+    iconUrl: 'https://fortnite.gg/img/items/24408/icon.png',
+  },
+  {
+    id: 'sprite_xray',
+    name: 'X-Ray Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S2 • Override',
+    rarity: 'Legendary',
+    variants: ['Base', 'Holofoil', 'Galaxy'],
+    ability: 'Community Design-A-Sprite winner revealing chests & silhouettes through walls.',
+    exclusive: true,
+    ogReason: 'CONTEST EXCLUSIVE',
+    iconTemplateId: 'AthenaBackpack:Backpack_MaltBurger',
+    iconUrl: 'https://fortnite.gg/img/items/22861/icon.png',
+  },
+  {
+    id: 'sprite_sweet_dreams',
+    name: 'Sweet Dreams',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S3 • Mastery Chase',
+    rarity: 'Mythic',
+    variants: ['Base', 'Holofoil', 'Galaxy', 'Infinite'],
+    ability: 'Ultra-rare Mythic chase Sprite granting bonus Sprite XP & slumber regeneration waves.',
+    exclusive: true,
+    ogReason: 'MYTHIC CHASE',
+    iconTemplateId: 'AthenaBackpack:Backpack_ColdTrophy',
+    iconUrl: 'https://fortnite.gg/img/items/23133/icon.png',
+  },
+  {
+    id: 'sprite_zee',
+    name: 'Zee',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S3 • Runners',
+    rarity: 'Mythic',
+    variants: ['Base', 'Galaxy', 'Cube', 'Out of Time'],
+    ability: 'Secret Mythic companion unlocked by full Lv.5 extraction runs across Rift anomalies.',
+    exclusive: true,
+    ogReason: 'MYTHIC CHASE',
+    iconTemplateId: 'AthenaCharacter:Character_PixieParts_Lava',
+    iconUrl: 'https://fortnite.gg/img/items/23175/icon.png',
+  },
+  {
+    id: 'sprite_ghost',
+    name: 'Ghost Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S1–S3',
+    rarity: 'Epic',
+    variants: ['Base', 'Frozen', 'Holofoil'],
+    ability: 'Grants temporary spectral stealth phases when sneaking near opponent structures.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaSkyDiveContrail:Contrail_PixieParts',
+    iconUrl: 'https://fortnite.gg/img/items/23189/icon.png',
+  },
+  {
+    id: 'sprite_demon',
+    name: 'Demon Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S1–S3',
+    rarity: 'Epic',
+    variants: ['Base', 'Lava', 'Cursed'],
+    ability: 'Amplifies siphon and aggressive combat multipliers after knockdowns.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaPickaxe:Pickaxe_PixieParts_Lava',
+    iconUrl: 'https://fortnite.gg/img/items/23258/icon.png',
+  },
+  {
+    id: 'sprite_shadow',
+    name: 'Shadow Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S1–S3',
+    rarity: 'Epic',
+    variants: ['Base', 'Cube', 'Dark'],
+    ability: 'Conceals footsteps and extends crouch-dash distance inside storm circles.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaSpray:Spray_PixieParts',
+    iconUrl: 'https://fortnite.gg/img/items/23282/icon.png',
+  },
+  {
+    id: 'sprite_boss',
+    name: 'Boss Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S3 • Runners',
+    rarity: 'Legendary',
+    variants: ['Base', 'Gold', 'Crown'],
+    ability: 'Buffs structure damage and marks nearby Medallion bosses on the tactical minimap.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaBackpack:Backpack_ExtractionFrame_PixieParts',
+    iconUrl: 'https://fortnite.gg/img/items/23440/icon.png',
+  },
+  {
+    id: 'sprite_crown',
+    name: 'Crown Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S3 • Mastery Pod',
+    rarity: 'Legendary',
+    variants: ['Base', 'Gold', 'Gem'],
+    ability: 'Increases Victory Crown XP aura and converts extractions into bonus Gold Bars.',
+    exclusive: true,
+    ogReason: 'CROWN MASTERY',
+    iconTemplateId: 'AthenaLoadingScreen:LoadingScreen_PixieParts',
+    iconUrl: 'https://fortnite.gg/img/items/23241/icon.png',
+  },
+  {
+    id: 'sprite_overshield',
+    name: 'Overshield Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S3 • Zero Build',
+    rarity: 'Rare',
+    variants: ['Base', 'Slurp', 'Frozen'],
+    ability: 'Accelerates Overshield recharge delay and boosts shield bubble durability.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaGlider:Umbrella_BubblePuff',
+    iconUrl: 'https://fortnite.gg/img/items/23688/icon.png',
+  },
+  {
+    id: 'sprite_zero_point',
+    name: 'Zero Point Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S4 • Override',
+    rarity: 'Mythic',
+    variants: ['Base', 'Galaxy', 'Infinite'],
+    ability: 'Creates Zero Point blink dashes and charges instant rift-to-go cooldowns.',
+    exclusive: true,
+    ogReason: 'ZERO POINT MYTHIC',
+    iconTemplateId: 'AthenaItemWrap:Wrap_PixiePartsLava',
+    iconUrl: 'https://fortnite.gg/img/items/23296/icon.png',
+  },
+  {
+    id: 'sprite_klombo',
+    name: 'Klombo Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S3 • Runners',
+    rarity: 'Epic',
+    variants: ['Base', 'Klomberry', 'Gold'],
+    ability: 'Launches gentle vacuum bursts picking up ammo & shields within 10 meters.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaDance:EID_SpriteSender',
+    iconUrl: 'https://fortnite.gg/img/items/23851/icon.png',
+  },
+  {
+    id: 'sprite_lootin_llama',
+    name: "Lootin' Llama Sprite",
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 • Treasure Hunters',
+    rarity: 'Legendary',
+    variants: ['Base', 'Gold', 'Fortune'],
+    ability: 'Highlights Supply Drops, Llamas, and high-tier Strongbox caches nearby.',
+    exclusive: true,
+    ogReason: 'TREASURE HUNTERS',
+    iconTemplateId: 'AthenaBackpack:Backpack_TinyStash',
+    iconUrl: 'https://fortnite.gg/img/items/25009/icon.png',
+  },
+  {
+    id: 'sprite_plundarrgh',
+    name: 'Plundarrgh',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 • Treasure Hunters',
+    rarity: 'Legendary',
+    variants: ['Base', 'Silver', 'Scorchin'],
+    ability: 'Pirate Treasure Sprite unlocking Silver (18) and Scorchin (35) Mastery Strongbox tiers.',
+    exclusive: true,
+    ogReason: 'MINI-SEASON EXCLUSIVE',
+    iconTemplateId: 'AthenaBackpack:Backpack_TinyStash',
+    iconUrl: 'https://fortnite.gg/img/items/25009/icon.png',
+  },
+  {
+    id: 'sprite_sir_oscar',
+    name: 'Sir Oscar the Second',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S3–S4',
+    rarity: 'Epic',
+    variants: ['Base', 'Gold'],
+    ability: 'Regal feline Sprite boosting shotgun draw speed and close-quarters swagger.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaEmoji:Emoticon_PixieParts',
+    iconUrl: 'https://fortnite.gg/img/items/23215/icon.png',
+  },
+  {
+    id: 'sprite_one_wish_willow',
+    name: 'One Wish Willow',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 • Fortnitemares',
+    rarity: 'Legendary',
+    variants: ['Base', 'Spectral', 'Cursed'],
+    ability: 'Haunted companion Sprite granting siphon bursts inside haunted POIs.',
+    exclusive: true,
+    ogReason: 'SEASONAL EXCLUSIVE',
+    iconTemplateId: 'AthenaSpray:Spray_FunkyFeather3',
+    iconUrl: 'https://fortnite.gg/img/items/23886/icon.png',
+  },
+  {
+    id: 'sprite_sonic',
+    name: 'Sonic Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S4 • Override',
+    rarity: 'Epic',
+    variants: ['Base', 'Ring Gold', 'Super'],
+    ability: 'Hyper-speed crossover Sprite boosting tactical sprint efficiency.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaSpray:Spray_SaltyBrim2',
+    iconUrl: 'https://fortnite.gg/img/items/24131/icon.png',
+  },
+  {
+    id: 'sprite_birthday',
+    name: '9th Birthday Sprite',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S4 • FNBD',
+    rarity: 'Rare',
+    variants: ['Base', 'Birthday Frosting'],
+    ability: 'Anniversary celebration Sprite unlocked during the 9th Fortnite Birthday quests.',
+    exclusive: true,
+    ogReason: '9TH BIRTHDAY EXCLUSIVE',
+    iconTemplateId: 'AthenaSpray:Spray_S42_FNBD',
+    iconUrl: 'https://fortnite.gg/img/items/24486/icon.png',
+  },
+  {
+    id: 'sprite_steppers',
+    name: 'Sprite Steppers',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S4 • Override',
+    rarity: 'Epic',
+    variants: ['Base', 'Cloud Glow'],
+    ability: 'Reactive Sprite footwear leaving soft elemental shimmer footsteps.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'CosmeticShoes:Shoes_PlushPlane',
+    iconUrl: 'https://fortnite.gg/img/items/24327/icon.png',
+  },
+  {
+    id: 'sprite_mastery_pod',
+    name: 'Sprite Mastery Pod',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 S3 • Runners BP',
+    rarity: 'Rare',
+    variants: ['Base', 'Holofoil', 'Lv.5 Display'],
+    ability: 'Displays any Sprite you reached Mastery Level 5 with inside a containment pod.',
+    exclusive: true,
+    ogReason: 'CH7 S3 BATTLE PASS',
+    iconTemplateId: 'AthenaBackpack:Backpack_ColdTrophy',
+    iconUrl: 'https://fortnite.gg/img/items/23133/icon.png',
+  },
+  {
+    id: 'sprite_strongbox',
+    name: 'Sprite Mastery Strongbox',
+    chapter: 'Ch7',
+    seasonLabel: 'Ch7 • Treasure Hunters',
+    rarity: 'Rare',
+    variants: ['7 Masteries', 'Silver (18)', "Scorchin' (35)"],
+    ability: 'Progressive chest back bling flexing extracted Level 5 Sprite Masteries.',
+    exclusive: true,
+    ogReason: 'TREASURE HUNTERS',
+    iconTemplateId: 'AthenaBackpack:Backpack_TinyStash',
+    iconUrl: 'https://fortnite.gg/img/items/25009/icon.png',
+  },
+  {
+    id: 'sprite_throne',
+    name: 'Sprite Throne',
+    chapter: 'Ch8',
+    seasonLabel: 'Ch8 S1 • Current',
+    rarity: 'Rare',
+    variants: ['Base', 'Royal Gold', 'Holofoil'],
+    ability: 'Chapter 8 throne carrier showcasing active Keeper & Elemental Sprites.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaBackpack:Backpack_PrizedJewel',
+    iconUrl: 'https://fortnite.gg/img/items/25389/icon.png',
+  },
+  {
+    id: 'sprite_scanbox',
+    name: 'Sprite Scanbox',
+    chapter: 'Ch8',
+    seasonLabel: 'Ch8 S1 • Current',
+    rarity: 'Rare',
+    variants: ['Base', 'Keeper Mode', 'Radar'],
+    ability: 'Chapter 8 holographic scanner housing and tracking field-extracted Sprites.',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaBackpack:Backpack_SproutKeep',
+    iconUrl: 'https://fortnite.gg/img/items/25391/icon.png',
+  },
+  {
+    id: 'sprite_keeper',
+    name: 'The Sprite Keeper & Heart',
+    chapter: 'Ch8',
+    seasonLabel: 'Ch8 S1 • Current',
+    rarity: 'Epic',
+    variants: ['Base', 'Overcharged'],
+    ability: 'Chapter 8 Sprint & Rescue Sprite squad synergy set ("Lil\' Sprite-bulance").',
+    exclusive: false,
+    ogReason: null,
+    iconTemplateId: 'AthenaDance:EID_SproutKeep',
+    iconUrl: 'https://fortnite.gg/img/items/25432/icon.png',
+  },
+];
+
+export function getChapterSpritesCatalog(
+  spriteProgress: Record<string, 'uncollected' | 'collected' | 'fully_mastered'> = {},
+  progressionMode: 'unlock_all' | 'progression' = 'unlock_all',
+): Array<
+  ChapterSpriteDefinition & {
+    status: 'uncollected' | 'collected' | 'fully_mastered';
+  }
+> {
+  const idx = metaIndexMem;
+  return CH6_8_SPRITES_ROSTER.map((sprite) => {
+    const bare = sprite.iconTemplateId.includes(':')
+      ? sprite.iconTemplateId.split(':')[1].toLowerCase()
+      : sprite.iconTemplateId.toLowerCase();
+    const matched = idx?.itemsById?.[bare];
+    const resolvedIcon =
+      (matched?.iconUrl && /\.png(\?|$)/i.test(matched.iconUrl) ? matched.iconUrl : null) ||
+      sprite.iconUrl;
+    const status: 'uncollected' | 'collected' | 'fully_mastered' =
+      progressionMode === 'unlock_all'
+        ? 'fully_mastered'
+        : spriteProgress[sprite.id] || 'uncollected';
+    return {
+      ...sprite,
+      iconUrl: resolvedIcon,
+      status,
+    };
+  });
+}
+
+export interface CatalogQueryOptions {
+  category?: LockerCategoryFilter;
+  season?: string;
+  search?: string;
+  exclusivesOnly?: boolean;
+  sort?: LockerSortMode;
+  page?: number;
+  limit?: number;
+}
+
+export async function queryCosmeticCatalog(opts: CatalogQueryOptions = {}): Promise<{
+  items: CosmeticMetadata[];
+  totalFiltered: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  categoryCounts: CosmeticCategoryCounts;
+  cacheStats: ReturnType<typeof getCosmeticCacheStats>;
+}> {
+  const index = await getCosmeticIndex(false);
+  const category = opts.category || 'all';
+  const season = normalizeSeasonFilter(opts.season);
+  const search = (opts.search || '').trim().toLowerCase();
+  const exclusivesOnly = Boolean(opts.exclusivesOnly || category === 'exclusives');
+  const sortMode: LockerSortMode = opts.sort || 'rarity';
+  const limit = Math.max(1, Math.min(120, Number(opts.limit) || 48));
+  const requestedPage = Math.max(1, Number(opts.page) || 1);
+
+  const released = Object.values(index.itemsById || {}).filter((m) => m.isReleased);
+
+  const filtered = released.filter((m) => {
+    if (exclusivesOnly && !m.exclusive) return false;
+    if (!matchesSeasonFilter(m, season)) return false;
+    if (category !== 'all' && category !== 'exclusives') {
+      switch (category) {
+        case 'outfits':
+          if (m.category !== 'Outfits') return false;
+          break;
+        case 'back_blings':
+          if (m.category !== 'Back Blings') return false;
+          break;
+        case 'pickaxes':
+          if (m.category !== 'Pickaxes') return false;
+          break;
+        case 'gliders':
+          if (m.category !== 'Gliders') return false;
+          break;
+        case 'emotes':
+          if (m.category !== 'Emotes') return false;
+          break;
+        case 'wraps':
+          if (m.category !== 'Wraps') return false;
+          break;
+        case 'kicks':
+          if (m.category !== 'Kicks') return false;
+          break;
+        case 'sidekicks':
+          if (m.category !== 'Sidekicks') return false;
+          break;
+        case 'vehicles':
+          if (m.category !== 'Vehicles') return false;
+          break;
+        case 'instruments':
+          if (m.category !== 'Instruments') return false;
+          break;
+        case 'jam_tracks':
+          if (m.category !== 'Jam Tracks') return false;
+          break;
+        case 'lego':
+          if (m.category !== 'LEGO') return false;
+          break;
+        case 'fall_guys':
+          if (m.category !== 'Fall Guys') return false;
+          break;
+        case 'sprites':
+          if (!isSpriteRelatedCosmetic(m)) return false;
+          break;
+        case 'extras':
+          if (m.category !== 'Extras') return false;
+          break;
+      }
+    }
+    if (search) {
+      const hay = `${m.name} ${m.id} ${m.templateId} ${m.category} ${m.ogReason || ''} ${m.series || ''}`.toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    if (sortMode === 'price') {
+      const diff = b.priceVbucks - a.priceVbucks;
+      return diff !== 0 ? diff : a.name.localeCompare(b.name);
+    }
+    if (sortMode === 'season') {
+      const diff = b.seasonNum - a.seasonNum;
+      return diff !== 0 ? diff : a.name.localeCompare(b.name);
+    }
+    if (sortMode === 'alphabetical') {
+      return a.name.localeCompare(b.name);
+    }
+    const rankA = a.exclusive ? -1 : (RARITY_PALETTE[a.rarity]?.rank ?? 30);
+    const rankB = b.exclusive ? -1 : (RARITY_PALETTE[b.rarity]?.rank ?? 30);
+    if (rankA !== rankB) return rankA - rankB;
+    return a.name.localeCompare(b.name);
+  });
+
+  const totalFiltered = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / limit));
+  const page = Math.min(requestedPage, totalPages);
+  const start = (page - 1) * limit;
+  const items = filtered.slice(start, start + limit);
+  const cacheStats = getCosmeticCacheStats();
+
+  return {
+    items,
+    totalFiltered,
+    page,
+    limit,
+    totalPages,
+    categoryCounts: cacheStats.byCategory,
+    cacheStats,
+  };
 }

@@ -87,10 +87,27 @@ interface SlashCommandSpec {
   options?: SlashCommandOption[];
 }
 
+type SpriteMasteryStatus = 'uncollected' | 'collected' | 'fully_mastered';
+
 interface LockerItem {
   templateId: string;
   name: string;
-  category: 'Outfit' | 'Back Bling' | 'Pickaxe' | 'Glider' | 'Emote' | 'Wrap' | 'Kicks' | 'Vehicle' | 'Instrument' | 'Other';
+  category:
+    | 'Outfit'
+    | 'Back Bling'
+    | 'Pickaxe'
+    | 'Glider'
+    | 'Emote'
+    | 'Wrap'
+    | 'Kicks'
+    | 'Sidekick'
+    | 'Vehicle'
+    | 'Instrument'
+    | 'Jam Track'
+    | 'LEGO'
+    | 'Fall Guys'
+    | 'Sprite'
+    | 'Other';
   rarity: 'Common' | 'Uncommon' | 'Rare' | 'Epic' | 'Legendary' | 'Icon' | 'Marvel' | 'Gaming';
   seasonAdded: string;
   grantedAt: string;
@@ -106,6 +123,74 @@ interface EquippedLoadout {
   wrap: string;
   shoes: string;
   vehicle: string;
+  companion?: string;
+  instrument?: string;
+  jamTrack?: string;
+  sprite?: string;
+}
+
+interface ChapterSpriteItem {
+  id: string;
+  name: string;
+  chapter: 'Ch6' | 'Ch7' | 'Ch8';
+  seasonLabel: string;
+  rarity: 'Elemental' | 'Rare' | 'Epic' | 'Legendary' | 'Mythic';
+  variants: string[];
+  ability: string;
+  exclusive: boolean;
+  ogReason: string | null;
+  iconTemplateId: string;
+  iconUrl: string;
+  status: SpriteMasteryStatus;
+}
+
+interface SpriteSummary {
+  total: number;
+  collected: number;
+  fullyMastered: number;
+  unlockAllActive: boolean;
+}
+
+interface CatalogCosmeticItem {
+  id: string;
+  templateId: string;
+  name: string;
+  backendType: string;
+  category: string;
+  rarity: string;
+  series: string | null;
+  iconUrl: string | null;
+  fallbackIconUrl: string | null;
+  seasonNum: number;
+  introductionText: string;
+  priceVbucks: number;
+  styleCount: number;
+  exclusive: boolean;
+  ogReason: string | null;
+  isReleased: boolean;
+}
+
+interface VaultCacheStats {
+  releasedCount?: number;
+  unreleasedExcluded?: number;
+  byCategory?: {
+    outfits: number;
+    backBlings: number;
+    pickaxes: number;
+    gliders: number;
+    emotes: number;
+    wraps: number;
+    kicks: number;
+    sidekicks: number;
+    vehicles: number;
+    instruments: number;
+    jamTracks: number;
+    lego: number;
+    fallGuys: number;
+    sprites: number;
+    extras: number;
+    exclusives: number;
+  };
 }
 
 interface ShopCatalogOffer {
@@ -156,6 +241,7 @@ interface PortalVaultState {
     creativeMinutes: number;
   };
   equipped: EquippedLoadout;
+  spriteProgress?: Record<string, SpriteMasteryStatus>;
   grantedItems: LockerItem[];
   shopRotationId: string;
   shopRotatedAt: string;
@@ -448,20 +534,71 @@ const QUICK_GRANT_PRESETS = [
   { label: 'Air Jordan 1 Kicks', templateId: 'CosmeticShoes:Shoes_AirJordan1_Chicago' },
 ];
 
-const CATEGORY_TO_SLOT: Partial<Record<LockerItem['category'], keyof EquippedLoadout>> = {
+const CATEGORY_TO_SLOT: Partial<Record<string, keyof EquippedLoadout>> = {
   Outfit: 'character',
+  Outfits: 'character',
   'Back Bling': 'backpack',
+  'Back Blings': 'backpack',
   Pickaxe: 'pickaxe',
+  Pickaxes: 'pickaxe',
   Glider: 'glider',
+  Gliders: 'glider',
   Emote: 'emote',
+  Emotes: 'emote',
   Wrap: 'wrap',
+  Wraps: 'wrap',
   Kicks: 'shoes',
+  Sidekick: 'companion',
+  Sidekicks: 'companion',
   Vehicle: 'vehicle',
+  Vehicles: 'vehicle',
+  Instrument: 'instrument',
+  Instruments: 'instrument',
+  'Jam Track': 'jamTrack',
+  'Jam Tracks': 'jamTrack',
+  Sprite: 'sprite',
 };
 
 type ActiveView = 'download' | 'locker-stats' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
 type CommandCategoryFilter = 'All' | SlashCommandSpec['category'];
-type LockerCategoryFilter = 'All' | LockerItem['category'];
+type LockerCategoryFilter =
+  | 'All'
+  | 'Exclusive / OG'
+  | 'Outfit'
+  | 'Back Bling'
+  | 'Pickaxe'
+  | 'Glider'
+  | 'Emote'
+  | 'Wrap'
+  | 'Kicks'
+  | 'Sidekick'
+  | 'Vehicle'
+  | 'Instrument'
+  | 'Jam Track'
+  | 'LEGO'
+  | 'Fall Guys'
+  | 'Sprite'
+  | 'Extras';
+
+const LOCKER_TAB_TO_API_CATEGORY: Record<LockerCategoryFilter, string> = {
+  All: 'all',
+  'Exclusive / OG': 'exclusives',
+  Outfit: 'outfits',
+  'Back Bling': 'back_blings',
+  Pickaxe: 'pickaxes',
+  Glider: 'gliders',
+  Emote: 'emotes',
+  Wrap: 'wraps',
+  Kicks: 'kicks',
+  Sidekick: 'sidekicks',
+  Vehicle: 'vehicles',
+  Instrument: 'instruments',
+  'Jam Track': 'jam_tracks',
+  LEGO: 'lego',
+  'Fall Guys': 'fall_guys',
+  Sprite: 'sprites',
+  Extras: 'extras',
+};
 
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('download');
@@ -493,10 +630,24 @@ export default function App() {
   const [lanHostIp, setLanHostIp] = useState<string>('192.168.1.50');
 
   const [vault, setVault] = useState<PortalVaultState | null>(null);
-  const [vaultCacheStats, setVaultCacheStats] = useState<{
-    releasedCount?: number;
-    unreleasedExcluded?: number;
-  } | null>(null);
+  const [vaultCacheStats, setVaultCacheStats] = useState<VaultCacheStats | null>(null);
+  const [sprites, setSprites] = useState<ChapterSpriteItem[]>([]);
+  const [spriteSummary, setSpriteSummary] = useState<SpriteSummary>({
+    total: 0,
+    collected: 0,
+    fullyMastered: 0,
+    unlockAllActive: true,
+  });
+  const [spriteChapterFilter, setSpriteChapterFilter] = useState<'all' | 'Ch6' | 'Ch7' | 'Ch8'>('all');
+  const [spriteStatusFilter, setSpriteStatusFilter] = useState<'all' | SpriteMasteryStatus>('all');
+  const [spriteSearch, setSpriteSearch] = useState('');
+  const [lockerSeasonFilter, setLockerSeasonFilter] = useState<string>('all');
+  const [lockerCatalogItems, setLockerCatalogItems] = useState<CatalogCosmeticItem[]>([]);
+  const [lockerCatalogTotal, setLockerCatalogTotal] = useState(0);
+  const [lockerCatalogPage, setLockerCatalogPage] = useState(1);
+  const [lockerCatalogTotalPages, setLockerCatalogTotalPages] = useState(1);
+  const [lockerCatalogLoading, setLockerCatalogLoading] = useState(false);
+  const [showGrantedOnly, setShowGrantedOnly] = useState(false);
   const [stwMissions, setStwMissions] = useState<StwMission[]>([]);
   const [gatewayStatus, setGatewayStatus] = useState<BotGatewayStatus | null>(null);
   const [vaultBusy, setVaultBusy] = useState(false);
@@ -537,7 +688,9 @@ export default function App() {
         vault?: PortalVaultState;
         stwMissions?: StwMission[];
         gatewayStatus?: BotGatewayStatus;
-        cacheStats?: { releasedCount?: number; unreleasedExcluded?: number };
+        cacheStats?: VaultCacheStats;
+        sprites?: ChapterSpriteItem[];
+        spriteSummary?: SpriteSummary;
       };
       if (data.vault) {
         setVault(data.vault);
@@ -545,6 +698,12 @@ export default function App() {
       }
       if (data.cacheStats) {
         setVaultCacheStats(data.cacheStats);
+      }
+      if (Array.isArray(data.sprites)) {
+        setSprites(data.sprites);
+      }
+      if (data.spriteSummary) {
+        setSpriteSummary(data.spriteSummary);
       }
       if (Array.isArray(data.stwMissions)) {
         setStwMissions(data.stwMissions);
@@ -556,6 +715,41 @@ export default function App() {
       // Non-blocking initial vault fetch
     }
   }, [syncVaultForm]);
+
+  const loadLockerCatalog = useCallback(async () => {
+    setLockerCatalogLoading(true);
+    try {
+      const apiCat = LOCKER_TAB_TO_API_CATEGORY[lockerCategory] || 'all';
+      const params = new URLSearchParams({
+        category: apiCat,
+        season: lockerSeasonFilter,
+        search: lockerSearch.trim(),
+        page: String(lockerCatalogPage),
+        limit: '48',
+        sort: 'rarity',
+      });
+      const resp = await fetch(`/api/locker/catalog?${params.toString()}`);
+      if (!resp.ok) return;
+      const json = (await resp.json()) as {
+        ok?: boolean;
+        items?: CatalogCosmeticItem[];
+        totalFiltered?: number;
+        page?: number;
+        totalPages?: number;
+        cacheStats?: VaultCacheStats;
+      };
+      if (json.ok && Array.isArray(json.items)) {
+        setLockerCatalogItems(json.items);
+        setLockerCatalogTotal(json.totalFiltered ?? json.items.length);
+        setLockerCatalogTotalPages(json.totalPages ?? 1);
+        if (json.cacheStats) setVaultCacheStats(json.cacheStats);
+      }
+    } catch {
+      // Non-blocking catalog load
+    } finally {
+      setLockerCatalogLoading(false);
+    }
+  }, [lockerCategory, lockerCatalogPage, lockerSearch, lockerSeasonFilter]);
 
   const loadStatus = useCallback(async () => {
     setLoadingStatus(true);
@@ -610,6 +804,14 @@ export default function App() {
     }, 10000);
     return () => window.clearInterval(id);
   }, [activeView, loadVault]);
+
+  useEffect(() => {
+    if (activeView !== 'locker-stats') return;
+    const timer = window.setTimeout(() => {
+      void loadLockerCatalog();
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [activeView, loadLockerCatalog]);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -851,11 +1053,19 @@ export default function App() {
         error?: string;
         alreadyOwned?: boolean;
         vault?: PortalVaultState;
+        sprites?: ChapterSpriteItem[];
+        spriteSummary?: SpriteSummary;
         boughtTitle?: string;
       };
       if (data.vault) {
         setVault(data.vault);
         syncVaultForm(data.vault);
+      }
+      if (Array.isArray(data.sprites)) {
+        setSprites(data.sprites);
+      }
+      if (data.spriteSummary) {
+        setSpriteSummary(data.spriteSummary);
       }
       if (!resp.ok || !data.ok) {
         throw new Error(data.error || 'Vault update failed');
@@ -921,7 +1131,23 @@ export default function App() {
     });
 
     return baseItems.filter((item) => {
-      if (lockerCategory !== 'All' && item.category !== lockerCategory) return false;
+      if (lockerCategory !== 'All') {
+        if (lockerCategory === 'Extras') {
+          if (item.category !== 'Other') return false;
+        } else if (lockerCategory === 'Exclusive / OG') {
+          // Match known OG/exclusive keywords in granted items
+          const hay = `${item.templateId} ${item.name}`.toLowerCase();
+          if (
+            !/(renegade|aerial|skull|ghoul|blackknight|medieval|celestial|kpop|wonder|wildcat|cyclone|lockjaw|shark|floss|takel|founder|paradigm|omega|carbide|peely)/.test(
+              hay,
+            )
+          ) {
+            return false;
+          }
+        } else if (item.category !== lockerCategory) {
+          return false;
+        }
+      }
       if (!q) return true;
       return (
         item.name.toLowerCase().includes(q) ||
@@ -930,6 +1156,19 @@ export default function App() {
       );
     });
   }, [lockerCategory, lockerSearch, vault]);
+
+  const filteredSprites = useMemo(() => {
+    const q = spriteSearch.trim().toLowerCase();
+    return sprites.filter((s) => {
+      if (spriteChapterFilter !== 'all' && s.chapter !== spriteChapterFilter) return false;
+      if (spriteStatusFilter !== 'all' && s.status !== spriteStatusFilter) return false;
+      if (q) {
+        const hay = `${s.name} ${s.seasonLabel} ${s.ability} ${s.variants.join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [spriteChapterFilter, spriteSearch, spriteStatusFilter, sprites]);
 
   const equippedSlotSummary = useMemo(() => {
     if (!vault) return [];
@@ -942,18 +1181,23 @@ export default function App() {
       { slot: 'wrap', label: 'Wrap' },
       { slot: 'shoes', label: 'Kicks' },
       { slot: 'vehicle', label: 'Vehicle' },
+      { slot: 'companion', label: 'Sidekick' },
+      { slot: 'instrument', label: 'Instrument' },
+      { slot: 'jamTrack', label: 'Jam Track' },
+      { slot: 'sprite', label: 'Ch6–8 Sprite' },
     ];
     return labelMap.map(({ slot, label }) => {
-      const tid = vault.equipped[slot];
+      const tid = vault.equipped[slot] || '';
+      const spriteMatch = slot === 'sprite' ? sprites.find((s) => s.id === tid) : undefined;
       const match = vault.grantedItems.find((i) => i.templateId.toLowerCase() === tid.toLowerCase());
       return {
         slot,
         label,
-        templateId: tid,
-        displayName: match ? match.name : tid.split(':')[1] || tid,
+        templateId: tid || 'None',
+        displayName: spriteMatch?.name || (match ? match.name : tid ? tid.split(':')[1] || tid : 'None'),
       };
     });
-  }, [vault]);
+  }, [sprites, vault]);
 
   const filteredCommands = useMemo(() => {
     if (commandCategory === 'All') return slashCommands;
@@ -1771,6 +2015,44 @@ export default function App() {
                     </label>
                   </div>
 
+                  {/* Chapter 6–8 Sprites Stats & API Category Summary */}
+                  <div className="rounded-md border border-zinc-800 bg-black/60 p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-zinc-300 font-medium">Ch6–8 Sprites Mastery</span>
+                      <span
+                        className={`font-mono text-[11px] px-2 py-0.5 rounded border ${
+                          spriteSummary.unlockAllActive
+                            ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                            : 'border-zinc-700 bg-zinc-900 text-zinc-200'
+                        }`}
+                      >
+                        {spriteSummary.unlockAllActive
+                          ? `ALL FULLY MASTERED (${spriteSummary.fullyMastered}/${spriteSummary.total})`
+                          : `${spriteSummary.collected}/${spriteSummary.total} Collected • ${spriteSummary.fullyMastered}/${spriteSummary.total} Mastered`}
+                      </span>
+                    </div>
+                    {vaultCacheStats?.byCategory && (
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 pt-1 border-t border-zinc-800/80 text-[10px] font-mono text-zinc-400">
+                        <span>Outfits: {vaultCacheStats.byCategory.outfits.toLocaleString()}</span>
+                        <span>Back: {vaultCacheStats.byCategory.backBlings.toLocaleString()}</span>
+                        <span>Pickaxes: {vaultCacheStats.byCategory.pickaxes.toLocaleString()}</span>
+                        <span>Gliders: {vaultCacheStats.byCategory.gliders.toLocaleString()}</span>
+                        <span>Emotes: {vaultCacheStats.byCategory.emotes.toLocaleString()}</span>
+                        <span>Wraps: {vaultCacheStats.byCategory.wraps.toLocaleString()}</span>
+                        <span>Kicks: {vaultCacheStats.byCategory.kicks.toLocaleString()}</span>
+                        <span>Sidekicks: {vaultCacheStats.byCategory.sidekicks.toLocaleString()}</span>
+                        <span>Vehicles: {vaultCacheStats.byCategory.vehicles.toLocaleString()}</span>
+                        <span>Instr: {vaultCacheStats.byCategory.instruments.toLocaleString()}</span>
+                        <span>Tracks: {vaultCacheStats.byCategory.jamTracks.toLocaleString()}</span>
+                        <span>LEGO: {vaultCacheStats.byCategory.lego.toLocaleString()}</span>
+                        <span>FallGuys: {vaultCacheStats.byCategory.fallGuys.toLocaleString()}</span>
+                        <span>Sprites: {vaultCacheStats.byCategory.sprites.toLocaleString()}</span>
+                        <span>Extras: {vaultCacheStats.byCategory.extras.toLocaleString()}</span>
+                        <span className="text-amber-300">OG/Excl: {vaultCacheStats.byCategory.exclusives.toLocaleString()}</span>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-zinc-800">
                     <button
                       type="button"
@@ -1919,6 +2201,238 @@ export default function App() {
                 </div>
               </div>
 
+              {/* Chapter 6–8 Sprites Collection & Mastery Tracker */}
+              <div className="border border-zinc-800 bg-zinc-950 rounded-lg overflow-hidden">
+                <div className="px-5 py-4 border-b border-zinc-800 space-y-3">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-semibold text-white">Chapter 6–8 Sprites Tracker</h3>
+                        <span className="px-2 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-[11px] font-mono text-emerald-300">
+                          {spriteSummary.collected}/{spriteSummary.total} Collected • {spriteSummary.fullyMastered}/{spriteSummary.total} Fully Mastered
+                        </span>
+                      </div>
+                      <p className="text-xs text-zinc-400 mt-0.5">
+                        {spriteSummary.unlockAllActive
+                          ? 'Unlock All is enabled — every Chapter 6–8 Sprite is automatically Fully Mastered across your Locker & Stats.'
+                          : 'Progression Mode — mark each Chapter 6–8 Sprite as Uncollected, Collected, or Fully Mastered, or equip one directly.'}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!spriteSummary.unlockAllActive && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={vaultBusy}
+                            onClick={() =>
+                              void mutateVault(
+                                '/api/vault/sprites',
+                                { all: true, status: 'collected' },
+                                'Marked all Chapter 6–8 Sprites as Collected.',
+                              )
+                            }
+                            className="px-2.5 py-1.5 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200"
+                          >
+                            Collect All
+                          </button>
+                          <button
+                            type="button"
+                            disabled={vaultBusy}
+                            onClick={() =>
+                              void mutateVault(
+                                '/api/vault/sprites',
+                                { all: true, status: 'fully_mastered' },
+                                'Marked all Chapter 6–8 Sprites as Fully Mastered.',
+                              )
+                            }
+                            className="px-2.5 py-1.5 rounded bg-emerald-500/20 border border-emerald-500/40 hover:bg-emerald-500/30 text-xs font-semibold text-emerald-200"
+                          >
+                            Master All
+                          </button>
+                          <button
+                            type="button"
+                            disabled={vaultBusy}
+                            onClick={() =>
+                              void mutateVault(
+                                '/api/vault/sprites',
+                                { all: true, status: 'uncollected' },
+                                'Reset all Chapter 6–8 Sprites to Uncollected.',
+                              )
+                            }
+                            className="px-2.5 py-1.5 rounded border border-zinc-800 bg-black hover:bg-zinc-900 text-xs text-zinc-400"
+                          >
+                            Reset
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(['all', 'Ch6', 'Ch7', 'Ch8'] as const).map((ch) => (
+                        <button
+                          key={ch}
+                          type="button"
+                          onClick={() => setSpriteChapterFilter(ch)}
+                          className={`px-2.5 py-1 rounded text-xs font-medium border ${
+                            spriteChapterFilter === ch
+                              ? 'border-white bg-white text-black font-semibold'
+                              : 'border-zinc-800 bg-black text-zinc-300 hover:border-zinc-700'
+                          }`}
+                        >
+                          {ch === 'all' ? 'All Ch6–8' : ch}
+                        </button>
+                      ))}
+                      <select
+                        value={spriteStatusFilter}
+                        onChange={(e) => setSpriteStatusFilter(e.target.value as 'all' | SpriteMasteryStatus)}
+                        aria-label="Filter sprites by mastery status"
+                        className="px-2.5 py-1 rounded border border-zinc-800 bg-black text-xs text-zinc-200 focus:outline-none focus:border-white"
+                      >
+                        <option value="all">All Statuses</option>
+                        <option value="fully_mastered">Fully Mastered</option>
+                        <option value="collected">Collected</option>
+                        <option value="uncollected">Uncollected</option>
+                      </select>
+                    </div>
+
+                    <div className="relative w-full md:w-64">
+                      <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={spriteSearch}
+                        onChange={(e) => setSpriteSearch(e.target.value)}
+                        placeholder="Search Sprites or abilities..."
+                        className="w-full pl-8 pr-3 py-1.5 rounded-md border border-zinc-800 bg-black text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 max-h-[540px] overflow-y-auto">
+                  {filteredSprites.length === 0 ? (
+                    <div className="col-span-full py-8 text-center text-xs text-zinc-400">
+                      No Chapter 6–8 Sprites match your filter.
+                    </div>
+                  ) : (
+                    filteredSprites.map((sprite) => {
+                      const isEquippedSprite = vault?.equipped.sprite === sprite.id;
+                      return (
+                        <div
+                          key={sprite.id}
+                          className="rounded-lg border border-zinc-800 bg-black/70 p-3 flex flex-col justify-between gap-2.5"
+                        >
+                          <div className="flex items-start gap-3">
+                            <div className="w-14 h-14 shrink-0 rounded-md border border-zinc-800 bg-gradient-to-br from-zinc-900 to-black flex items-center justify-center overflow-hidden p-1">
+                              <img
+                                src={sprite.iconUrl}
+                                alt={sprite.name}
+                                loading="lazy"
+                                className="w-full h-full object-contain"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-semibold text-white truncate">{sprite.name}</span>
+                                {sprite.exclusive && (
+                                  <span
+                                    title={sprite.ogReason || 'Exclusive / Limited Event Sprite'}
+                                    className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-[9px] font-mono uppercase text-amber-300"
+                                  >
+                                    {sprite.ogReason || 'Exclusive'}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                                {sprite.seasonLabel} • {sprite.rarity}
+                              </div>
+                              <p className="text-[11px] text-zinc-300 mt-1 line-clamp-2" title={sprite.ability}>
+                                {sprite.ability}
+                              </p>
+                              {sprite.variants.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1.5">
+                                  {sprite.variants.slice(0, 3).map((v) => (
+                                    <span
+                                      key={v}
+                                      className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300"
+                                    >
+                                      {v}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-zinc-800/80">
+                            <button
+                              type="button"
+                              disabled={vaultBusy || isEquippedSprite}
+                              onClick={() =>
+                                void mutateVault(
+                                  '/api/vault/equip',
+                                  { slot: 'sprite', templateId: sprite.id },
+                                  `Equipped ${sprite.name} to Sprite slot.`,
+                                )
+                              }
+                              className={`px-2 py-1 rounded text-[11px] font-medium ${
+                                isEquippedSprite
+                                  ? 'bg-white/15 border border-white/30 text-white'
+                                  : 'border border-zinc-800 bg-zinc-950 hover:bg-zinc-900 text-zinc-200'
+                              }`}
+                            >
+                              {isEquippedSprite ? 'Equipped' : 'Equip'}
+                            </button>
+
+                            {spriteSummary.unlockAllActive ? (
+                              <span className="px-2 py-1 rounded border border-emerald-500/40 bg-emerald-500/15 text-[10px] font-mono text-emerald-300">
+                                ★ Fully Mastered
+                              </span>
+                            ) : (
+                              <div className="inline-flex rounded border border-zinc-800 overflow-hidden text-[10px]">
+                                {(
+                                  [
+                                    { key: 'uncollected', label: 'None' },
+                                    { key: 'collected', label: 'Collected' },
+                                    { key: 'fully_mastered', label: 'Mastered' },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.key}
+                                    type="button"
+                                    disabled={vaultBusy}
+                                    onClick={() =>
+                                      void mutateVault(
+                                        '/api/vault/sprites',
+                                        { spriteId: sprite.id, status: opt.key },
+                                        `Updated ${sprite.name} → ${opt.label}.`,
+                                      )
+                                    }
+                                    className={`px-2 py-1 font-medium ${
+                                      sprite.status === opt.key
+                                        ? opt.key === 'fully_mastered'
+                                          ? 'bg-emerald-500 text-black font-semibold'
+                                          : opt.key === 'collected'
+                                            ? 'bg-sky-400 text-black font-semibold'
+                                            : 'bg-zinc-700 text-white'
+                                        : 'bg-black text-zinc-400 hover:bg-zinc-900'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
               {/* AK47 × Fortnite.gg Locker Image Generator */}
               <LockerCheckerPanel />
 
@@ -2005,7 +2519,7 @@ export default function App() {
                   </div>
 
                   {/* Equipped Loadout Slots */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
                     {equippedSlotSummary.map((slot) => (
                       <div
                         key={slot.slot}
@@ -2074,7 +2588,7 @@ export default function App() {
                       })}
                     </div>
 
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         <span className="text-zinc-400 mr-1">Quick Grant:</span>
                         {QUICK_GRANT_PRESETS.map((preset) => {
@@ -2119,24 +2633,73 @@ export default function App() {
                         })}
                       </div>
 
-                      <div className="relative w-full lg:w-64">
-                        <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={lockerSearch}
-                          onChange={(e) => setLockerSearch(e.target.value)}
-                          placeholder="Search Locker items..."
-                          className="w-full pl-8 pr-3 py-1.5 rounded-md border border-zinc-800 bg-black text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white"
-                        />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex rounded-md border border-zinc-800 overflow-hidden text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setShowGrantedOnly(false)}
+                            className={`px-2.5 py-1.5 font-medium ${
+                              !showGrantedOnly ? 'bg-white text-black font-semibold' : 'bg-black text-zinc-300 hover:bg-zinc-900'
+                            }`}
+                          >
+                            All API Catalog ({lockerCatalogTotal.toLocaleString()})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowGrantedOnly(true)}
+                            className={`px-2.5 py-1.5 font-medium ${
+                              showGrantedOnly ? 'bg-white text-black font-semibold' : 'bg-black text-zinc-300 hover:bg-zinc-900'
+                            }`}
+                          >
+                            My Granted ({vault?.grantedItems.length ?? 0})
+                          </button>
+                        </div>
+
+                        <select
+                          value={lockerSeasonFilter}
+                          onChange={(e) => {
+                            setLockerSeasonFilter(e.target.value);
+                            setLockerCatalogPage(1);
+                          }}
+                          aria-label="Filter locker cosmetics by chapter or season"
+                          className="px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-xs text-zinc-200 focus:outline-none focus:border-white"
+                        >
+                          <option value="all">All Chapters / Seasons</option>
+                          <option value="ch1">Chapter 1 (S1–SX)</option>
+                          <option value="ch2">Chapter 2 (S11–S18)</option>
+                          <option value="ch3">Chapter 3 (S19–S22)</option>
+                          <option value="ch4">Chapter 4 (S23–OG)</option>
+                          <option value="og">Chapter 4 Season OG</option>
+                          <option value="ch5">Chapter 5 (S28–Remix)</option>
+                          <option value="remix">Chapter 2 Remix</option>
+                          <option value="ch6">Chapter 6 (S33–S39)</option>
+                          <option value="ch7">Chapter 7 (S40–S43)</option>
+                          <option value="ch8">Chapter 8 / Infinite (S44+)</option>
+                        </select>
+
+                        <div className="relative w-full sm:w-56">
+                          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={lockerSearch}
+                            onChange={(e) => {
+                              setLockerSearch(e.target.value);
+                              setLockerCatalogPage(1);
+                            }}
+                            placeholder="Search all cosmetics..."
+                            className="w-full pl-8 pr-3 py-1.5 rounded-md border border-zinc-800 bg-black text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="px-5 py-2.5 border-b border-zinc-800 flex flex-wrap items-center gap-4 bg-zinc-950/40">
+                <div className="px-5 py-2.5 border-b border-zinc-800 flex flex-wrap items-center gap-3 bg-zinc-950/40">
                   {(
                     [
                       'All',
+                      'Exclusive / OG',
                       'Outfit',
                       'Back Bling',
                       'Pickaxe',
@@ -2144,103 +2707,287 @@ export default function App() {
                       'Emote',
                       'Wrap',
                       'Kicks',
+                      'Sidekick',
                       'Vehicle',
                       'Instrument',
+                      'Jam Track',
+                      'LEGO',
+                      'Fall Guys',
+                      'Sprite',
+                      'Extras',
                     ] as LockerCategoryFilter[]
                   ).map((cat) => (
                     <button
                       key={cat}
                       type="button"
-                      onClick={() => setLockerCategory(cat)}
-                      className={`pb-1 text-xs font-medium border-b-2 transition-colors ${
+                      onClick={() => {
+                        setLockerCategory(cat);
+                        setLockerCatalogPage(1);
+                      }}
+                      className={`pb-1 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
                         lockerCategory === cat
-                          ? 'border-white text-white'
-                          : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                          ? cat === 'Exclusive / OG'
+                            ? 'border-amber-400 text-amber-300'
+                            : 'border-white text-white'
+                          : cat === 'Exclusive / OG'
+                            ? 'border-transparent text-amber-400/75 hover:text-amber-300'
+                            : 'border-transparent text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
-                      {cat}
+                      {cat === 'Exclusive / OG' ? '★ Exclusive / OG' : cat}
                     </button>
                   ))}
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-400 bg-zinc-950/30">
-                        <th className="py-2.5 px-5 font-medium">Cosmetic</th>
-                        <th className="py-2.5 px-4 font-medium">Category</th>
-                        <th className="py-2.5 px-4 font-medium">Rarity</th>
-                        <th className="py-2.5 px-4 font-medium">Template ID</th>
-                        <th className="py-2.5 px-5 font-medium text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-zinc-800/70 text-xs">
-                      {filteredLockerItems.length === 0 ? (
-                        <tr>
-                          <td colSpan={5} className="py-8 text-center text-zinc-400">
-                            No Locker items match your current filter.
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredLockerItems.map((item, idx) => {
-                          const targetSlot = CATEGORY_TO_SLOT[item.category];
-                          const isEquipped =
-                            Boolean(targetSlot) &&
-                            vault?.equipped[targetSlot!]?.toLowerCase() === item.templateId.toLowerCase();
-                          return (
-                            <tr key={`${item.templateId}-${idx}`} className="hover:bg-zinc-900/30">
-                              <td className="py-2.5 px-5 font-medium text-white whitespace-nowrap">
-                                {item.name}
-                              </td>
-                              <td className="py-2.5 px-4 text-zinc-300 whitespace-nowrap">{item.category}</td>
-                              <td className="py-2.5 px-4 text-zinc-200 whitespace-nowrap">{item.rarity}</td>
-                              <td className="py-2.5 px-4 font-mono text-[11px] text-zinc-400 max-w-xs truncate">
-                                {item.templateId}
-                              </td>
-                              <td className="py-2.5 px-5 text-right whitespace-nowrap space-x-2">
-                                {targetSlot && (
-                                  <button
-                                    type="button"
-                                    disabled={vaultBusy || isEquipped}
-                                    onClick={() =>
-                                      void mutateVault(
-                                        '/api/vault/equip',
-                                        { slot: targetSlot, templateId: item.templateId },
-                                        `Equipped ${item.name}.`,
-                                      )
-                                    }
-                                    className={`px-2.5 py-1 rounded text-xs font-medium ${
-                                      isEquipped
-                                        ? 'bg-white/10 border border-white/30 text-white'
-                                        : 'border border-zinc-800 bg-zinc-950 hover:bg-zinc-900 text-zinc-200'
-                                    }`}
-                                  >
-                                    {isEquipped ? 'Equipped' : 'Equip'}
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  disabled={vaultBusy}
-                                  onClick={() =>
-                                    void mutateVault(
-                                      '/api/vault/revoke',
-                                      { templateId: item.templateId },
-                                      `Removed ${item.name} from Locker.`,
-                                    )
-                                  }
-                                  title="Remove from Locker"
-                                  className="inline-flex items-center p-1.5 rounded border border-zinc-800 hover:border-red-900/70 hover:text-red-300 text-zinc-400"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                {!showGrantedOnly ? (
+                  <>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-400 bg-zinc-950/30">
+                            <th className="py-2.5 px-5 font-medium">Cosmetic (.PNG)</th>
+                            <th className="py-2.5 px-4 font-medium">Category</th>
+                            <th className="py-2.5 px-4 font-medium">Rarity / Series</th>
+                            <th className="py-2.5 px-4 font-medium">Season</th>
+                            <th className="py-2.5 px-4 font-medium">Template ID</th>
+                            <th className="py-2.5 px-5 font-medium text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-zinc-800/70 text-xs">
+                          {lockerCatalogLoading && lockerCatalogItems.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="py-8 text-center text-zinc-400">
+                                Loading live Fortnite-API &amp; Fortnite.gg PNG catalog...
                               </td>
                             </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                          ) : lockerCatalogItems.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="py-8 text-center text-zinc-400">
+                                No cosmetics match your category, season, or search filter.
+                              </td>
+                            </tr>
+                          ) : (
+                            lockerCatalogItems.map((item, idx) => {
+                              const targetSlot = CATEGORY_TO_SLOT[item.category];
+                              const owned = isCosmeticOwned(
+                                ownedTemplateIds,
+                                item.templateId,
+                                unlockAllActive,
+                              );
+                              const isEquipped =
+                                Boolean(targetSlot) &&
+                                vault?.equipped[targetSlot!]?.toLowerCase() === item.templateId.toLowerCase();
+                              const imgSrc = item.iconUrl || item.fallbackIconUrl || '';
+                              return (
+                                <tr key={`${item.templateId}-${idx}`} className="hover:bg-zinc-900/30">
+                                  <td className="py-2 px-5 font-medium text-white">
+                                    <div className="flex items-center gap-3 min-w-[210px]">
+                                      <div className="w-10 h-10 shrink-0 rounded border border-zinc-800 bg-black flex items-center justify-center overflow-hidden p-0.5">
+                                        {imgSrc ? (
+                                          <img
+                                            src={imgSrc}
+                                            alt={item.name}
+                                            loading="lazy"
+                                            className="w-full h-full object-contain"
+                                          />
+                                        ) : (
+                                          <span className="text-[10px] font-mono text-zinc-600">PNG</span>
+                                        )}
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span className="truncate max-w-[200px]">{item.name}</span>
+                                          {item.exclusive && (
+                                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-[10px] font-mono text-amber-300">
+                                              {item.ogReason || 'OG / EXCLUSIVE'}
+                                            </span>
+                                          )}
+                                          {item.styleCount > 0 && (
+                                            <span className="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] font-mono text-zinc-300">
+                                              {item.styleCount} Styles
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="py-2 px-4 text-zinc-300 whitespace-nowrap">{item.category}</td>
+                                  <td className="py-2 px-4 text-zinc-200 whitespace-nowrap capitalize">
+                                    {item.series || item.rarity}
+                                  </td>
+                                  <td className="py-2 px-4 text-zinc-400 whitespace-nowrap">
+                                    {item.seasonNum > 0 ? `S${item.seasonNum}` : '—'}
+                                  </td>
+                                  <td className="py-2 px-4 font-mono text-[11px] text-zinc-400 max-w-xs truncate">
+                                    {item.templateId}
+                                  </td>
+                                  <td className="py-2 px-5 text-right whitespace-nowrap space-x-2">
+                                    {targetSlot && (
+                                      <button
+                                        type="button"
+                                        disabled={vaultBusy || isEquipped}
+                                        onClick={() =>
+                                          void mutateVault(
+                                            '/api/vault/equip',
+                                            { slot: targetSlot, templateId: item.templateId },
+                                            `Equipped ${item.name}.`,
+                                          )
+                                        }
+                                        className={`px-2.5 py-1 rounded text-xs font-medium ${
+                                          isEquipped
+                                            ? 'bg-white/10 border border-white/30 text-white'
+                                            : 'border border-zinc-800 bg-zinc-950 hover:bg-zinc-900 text-zinc-200'
+                                        }`}
+                                      >
+                                        {isEquipped ? 'Equipped' : 'Equip'}
+                                      </button>
+                                    )}
+                                    {owned ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded border border-emerald-500/30 bg-emerald-500/10 text-[11px] text-emerald-300">
+                                        <Check className="w-3 h-3" />
+                                        Owned
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={vaultBusy}
+                                        onClick={() =>
+                                          void mutateVault(
+                                            '/api/vault/grant',
+                                            { templateId: item.templateId, name: item.name },
+                                            `Granted ${item.name} to Locker.`,
+                                          )
+                                        }
+                                        className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold"
+                                      >
+                                        + Grant
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="px-5 py-3 border-t border-zinc-800 flex items-center justify-between text-xs text-zinc-400 bg-zinc-950/60">
+                      <span>
+                        Showing page <strong className="text-white">{lockerCatalogPage}</strong> of{' '}
+                        <strong className="text-white">{lockerCatalogTotalPages}</strong> (
+                        {lockerCatalogTotal.toLocaleString()} released items)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={lockerCatalogPage <= 1 || lockerCatalogLoading}
+                          onClick={() => setLockerCatalogPage((p) => Math.max(1, p - 1))}
+                          className="px-3 py-1 rounded border border-zinc-800 bg-black hover:bg-zinc-900 disabled:opacity-40 text-zinc-200"
+                        >
+                          Prev
+                        </button>
+                        <button
+                          type="button"
+                          disabled={lockerCatalogPage >= lockerCatalogTotalPages || lockerCatalogLoading}
+                          onClick={() => setLockerCatalogPage((p) => Math.min(lockerCatalogTotalPages, p + 1))}
+                          className="px-3 py-1 rounded border border-zinc-800 bg-black hover:bg-zinc-900 disabled:opacity-40 text-zinc-200"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-400 bg-zinc-950/30">
+                          <th className="py-2.5 px-5 font-medium">Cosmetic</th>
+                          <th className="py-2.5 px-4 font-medium">Category</th>
+                          <th className="py-2.5 px-4 font-medium">Rarity</th>
+                          <th className="py-2.5 px-4 font-medium">Template ID</th>
+                          <th className="py-2.5 px-5 font-medium text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-800/70 text-xs">
+                        {filteredLockerItems.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="py-8 text-center text-zinc-400">
+                              No granted Locker items match your current filter.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredLockerItems.map((item, idx) => {
+                            const targetSlot = CATEGORY_TO_SLOT[item.category];
+                            const isEquipped =
+                              Boolean(targetSlot) &&
+                              vault?.equipped[targetSlot!]?.toLowerCase() === item.templateId.toLowerCase();
+                            return (
+                              <tr key={`${item.templateId}-${idx}`} className="hover:bg-zinc-900/30">
+                                <td className="py-2.5 px-5 font-medium text-white whitespace-nowrap">
+                                  <div className="flex items-center gap-2.5">
+                                    {item.iconUrl && (
+                                      <img
+                                        src={item.iconUrl}
+                                        alt={item.name}
+                                        loading="lazy"
+                                        className="w-8 h-8 rounded border border-zinc-800 bg-black object-contain p-0.5"
+                                      />
+                                    )}
+                                    <span>{item.name}</span>
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-4 text-zinc-300 whitespace-nowrap">{item.category}</td>
+                                <td className="py-2.5 px-4 text-zinc-200 whitespace-nowrap">{item.rarity}</td>
+                                <td className="py-2.5 px-4 font-mono text-[11px] text-zinc-400 max-w-xs truncate">
+                                  {item.templateId}
+                                </td>
+                                <td className="py-2.5 px-5 text-right whitespace-nowrap space-x-2">
+                                  {targetSlot && (
+                                    <button
+                                      type="button"
+                                      disabled={vaultBusy || isEquipped}
+                                      onClick={() =>
+                                        void mutateVault(
+                                          '/api/vault/equip',
+                                          { slot: targetSlot, templateId: item.templateId },
+                                          `Equipped ${item.name}.`,
+                                        )
+                                      }
+                                      className={`px-2.5 py-1 rounded text-xs font-medium ${
+                                        isEquipped
+                                          ? 'bg-white/10 border border-white/30 text-white'
+                                          : 'border border-zinc-800 bg-zinc-950 hover:bg-zinc-900 text-zinc-200'
+                                      }`}
+                                    >
+                                      {isEquipped ? 'Equipped' : 'Equip'}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={vaultBusy}
+                                    onClick={() =>
+                                      void mutateVault(
+                                        '/api/vault/revoke',
+                                        { templateId: item.templateId },
+                                        `Removed ${item.name} from Locker.`,
+                                      )
+                                    }
+                                    title="Remove from Locker"
+                                    className="inline-flex items-center p-1.5 rounded border border-zinc-800 hover:border-red-900/70 hover:text-red-300 text-zinc-400"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
 
               {/* 24h ProjectR-ShopAI + STW Missions */}
@@ -2281,7 +3028,7 @@ export default function App() {
                       const isEquipped =
                         Boolean(targetSlot) &&
                         Boolean(vault?.equipped[targetSlot!]) &&
-                        isTemplateIdMatch(vault!.equipped[targetSlot!], offer.templateId);
+                        isTemplateIdMatch(vault?.equipped[targetSlot!] || '', offer.templateId);
                       return (
                         <div
                           key={offer.offerId}

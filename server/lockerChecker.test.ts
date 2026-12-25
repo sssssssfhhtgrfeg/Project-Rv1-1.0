@@ -3,10 +3,12 @@ import test from 'node:test';
 import {
   detectExclusive,
   formatSeasonFilterLabel,
+  getChapterSpritesCatalog,
   isInternalEmoteSubAsset,
   isInternalIconlessAsset,
   matchesSeasonFilter,
   normalizeSeasonFilter,
+  queryCosmeticCatalog,
   type CosmeticMetadata,
 } from './lockerChecker.ts';
 import { getFortniteGgPngForId, resolveCosmeticPngUrl } from './fortniteAssets.ts';
@@ -46,6 +48,10 @@ test('detectExclusive accepts verified intrinsic exclusives across all categorie
     'CID_095_Athena_Commando_M_Founder',
     'CID_096_Athena_Commando_F_Founder',
     'FounderUmbrella',
+    'Umbrella_Season36',
+    'Umbrella_CloudPuff',
+    'Umbrella_BlazePuff',
+    'Umbrella_BubblePuff',
     'EID_Floss',
     'EID_TakeTheL',
     'EID_KPopDance03',
@@ -56,22 +62,35 @@ test('detectExclusive accepts verified intrinsic exclusives across all categorie
   }
 });
 
-test('detectExclusive detects exclusive edit styles without flagging unstyled base items', () => {
-  assert.equal(detectExclusive('CID_030_Athena_Commando_M_Halloween').exclusive, false);
+test('detectExclusive includes cosmetics with rare/OG non-returning edit styles even without variant tags', () => {
+  assert.deepEqual(detectExclusive('CID_030_Athena_Commando_M_Halloween'), {
+    exclusive: true,
+    reason: 'PURPLE GLOW STYLE',
+  });
   assert.equal(
     detectExclusive('CID_030_Athena_Commando_M_Halloween', 'Skull Trooper', ['ClothingColor.Mat1']).reason,
     'PURPLE GLOW (OG 2017)',
   );
-  assert.equal(detectExclusive('CID_029_Athena_Commando_F_Halloween').exclusive, false);
+  assert.deepEqual(detectExclusive('CID_029_Athena_Commando_F_Halloween'), {
+    exclusive: true,
+    reason: 'PINK GHOUL STYLE',
+  });
   assert.equal(
     detectExclusive('CID_029_Athena_Commando_F_Halloween', 'Ghoul Trooper', ['Material.Mat3']).reason,
     'PINK GHOUL (OG 2017)',
   );
-  assert.equal(detectExclusive('CID_028_Athena_Commando_F').exclusive, false);
+  assert.deepEqual(detectExclusive('CID_028_Athena_Commando_F'), {
+    exclusive: true,
+    reason: 'OG BLACK & GOLD STYLE',
+  });
   assert.equal(
     detectExclusive('CID_028_Athena_Commando_F', 'Renegade Raider', ['Material.Mat3']).reason,
     'BLACK & GOLD (OG S1)',
   );
+  assert.deepEqual(detectExclusive('CID_017_Athena_Commando_M'), {
+    exclusive: true,
+    reason: 'OG BLACK & GOLD STYLE',
+  });
   assert.equal(
     detectExclusive('CID_017_Athena_Commando_M', 'Aerial Assault Trooper', ['Parts.Stage2']).reason,
     'BLACK & GOLD (OG S1)',
@@ -84,7 +103,10 @@ test('detectExclusive detects exclusive edit styles without flagging unstyled ba
     detectExclusive('CID_547_Athena_Commando_F_Meteorwoman', 'The Paradigm', ['Material.Mat3']).reason,
     'REALITY WARRIOR (OG SX)',
   );
-  assert.equal(detectExclusive('CID_315_Athena_Commando_M_TeriyakiFish').exclusive, false);
+  assert.deepEqual(detectExclusive('CID_315_Athena_Commando_M_TeriyakiFish'), {
+    exclusive: true,
+    reason: 'WORLD CUP 2019 STYLE',
+  });
   assert.equal(
     detectExclusive('CID_315_Athena_Commando_M_TeriyakiFish', 'Fishstick', ['Parts.Stage3']).reason,
     'WORLD CUP 2019 STYLE',
@@ -99,7 +121,7 @@ test('detectExclusive detects exclusive edit styles without flagging unstyled ba
   );
 });
 
-test('detectExclusive rejects former false positives and returning shop skins', () => {
+test('detectExclusive rejects false positives, ranked tier umbrellas, and standard returning shop skins', () => {
   const nonExclusives: Array<[string, string]> = [
     ['Backpack_AquaPeony', 'Peony'],
     ['Backpack_BoneMarrow', 'Bone Marrow'],
@@ -110,7 +132,9 @@ test('detectExclusive rejects former false positives and returning shop skins', 
     ['Character_FlossYawn', 'Snow Miku'],
     ['Character_CanineCronutDig', 'CHROMAKOPIAN'],
     ['Emoji_Skulltrooper', 'Skull Trooper Emoji'],
-    ['CID_028_Athena_Commando_F', 'Renegade Raider'],
+    ['CID_509_Athena_Commando_F_Aura', 'Aura'],
+    ['Umbrella_Bronze', 'Ranker Bronze Umbrella'],
+    ['Umbrella_Gold', 'Ranker Gold Umbrella'],
   ];
   for (const [id, name] of nonExclusives) {
     assert.equal(detectExclusive(id, name).exclusive, false, `Unexpected exclusive for ${id} (${name})`);

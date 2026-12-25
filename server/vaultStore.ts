@@ -1,10 +1,27 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+export type SpriteMasteryStatus = 'uncollected' | 'collected' | 'fully_mastered';
+
 export interface LockerItem {
   templateId: string;
   name: string;
-  category: 'Outfit' | 'Back Bling' | 'Pickaxe' | 'Glider' | 'Emote' | 'Wrap' | 'Kicks' | 'Vehicle' | 'Instrument' | 'Other';
+  category:
+    | 'Outfit'
+    | 'Back Bling'
+    | 'Pickaxe'
+    | 'Glider'
+    | 'Emote'
+    | 'Wrap'
+    | 'Kicks'
+    | 'Sidekick'
+    | 'Vehicle'
+    | 'Instrument'
+    | 'Jam Track'
+    | 'LEGO'
+    | 'Fall Guys'
+    | 'Sprite'
+    | 'Other';
   rarity: 'Common' | 'Uncommon' | 'Rare' | 'Epic' | 'Legendary' | 'Icon' | 'Marvel' | 'Gaming';
   seasonAdded: string;
   grantedAt: string;
@@ -20,6 +37,10 @@ export interface EquippedLoadout {
   wrap: string;
   shoes: string;
   vehicle: string;
+  companion?: string;
+  instrument?: string;
+  jamTrack?: string;
+  sprite?: string;
 }
 
 export interface ShopCatalogOffer {
@@ -72,6 +93,7 @@ export interface PortalVaultState {
   updatedAt: string;
   stats: PlayerCareerStats;
   equipped: EquippedLoadout;
+  spriteProgress?: Record<string, SpriteMasteryStatus>;
   grantedItems: LockerItem[];
   shopRotationId: string;
   shopRotatedAt: string;
@@ -539,10 +561,12 @@ export function canonicalizeTemplateId(raw: string): string {
   if (!trimmed) return '';
   if (trimmed.includes(':')) return trimmed;
   const upper = trimmed.toUpperCase();
-  if (upper.startsWith('CID_')) return `AthenaCharacter:${trimmed}`;
-  if (upper.startsWith('BID_')) return `AthenaBackpack:${trimmed}`;
+  if (upper.startsWith('CID_') || upper.startsWith('CHARACTER_')) return `AthenaCharacter:${trimmed}`;
+  if (upper.startsWith('BID_') || upper.startsWith('BACKPACK_')) return `AthenaBackpack:${trimmed}`;
+  if (upper.startsWith('COMPANION_')) return `CosmeticCompanion:${trimmed}`;
+  if (upper.startsWith('PETID_')) return `AthenaPet:${trimmed}`;
   if (upper.startsWith('PICKAXE_')) return `AthenaPickaxe:${trimmed}`;
-  if (upper.startsWith('GLIDER_')) return `AthenaGlider:${trimmed}`;
+  if (upper.startsWith('GLIDER_') || upper.startsWith('UMBRELLA_')) return `AthenaGlider:${trimmed}`;
   if (upper.startsWith('EID_')) return `AthenaDance:${trimmed}`;
   if (upper.startsWith('WRAP_')) return `AthenaItemWrap:${trimmed}`;
   if (upper.startsWith('SHOES_')) return `CosmeticShoes:${trimmed}`;
@@ -550,6 +574,8 @@ export function canonicalizeTemplateId(raw: string): string {
   if (upper.startsWith('WHEEL_')) return `VehicleCosmetics_Wheel:${trimmed}`;
   if (upper.startsWith('SPARKS_')) return `SparksGuitar:${trimmed}`;
   if (upper.startsWith('JAMTRACK_')) return `SparksSong:${trimmed}`;
+  if (upper.startsWith('JIDO_')) return `JunoOutfitStyle:${trimmed}`;
+  if (upper.startsWith('BEAN_')) return `BeanOutfit:${trimmed}`;
   return trimmed;
 }
 
@@ -612,13 +638,19 @@ export function inferCategoryFromTemplateId(templateId: string): LockerItem['cat
   const prefix = templateId.split(':')[0] || '';
   if (prefix === 'AthenaCharacter') return 'Outfit';
   if (prefix === 'AthenaBackpack') return 'Back Bling';
+  if (prefix === 'CosmeticCompanion' || prefix === 'AthenaPet' || prefix === 'AthenaPetCarrier') {
+    return 'Sidekick';
+  }
   if (prefix === 'AthenaPickaxe') return 'Pickaxe';
   if (prefix === 'AthenaGlider') return 'Glider';
   if (prefix === 'AthenaDance') return 'Emote';
   if (prefix === 'AthenaItemWrap') return 'Wrap';
   if (prefix === 'CosmeticShoes') return 'Kicks';
   if (prefix.startsWith('VehicleCosmetics')) return 'Vehicle';
+  if (prefix === 'SparksSong') return 'Jam Track';
   if (prefix.startsWith('Sparks')) return 'Instrument';
+  if (prefix.startsWith('Juno')) return 'LEGO';
+  if (prefix === 'BeanOutfit') return 'Fall Guys';
   return 'Other';
 }
 
@@ -746,6 +778,16 @@ function createDefaultVault(): PortalVaultState {
       wrap: 'AthenaItemWrap:Wrap_201_CatBurglar',
       shoes: 'CosmeticShoes:Shoes_AtlasBrightAttire',
       vehicle: 'AthenaBackpack:BID_619_Turbo',
+      companion: 'CosmeticCompanion:Companion_AutoMeow',
+      instrument: 'SparksGuitar:Sparks_AgarBelly_Guitar',
+      jamTrack: 'SparksSong:sid_placeholder_649',
+      sprite: 'sprite_air',
+    },
+    spriteProgress: {
+      sprite_air: 'fully_mastered',
+      sprite_water: 'fully_mastered',
+      sprite_earth: 'fully_mastered',
+      sprite_fire: 'fully_mastered',
     },
     grantedItems: [...STARTER_LOCKER_ITEMS],
     ...shop,
@@ -887,7 +929,21 @@ export function equipVaultItem(
   actor = 'Web Portal',
 ): PortalVaultState {
   return updateVault((v) => {
-    v.equipped[slot] = canonicalizeTemplateId(templateId);
+    v.equipped[slot] = slot === 'sprite' ? templateId.trim() : canonicalizeTemplateId(templateId);
+  }, actor);
+}
+
+export function setVaultSpriteProgress(
+  spriteIds: string[],
+  status: SpriteMasteryStatus,
+  actor = 'Web Portal',
+): PortalVaultState {
+  return updateVault((v) => {
+    if (!v.spriteProgress) v.spriteProgress = {};
+    for (const id of spriteIds) {
+      const clean = id.trim();
+      if (clean) v.spriteProgress[clean] = status;
+    }
   }, actor);
 }
 

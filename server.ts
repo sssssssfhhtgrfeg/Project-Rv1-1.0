@@ -32,13 +32,18 @@ import {
   normalizeDeviceId,
   revokeVaultItem,
   rotateVaultShop,
+  setVaultSpriteProgress,
   updateVault,
   type EquippedLoadout,
+  type SpriteMasteryStatus,
 } from './server/vaultStore.ts';
 import {
+  CH6_8_SPRITES_ROSTER,
   buildVaultAthenaProfile,
+  getChapterSpritesCatalog,
   getCosmeticCacheStats,
   getCosmeticIndex,
+  queryCosmeticCatalog,
   renderLockerCollage,
   syncVaultAthenaFile,
   type LockerCategoryFilter,
@@ -876,13 +881,38 @@ function enrichVaultWithIcons(vault: ReturnType<typeof getVault>) {
   };
 }
 
+function buildSpritePayload(vault: ReturnType<typeof getVault>) {
+  const sprites = getChapterSpritesCatalog(vault.spriteProgress || {}, vault.progressionMode);
+  let collected = 0;
+  let fullyMastered = 0;
+  for (const s of sprites) {
+    if (s.status === 'collected') collected += 1;
+    if (s.status === 'fully_mastered') {
+      collected += 1;
+      fullyMastered += 1;
+    }
+  }
+  return {
+    sprites,
+    spriteSummary: {
+      total: sprites.length,
+      collected,
+      fullyMastered,
+      unlockAllActive: vault.progressionMode === 'unlock_all',
+    },
+  };
+}
+
 // Persistent Cloud/Portal Locker & Stats API (works without launching the game)
 app.get('/api/vault', (_req, res) => {
+  const vault = getVault();
+  const spriteData = buildSpritePayload(vault);
   res.json({
-    vault: enrichVaultWithIcons(getVault()),
+    vault: enrichVaultWithIcons(vault),
     stwMissions: STW_MISSIONS,
     gatewayStatus: getBotGatewayStatus(),
     cacheStats: getCosmeticCacheStats(),
+    ...spriteData,
   });
 });
 
@@ -909,7 +939,7 @@ app.post('/api/vault/mode', (req, res) => {
     }
   }, 'Web Portal');
   void syncVaultAthenaFile().catch(() => {});
-  res.json({ ok: true, vault });
+  res.json({ ok: true, vault: enrichVaultWithIcons(vault), ...buildSpritePayload(vault) });
 });
 
 app.get('/api/vault/athena', async (req, res) => {
@@ -1109,6 +1139,10 @@ app.post('/api/vault/equip', (req, res) => {
     'wrap',
     'shoes',
     'vehicle',
+    'companion',
+    'instrument',
+    'jamTrack',
+    'sprite',
   ];
   if (!validSlots.includes(slot) || !templateId) {
     res.status(400).json({ error: 'Invalid loadout slot or templateId.' });
@@ -1116,6 +1150,102 @@ app.post('/api/vault/equip', (req, res) => {
   }
   const vault = equipVaultItem(slot, templateId, 'Web Portal');
   res.json({ ok: true, vault });
+});
+
+app.post('/api/vault/sprites', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (!hasExactJsonKeys(req.body, ['spriteId', 'all', 'status'])) {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const statusRaw = typeof req.body.status === 'string' ? req.body.status : '';
+  if (!['uncollected', 'collected', 'fully_mastered'].includes(statusRaw)) {
+    res.status(400).json({ error: 'Invalid sprite status.' });
+    return;
+  }
+  const status = statusRaw as SpriteMasteryStatus;
+  const current = getVault();
+  if (current.progressionMode === 'unlock_all' && status !== 'fully_mastered') {
+    res.status(400).json({
+      error:
+        'Unlock All is active — all Chapter 6–8 Sprites are automatically Fully Mastered. Switch to Progression mode to customize individual Sprites.',
+      vault: current,
+    });
+    return;
+  }
+
+  let targetIds: string[] = [];
+  if (req.body.all === true) {
+    targetIds = CH6_8_SPRITES_ROSTER.map((s) => s.id);
+  } else if (typeof req.body.spriteId === 'string') {
+    const found = CH6_8_SPRITES_ROSTER.find((s) => s.id === req.body.spriteId);
+    if (!found) {
+      res.status(404).json({ error: 'Sprite not found in Chapter 6–8 roster.' });
+      return;
+    }
+    targetIds = [found.id];
+  } else {
+    res.status(400).json({ error: 'Specify spriteId or all: true.' });
+    return;
+  }
+
+  const vault = setVaultSpriteProgress(targetIds, status, 'Web Portal');
+  const spriteData = buildSpritePayload(vault);
+  res.json({ ok: true, vault: enrichVaultWithIcons(vault), ...spriteData });
+});
+
+app.get('/api/locker/catalog', async (req, res) => {
+  try {
+    const rawCat = typeof req.query['category'] === 'string' ? req.query['category'] : 'all';
+    const rawSeason = typeof req.query['season'] === 'string' ? req.query['season'] : 'all';
+    const rawSearch = typeof req.query['search'] === 'string' ? req.query['search'] : '';
+    const exclusivesOnly = req.query['exclusivesOnly'] === 'true' || req.query['exclusivesOnly'] === '1';
+    const rawSort = typeof req.query['sort'] === 'string' ? req.query['sort'] : 'rarity';
+    const page = Number(req.query['page'] || 1);
+    const limit = Number(req.query['limit'] || 48);
+
+    const allowedCats = new Set<LockerCategoryFilter>([
+      'all',
+      'exclusives',
+      'outfits',
+      'back_blings',
+      'pickaxes',
+      'gliders',
+      'emotes',
+      'wraps',
+      'kicks',
+      'sidekicks',
+      'vehicles',
+      'instruments',
+      'jam_tracks',
+      'lego',
+      'fall_guys',
+      'sprites',
+      'extras',
+    ]);
+    const allowedSorts = new Set<LockerSortMode>(['rarity', 'price', 'season', 'alphabetical']);
+
+    const result = await queryCosmeticCatalog({
+      category: allowedCats.has(rawCat as LockerCategoryFilter)
+        ? (rawCat as LockerCategoryFilter)
+        : 'all',
+      season: rawSeason,
+      search: rawSearch,
+      exclusivesOnly,
+      sort: allowedSorts.has(rawSort as LockerSortMode) ? (rawSort as LockerSortMode) : 'rarity',
+      page,
+      limit,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to query cosmetic catalog.',
+    });
+  }
 });
 
 app.get('/api/locker/cache-status', (_req, res) => {
@@ -1167,8 +1297,13 @@ app.post('/api/locker/render', async (req, res) => {
       'emotes',
       'wraps',
       'kicks',
+      'sidekicks',
       'vehicles',
+      'instruments',
       'jam_tracks',
+      'lego',
+      'fall_guys',
+      'sprites',
       'extras',
     ];
     const sorts = ['rarity', 'price', 'season', 'alphabetical'];
@@ -1212,8 +1347,13 @@ app.post('/api/locker/render', async (req, res) => {
       'emotes',
       'wraps',
       'kicks',
+      'sidekicks',
       'vehicles',
+      'instruments',
       'jam_tracks',
+      'lego',
+      'fall_guys',
+      'sprites',
       'extras',
     ]);
     const rawCat = String(body['category'] || 'all') as LockerCategoryFilter;
