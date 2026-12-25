@@ -1,9 +1,9 @@
 export const RELEASE_VERSION = 'V3.0.0';
 export const RELEASE_BUILD_DATE = '2026.03.00';
 
-export const ONLINE_SITE_URL = 'https://sssssssfhhtgrfeg.github.io/Project-RV1/';
-export const OFFLINE_SITE_URL = 'https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/';
-export const GITHUB_REPO_URL = 'https://github.com/sssssssfhhtgrfeg/Project-RV1';
+export const ONLINE_SITE_URL = 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/';
+export const OFFLINE_SITE_URL = 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/';
+export const GITHUB_REPO_URL = 'https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0';
 
 export interface ProjectSiteLink {
   id: 'online_site' | 'offline_site' | 'github_repo';

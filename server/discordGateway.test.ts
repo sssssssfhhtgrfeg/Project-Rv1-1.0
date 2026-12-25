@@ -191,8 +191,8 @@ test('isOwnerOnlyCommand and isStrictOwnerDiscordUser enforce strict owner allow
 test('runCommandAgainstVault handles sites, dataminer, owner overview, and input validation', () => {
   const sites = runCommandAgainstVault('sites', [], 'tester');
   assert.match(sites.title, /Static Sites & Releases/);
-  assert.match(sites.description, /sssssssfhhtgrfeg\.github\.io\/Project-RV1\//);
-  assert.match(sites.description, /sssssssfhhtgrfeg\.github\.io\/Project-RV1\/offline\//);
+  assert.match(sites.description, /sssssssfhhtgrfeg\.github\.io\/Project-Rv1-1\.0\//);
+  assert.match(sites.description, /sssssssfhhtgrfeg\.github\.io\/Project-Rv1-1\.0\/offline\//);
   assert.doesNotMatch(sites.description, /\/dev\b|ais-dev|DevCommandCenter/i);
 
   const dataminer = runCommandAgainstVault('dataminer', [], 'tester');

@@ -17,9 +17,9 @@ test('PROJECT_SITES includes clean static Online Site, Offline Site, and GitHub 
   const ids = PROJECT_SITES.map((s) => s.id);
   assert.deepEqual(ids, ['online_site', 'offline_site', 'github_repo']);
 
-  assert.equal(ONLINE_SITE_URL, 'https://sssssssfhhtgrfeg.github.io/Project-RV1/');
-  assert.equal(OFFLINE_SITE_URL, 'https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/');
-  assert.equal(GITHUB_REPO_URL, 'https://github.com/sssssssfhhtgrfeg/Project-RV1');
+  assert.equal(ONLINE_SITE_URL, 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/');
+  assert.equal(OFFLINE_SITE_URL, 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/');
+  assert.equal(GITHUB_REPO_URL, 'https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0');
 
   for (const site of PROJECT_SITES) {
     assert.ok(site.shortLabel.length > 0 && site.shortLabel.length <= 16);
@@ -42,8 +42,8 @@ test('isLocalEndpoint distinguishes local/file URLs from hosted HTTPS portals', 
 });
 
 test('getDisplayHost preserves meaningful static site paths', () => {
-  assert.equal(getDisplayHost(ONLINE_SITE_URL), 'sssssssfhhtgrfeg.github.io/Project-RV1');
-  assert.equal(getDisplayHost(OFFLINE_SITE_URL), 'sssssssfhhtgrfeg.github.io/Project-RV1/offline');
+  assert.equal(getDisplayHost(ONLINE_SITE_URL), 'sssssssfhhtgrfeg.github.io/Project-Rv1-1.0');
+  assert.equal(getDisplayHost(OFFLINE_SITE_URL), 'sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline');
 });
 
 test('RELEASE_HIGHLIGHTS documents Creative 1.0, asset scanning/vaults, and updater/AI/voice', () => {

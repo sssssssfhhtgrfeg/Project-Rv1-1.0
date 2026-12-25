@@ -10,9 +10,9 @@
 ![Platforms](https://img.shields.io/badge/Platforms-Win%20%7C%20Mac%20%7C%20Linux%20%7C%20Chromebook%20%7C%20Consoles-10b981?style=for-the-badge)
 
 ### 🔗 Sites & Portals (Zero-Backend Static Hosting)
-- **Online Site:** [sssssssfhhtgrfeg.github.io/Project-RV1](https://sssssssfhhtgrfeg.github.io/Project-RV1/) *(Links straight to Offline Site)*
-- **Offline Standalone Site:** [sssssssfhhtgrfeg.github.io/Project-RV1/offline](https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/) *(Also works straight from disk via `public/offline/index.html`, links straight back to Online Site)*
-- **GitHub Repository & Releases:** [github.com/sssssssfhhtgrfeg/Project-RV1](https://github.com/sssssssfhhtgrfeg/Project-RV1)
+- **Online Site:** [sssssssfhhtgrfeg.github.io/Project-Rv1-1.0](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/) *(Links straight to Offline Site)*
+- **Offline Standalone Site:** [sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/) *(Also works straight from disk via `public/offline/index.html`, links straight back to Online Site)*
+- **GitHub Repository & Releases:** [github.com/sssssssfhhtgrfeg/Project-Rv1-1.0](https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0)
 - **No Backend Required for Either Site:** Both sites are pure static builds deployed via GitHub Pages (`.github/workflows/deploy_pages.yml`). You never need to run a web server off your backend just to open them.
 
 > [!TIP]
@@ -35,8 +35,8 @@
 
 | Mode / Site | Default Endpoint | Storage | What It's For |
 | :--- | :--- | :--- | :--- |
-| **Online Site (Static Portal)** | [https://sssssssfhhtgrfeg.github.io/Project-RV1/](https://sssssssfhhtgrfeg.github.io/Project-RV1/) | Static (zero backend) | Clean hosted online portal with downloads, guides, and direct switch to the Offline Site. |
-| **Offline Site (Standalone Static)** | [https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/](https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/) | Browser `localStorage` | Works 100% offline from GitHub Pages or disk (`public/offline/index.html`), links straight back to Online Site. |
+| **Online Site (Static Portal)** | [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/) | Static (zero backend) | Clean hosted online portal with downloads, guides, and direct switch to the Offline Site. |
+| **Offline Site (Standalone Static)** | [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/) | Browser `localStorage` | Works 100% offline from GitHub Pages or disk (`public/offline/index.html`), links straight back to Online Site. |
 | **Offline Single-Player (Game Backend)** | `http://127.0.0.1:3551` • `ws://127.0.0.1:3552` | `ProjectR_Data/offline_vault.redb` | Zero-internet solo gameplay, lockers, Creative 1.0 islands, STW, and bot lobbies. |
 | **Online Multiplayer / LAN (Game Backend)** | `http://<HOST_IP>:3551` • `ws://<HOST_IP>:3552` | `ProjectR_Data/online_vault.redb` | Testing parties, shared Creative hubs, XMPP presence, and matches with friends. |
 | **Match & Creative Server (UDP)** | `127.0.0.1:7777` (`60 Hz`) | In-memory | Local/LAN BR match phases, Creative Hub/minigame loop, storm shrinking & AI bots. |
@@ -46,8 +46,8 @@
 ## 🚀 Quickstart (V3.0.0)
 
 1. **Open Either Static Site (No Backend Needed)**:
-   - **Online Site:** [https://sssssssfhhtgrfeg.github.io/Project-RV1/](https://sssssssfhhtgrfeg.github.io/Project-RV1/)
-   - **Offline Site:** [https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/](https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/) (or double-click `public/offline/index.html` locally)
+   - **Online Site:** [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/)
+   - **Offline Site:** [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/) (or double-click `public/offline/index.html` locally)
    - Both sites include direct links to switch back and forth.
 2. **Copy Safe Config Templates for Gameplay**:
    ```powershell

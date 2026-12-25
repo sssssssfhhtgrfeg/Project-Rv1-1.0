@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = "Stop"
 function Assert-LastExit($step) { if ($LASTEXITCODE -ne 0) { throw "$step failed with exit code $LASTEXITCODE" } }
 
-Write-Host "=== Building Project-RV1 ($Version | Build $BuildNumber) ===" -ForegroundColor Cyan
+Write-Host "=== Building Project-Rv1-1.0 ($Version | Build $BuildNumber) ===" -ForegroundColor Cyan
 
 # 1. Rust workspace (Release)
 cargo build --release --workspace

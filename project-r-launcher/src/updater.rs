@@ -10,7 +10,7 @@ use std::time::Duration;
 
 pub const PROJECTR_RELEASE_TAG: &str = "V.01.20";
 pub const GITHUB_LATEST_RELEASE_API: &str =
-    "https://api.github.com/repos/sssssssfhhtgrfeg/Project-RV1/releases/latest";
+    "https://api.github.com/repos/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/latest";
 
 const MAX_CHECKSUM_FILE_BYTES: usize = 1024 * 1024;
 const MAX_UPDATE_ARCHIVE_BYTES: usize = 512 * 1024 * 1024;
@@ -391,7 +391,7 @@ pub fn evaluate_release_payload(
         payload.html_url.clone()
     } else {
         format!(
-            "https://github.com/sssssssfhhtgrfeg/Project-RV1/releases/tag/{}",
+            "https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/tag/{}",
             payload.tag_name.trim()
         )
     };
@@ -706,19 +706,19 @@ pub fn verify_updater_self_check() -> Result<(), String> {
     let _ = fs::remove_dir_all(&temp_root);
     let payload = GitHubReleasePayload {
         tag_name: "V.01.21".to_string(),
-        html_url: "https://github.com/sssssssfhhtgrfeg/Project-RV1/releases/tag/V.01.21".to_string(),
+        html_url: "https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/tag/V.01.21".to_string(),
         body: Some("Bug fixes".to_string()),
         prerelease: false,
         draft: false,
         assets: vec![
             GitHubReleaseAsset {
                 name: "ProjectR-Windows-x64.zip".to_string(),
-                browser_download_url: "https://github.com/sssssssfhhtgrfeg/Project-RV1/releases/download/V.01.21/ProjectR-Windows-x64.zip".to_string(),
+                browser_download_url: "https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/download/V.01.21/ProjectR-Windows-x64.zip".to_string(),
                 size: sample_bytes.len() as u64,
             },
             GitHubReleaseAsset {
                 name: "SHA256SUMS.txt".to_string(),
-                browser_download_url: "https://github.com/sssssssfhhtgrfeg/Project-RV1/releases/download/V.01.21/SHA256SUMS.txt".to_string(),
+                browser_download_url: "https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/download/V.01.21/SHA256SUMS.txt".to_string(),
                 size: sums.len() as u64,
             },
         ],
@@ -745,34 +745,34 @@ mod tests {
     fn sample_payload(tag: &str) -> GitHubReleasePayload {
         GitHubReleasePayload {
             tag_name: tag.to_string(),
-            html_url: format!("https://github.com/sssssssfhhtgrfeg/Project-RV1/releases/tag/{tag}"),
+            html_url: format!("https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/tag/{tag}"),
             body: Some("Security & launcher updater improvements".to_string()),
             prerelease: false,
             draft: false,
             assets: vec![
                 GitHubReleaseAsset {
                     name: "ProjectR-Setup-Windows-x64.exe".to_string(),
-                    browser_download_url: format!("https://github.com/sssssssfhhtgrfeg/Project-RV1/releases/download/{tag}/ProjectR-Setup-Windows-x64.exe"),
+                    browser_download_url: format!("https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/download/{tag}/ProjectR-Setup-Windows-x64.exe"),
                     size: 1024,
                 },
                 GitHubReleaseAsset {
                     name: "ProjectR-Windows-x64.zip".to_string(),
-                    browser_download_url: format!("https://github.com/sssssssfhhtgrfeg/Project-RV1/releases/download/{tag}/ProjectR-Windows-x64.zip"),
+                    browser_download_url: format!("https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/download/{tag}/ProjectR-Windows-x64.zip"),
                     size: 2048,
                 },
                 GitHubReleaseAsset {
                     name: "ProjectR-macOS-Universal.tar.gz".to_string(),
-                    browser_download_url: format!("https://github.com/sssssssfhhtgrfeg/Project-RV1/releases/download/{tag}/ProjectR-macOS-Universal.tar.gz"),
+                    browser_download_url: format!("https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/download/{tag}/ProjectR-macOS-Universal.tar.gz"),
                     size: 2048,
                 },
                 GitHubReleaseAsset {
                     name: "ProjectR-Linux-x64.tar.gz".to_string(),
-                    browser_download_url: format!("https://github.com/sssssssfhhtgrfeg/Project-RV1/releases/download/{tag}/ProjectR-Linux-x64.tar.gz"),
+                    browser_download_url: format!("https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/download/{tag}/ProjectR-Linux-x64.tar.gz"),
                     size: 2048,
                 },
                 GitHubReleaseAsset {
                     name: "SHA256SUMS.txt".to_string(),
-                    browser_download_url: format!("https://github.com/sssssssfhhtgrfeg/Project-RV1/releases/download/{tag}/SHA256SUMS.txt"),
+                    browser_download_url: format!("https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/download/{tag}/SHA256SUMS.txt"),
                     size: 512,
                 },
             ],
@@ -828,7 +828,7 @@ mod tests {
     #[test]
     fn validates_trusted_github_urls_only() {
         assert!(is_trusted_release_url(
-            "https://api.github.com/repos/sssssssfhhtgrfeg/Project-RV1/releases/latest"
+            "https://api.github.com/repos/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/latest"
         ));
         assert!(is_trusted_release_url(
             "https://objects.githubusercontent.com/github-production-release-asset-123/foo"

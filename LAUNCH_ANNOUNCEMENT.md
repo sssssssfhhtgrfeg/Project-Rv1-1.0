@@ -1,12 +1,12 @@
-# Project-RV1 `V.01.20` — Release Notes
+# Project-Rv1-1.0 `V.01.20` — Release Notes
 
-Project-RV1 `V.01.20` brings full self-hosted **Fortnite Creative 1.0 (`v7.00`–`v44.10+`)**, opt-in verified launcher updates, and hardened multi-era Fortnite preservation across Rust, C++20, .NET 10, and the web companion portal.
+Project-Rv1-1.0 `V.01.20` brings full self-hosted **Fortnite Creative 1.0 (`v7.00`–`v44.10+`)**, opt-in verified launcher updates, and hardened multi-era Fortnite preservation across Rust, C++20, .NET 10, and the web companion portal.
 
 ## Sites & Links
 
-- **Online Site (Static Host, No Backend Required):** [https://sssssssfhhtgrfeg.github.io/Project-RV1/](https://sssssssfhhtgrfeg.github.io/Project-RV1/)
-- **Offline Standalone Site (Static / Disk, No Backend Required):** [https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/](https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/)
-- **GitHub Repository & Releases:** [https://github.com/sssssssfhhtgrfeg/Project-RV1](https://github.com/sssssssfhhtgrfeg/Project-RV1)
+- **Online Site (Static Host, No Backend Required):** [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/)
+- **Offline Standalone Site (Static / Disk, No Backend Required):** [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/)
+- **GitHub Repository & Releases:** [https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0](https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0)
 
 ## Highlights
 

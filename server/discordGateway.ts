@@ -773,9 +773,9 @@ export function runCommandAgainstVault(
       return {
         title: 'Project R V3.0.0 — Static Sites & Releases',
         description: [
-          '**Online Site (Static Host):** https://sssssssfhhtgrfeg.github.io/Project-RV1/',
-          '**Offline Standalone Site:** https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/',
-          '**GitHub Repository & Releases:** https://github.com/sssssssfhhtgrfeg/Project-RV1',
+          '**Online Site (Static Host):** https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/',
+          '**Offline Standalone Site:** https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/',
+          '**GitHub Repository & Releases:** https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0',
           '',
           '*Both sites are pure static GitHub Pages builds — zero backend hosting required.*',
         ].join('\n'),

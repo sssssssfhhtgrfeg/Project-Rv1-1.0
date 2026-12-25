@@ -41,7 +41,7 @@ jobs:
       - name: Build static Online + Offline sites (no backend required)
         env:
           VITE_PUBLIC_STATIC_BUILD: 'true'
-        run: npx vite build --base=/Project-RV1/
+        run: npx vite build --base=/Project-Rv1-1.0/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

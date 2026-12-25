@@ -234,7 +234,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
           <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
         </div>
         <div className="text-[11px] font-mono text-cyan-400 truncate">
-          sssssssfhhtgrfeg.github.io/Project-RV1
+          sssssssfhhtgrfeg.github.io/Project-Rv1-1.0
         </div>
         <div className="text-xs text-zinc-400 mt-1">Static hosted online portal</div>
       </a>
@@ -262,7 +262,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
           <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
         </div>
         <div className="text-[11px] font-mono text-zinc-400 truncate">
-          github.com/sssssssfhhtgrfeg/Project-RV1
+          github.com/sssssssfhhtgrfeg/Project-Rv1-1.0
         </div>
         <div className="text-xs text-zinc-400 mt-1">Source, CI builds &amp; release installers</div>
       </a>
