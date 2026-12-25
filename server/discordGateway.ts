@@ -21,6 +21,7 @@ import {
   type LockerSource,
   type LockerTheme,
 } from './lockerChecker.ts';
+import { rotateVaultShopLive } from './shopSync.ts';
 import {
   getHardwareProfile,
   loadKeyring,
@@ -540,6 +541,7 @@ export function runCommandAgainstVault(
     case 'shop-rotate': {
       const isRotate = commandName === 'shop-rotate' || (optBool(options, 'rotate') ?? false);
       const v = isRotate ? rotateVaultShop(actor) : getVault();
+      const sourceLabel = v.shopSource === 'live' ? 'Live Daily Shop' : 'Curated Rotation';
       const lines = v.shopOffers.map((o) => {
         const owned =
           v.progressionMode === 'unlock_all' ||
@@ -554,11 +556,20 @@ export function runCommandAgainstVault(
           title: `${o.title} (${o.rarity})`,
           description: `${o.section} • ${o.category} • **${owned ? 'Owned (Duplicate Blocked)' : `${o.priceVbucks} V-Bucks`}**`,
           color: owned ? COLOR_GREEN : COLOR_GOLD,
-          thumbnail: { url: resolveCosmeticPngUrl(o.templateId, o.title, FORTNITE_PNGS.vbucks) },
+          thumbnail: {
+            url:
+              o.iconUrl && /^https:\/\/fortnite\.gg\/img\/items\/\d+\/icon\.png$/i.test(o.iconUrl)
+                ? o.iconUrl
+                : resolveCosmeticPngUrl(
+                    o.templateId,
+                    o.title,
+                    o.iconUrl && /\.png(\?|$)/i.test(o.iconUrl) ? o.iconUrl : FORTNITE_PNGS.vbucks,
+                  ),
+          },
         };
       });
       return {
-        title: isRotate ? 'ProjectR-ShopAI Rotated (24h Deduplicated)' : 'ProjectR-ShopAI 24h Item Shop',
+        title: isRotate ? `Item Shop Rotated (${sourceLabel})` : `Project R Item Shop (${sourceLabel})`,
         description: [
           `**Rotation:** \`${v.shopRotationId}\` • **Offers:** \`${v.shopOffers.length}\` unique items`,
           `**V-Bucks Balance:** \`${v.vbucks.toLocaleString()}\``,
@@ -1176,6 +1187,7 @@ export function startDiscordBotGateway(token: string) {
 
               const theme: LockerTheme = optStr(options, 'theme') === 'fortnite_gg' ? 'fortnite_gg' : 'ak47';
               const category = (optStr(options, 'category') || 'all') as LockerCategoryFilter;
+              const season = optStr(options, 'season') || 'all';
               const sort = (optStr(options, 'sort') || 'rarity') as LockerSortMode;
               const exclusivesOnly = Boolean(optBool(options, 'exclusives_only'));
 
@@ -1185,6 +1197,7 @@ export function startDiscordBotGateway(token: string) {
                 athenaJson,
                 theme,
                 category,
+                season,
                 sort,
                 exclusivesOnly,
               });
@@ -1209,12 +1222,15 @@ export function startDiscordBotGateway(token: string) {
                       color: 0xf5c542,
                       description: [
                         `**Source:** \`${summary.sourceLabel}\` | **Account Level:** \`${summary.accountLevel.toLocaleString()}\``,
+                        summary.seasonFilter && summary.seasonFilter !== 'All Seasons'
+                          ? `**Season Filter:** \`${summary.seasonFilter}\` | **Category:** \`${category}\``
+                          : '',
                         `**Locker Value:** \`${summary.totalValueVbucks.toLocaleString()} V-Bucks\` | **Battle Stars:** \`${summary.battleStars.toLocaleString()}\``,
                         ...statsLines,
                         `**Counts:** Outfits \`${summary.counts.outfits.toLocaleString()}\` • Back Blings \`${summary.counts.backBlings.toLocaleString()}\` • Pickaxes \`${summary.counts.pickaxes.toLocaleString()}\` • Gliders \`${summary.counts.gliders.toLocaleString()}\` • Emotes \`${summary.counts.emotes.toLocaleString()}\` • Wraps \`${summary.counts.wraps.toLocaleString()}\` • Kicks \`${summary.counts.kicks.toLocaleString()}\` • Vehicles \`${summary.counts.vehicles.toLocaleString()}\` • Jam Tracks \`${summary.counts.jamTracks.toLocaleString()}\` • Extras \`${summary.counts.extras.toLocaleString()}\` • Exclusives \`${summary.counts.exclusives.toLocaleString()}\``,
                         summary.unreleasedExcluded > 0
-                          ? `**Released Only:** Showing top \`${summary.displayedItems}\` of \`${summary.totalItems.toLocaleString()}\` owned (\`${summary.unreleasedExcluded.toLocaleString()}\` unreleased excluded).`
-                          : `**Total:** Showing \`${summary.displayedItems}\` of \`${summary.totalItems.toLocaleString()}\` owned.`,
+                          ? `**Released Only:** Showing all \`${summary.displayedItems}\` of \`${summary.totalItems.toLocaleString()}\` owned (\`${summary.unreleasedExcluded.toLocaleString()}\` unreleased excluded).`
+                          : `**Total:** Showing all \`${summary.displayedItems}\` of \`${summary.totalItems.toLocaleString()}\` owned.`,
                       ]
                         .filter(Boolean)
                         .join('\n'),
@@ -1278,6 +1294,26 @@ export function startDiscordBotGateway(token: string) {
                   }),
                 },
               ).catch(() => {});
+            });
+          } else if (commandName === 'shop-rotate' || (commandName === 'shop' && optBool(options, 'rotate'))) {
+            gatewayStatus.handledInteractions += 1;
+            void (async () => {
+              await fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: 5 }),
+              });
+              await rotateVaultShopLive(invoker, { forceRefresh: false });
+              const { ephemeral: _ephemeral, extraEmbeds, ...embed } = runCommandAgainstVault('shop', [], invoker);
+              await fetch(`${DISCORD_API_BASE}/webhooks/${applicationId}/${interactionToken}/messages/@original`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  embeds: [embed, ...(extraEmbeds || [])].slice(0, 10),
+                }),
+              });
+            })().catch((err) => {
+              console.warn('Discord /shop-rotate error:', err instanceof Error ? err.message : err);
             });
           } else {
             const { ephemeral, extraEmbeds, ...embed } = runCommandAgainstVault(cmdData.name || '', options, invoker);

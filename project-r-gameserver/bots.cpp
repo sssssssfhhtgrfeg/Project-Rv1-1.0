@@ -214,6 +214,57 @@ void BotManager::SpawnHuskWave(uint32_t wave_number, StwMissionType mission_type
     }
 }
 
+void BotManager::ClearHusks() {
+    std::lock_guard<std::mutex> lock(g_bots_mtx);
+    g_bots.erase(
+        std::remove_if(g_bots.begin(), g_bots.end(), [](const BotActorState& b) {
+            return b.role >= AiRole::StwHusk && b.role <= AiRole::StwMistMonster;
+        }),
+        g_bots.end());
+}
+
+bool BotManager::SpawnCustomHuskGroup(const std::string& husk_type, uint32_t power_level, uint32_t count) {
+    if (count == 0 || count > 50) return false;
+    AiRole role = AiRole::StwHusk;
+    float role_mult = 1.0f;
+    if (husk_type == "smasher") {
+        role = AiRole::StwSmasher;
+        role_mult = 4.5f;
+    } else if (husk_type == "taker") {
+        role = AiRole::StwTaker;
+        role_mult = 2.0f;
+    } else if (husk_type == "blaster") {
+        role = AiRole::StwBlaster;
+        role_mult = 2.5f;
+    } else if (husk_type == "flinger") {
+        role = AiRole::StwFlinger;
+        role_mult = 2.2f;
+    }
+
+    const uint32_t clamped_pl = std::clamp<uint32_t>(power_level, 1, 160);
+    const float hp_scale = 1.0f + static_cast<float>(clamped_pl) * 0.04f;
+    auto& ref = ProjectR::UE5::ReflectionResolver::Instance();
+    ProjectR::UE5::UObject* husk_cls = ref.IsInitialized()
+                                           ? ref.FindObjectByFullName("FortAIPawn")
+                                           : nullptr;
+
+    std::lock_guard<std::mutex> lock(g_bots_mtx);
+    for (uint32_t i = 0; i < count; ++i) {
+        BotActorState husk;
+        husk.bot_index = 20000 + static_cast<uint32_t>(g_bots.size()) + i;
+        husk.role = role;
+        husk.state = AiState::AssaultObjective;
+        const double angle = (static_cast<double>(i) / static_cast<double>(count)) * 6.2831853;
+        husk.location = {std::cos(angle) * 2200.0, std::sin(angle) * 2200.0, 120.0};
+        husk.health = 100.0f * hp_scale * role_mult;
+        husk.alive = true;
+        husk.controller = husk_cls;
+        husk.display_name = "STW_Custom_" + husk_type + "_PL" + std::to_string(clamped_pl) + "_" + std::to_string(i + 1);
+        g_bots.push_back(std::move(husk));
+    }
+    return true;
+}
+
 void BotManager::TickBots(double delta_seconds) {
     TickBots(delta_seconds,
              GameModeManager::Instance().StormRadius() * 0.85,

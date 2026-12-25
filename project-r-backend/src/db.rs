@@ -1,8 +1,8 @@
 use dashmap::DashMap;
 use project_r_shared::{
     generate_island_code, is_valid_island_code, normalize_island_code, AccountVault,
-    CreativeIslandSlot, ProgressionMode, ProjectRConfig, ShieldTelemetryEvent, ShopAiCatalog,
-    CREATIVE_MAX_ISLAND_SLOTS,
+    AssetManifestEntry, CosmeticPreset, CreativeIslandSlot, ProgressionMode, ProjectRConfig,
+    ShieldTelemetryEvent, ShopAiCatalog, CREATIVE_MAX_ISLAND_SLOTS,
 };
 use redb::{Database, ReadableTable, TableDefinition};
 use std::fs;
@@ -15,7 +15,9 @@ const TELEMETRY_TABLE: TableDefinition<&str, &str> = TableDefinition::new("shiel
 const META_TABLE: TableDefinition<&str, &str> = TableDefinition::new("meta");
 const CREATIVE_ISLANDS_TABLE: TableDefinition<&str, &str> = TableDefinition::new("creative_islands");
 const CREATIVE_MNEMONICS_TABLE: TableDefinition<&str, &str> = TableDefinition::new("creative_mnemonics");
-const CURRENT_SCHEMA_VERSION: u32 = 3;
+const ASSET_MANIFEST_TABLE: TableDefinition<&str, &str> = TableDefinition::new("asset_manifest");
+const LOCKER_PRESETS_TABLE: TableDefinition<&str, &str> = TableDefinition::new("locker_presets");
+const CURRENT_SCHEMA_VERSION: u32 = 4;
 
 pub struct VaultStore {
     db: Database,
@@ -101,6 +103,12 @@ impl VaultStore {
             let _ = write_txn
                 .open_table(CREATIVE_MNEMONICS_TABLE)
                 .map_err(|e| format!("Failed to init creative_mnemonics table: {e}"))?;
+            let _ = write_txn
+                .open_table(ASSET_MANIFEST_TABLE)
+                .map_err(|e| format!("Failed to init asset_manifest table: {e}"))?;
+            let _ = write_txn
+                .open_table(LOCKER_PRESETS_TABLE)
+                .map_err(|e| format!("Failed to init locker_presets table: {e}"))?;
             let mut meta = write_txn
                 .open_table(META_TABLE)
                 .map_err(|e| format!("Failed to init meta table: {e}"))?;
@@ -680,6 +688,151 @@ impl VaultStore {
         copy.updated_at = chrono::Utc::now();
         self.write_creative_island_unlocked(account_id, &copy)?;
         Ok(copy)
+    }
+
+    pub fn upsert_asset_manifest(&self, entry: &AssetManifestEntry) -> Result<(), String> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|_| "VaultStore write lock poisoned".to_string())?;
+        let key = entry.bare_id.trim().to_ascii_lowercase();
+        let json = serde_json::to_string(entry)
+            .map_err(|e| format!("Failed serializing asset manifest {key}: {e}"))?;
+        let write_txn = self
+            .db
+            .begin_write()
+            .map_err(|e| format!("redb begin_write failed: {e}"))?;
+        {
+            let mut table = write_txn
+                .open_table(ASSET_MANIFEST_TABLE)
+                .map_err(|e| format!("redb open asset_manifest failed: {e}"))?;
+            table
+                .insert(key.as_str(), json.as_str())
+                .map_err(|e| format!("redb asset_manifest insert failed: {e}"))?;
+        }
+        write_txn
+            .commit()
+            .map_err(|e| format!("redb commit failed: {e}"))?;
+        Ok(())
+    }
+
+    pub fn get_asset_manifest(&self, bare_or_template_id: &str) -> Result<Option<AssetManifestEntry>, String> {
+        let bare = bare_or_template_id
+            .split(':')
+            .last()
+            .unwrap_or(bare_or_template_id)
+            .trim()
+            .to_ascii_lowercase();
+        let read_txn = self
+            .db
+            .begin_read()
+            .map_err(|e| format!("redb begin_read failed: {e}"))?;
+        let table = read_txn
+            .open_table(ASSET_MANIFEST_TABLE)
+            .map_err(|e| format!("redb open asset_manifest failed: {e}"))?;
+        if let Some(raw) = table
+            .get(bare.as_str())
+            .map_err(|e| format!("redb asset_manifest get failed: {e}"))?
+        {
+            let entry: AssetManifestEntry = serde_json::from_str(raw.value())
+                .map_err(|e| format!("Corrupt asset_manifest JSON for {bare}: {e}"))?;
+            return Ok(Some(entry));
+        }
+        Ok(None)
+    }
+
+    pub fn list_asset_manifest(&self) -> Result<Vec<AssetManifestEntry>, String> {
+        let read_txn = self
+            .db
+            .begin_read()
+            .map_err(|e| format!("redb begin_read failed: {e}"))?;
+        let table = read_txn
+            .open_table(ASSET_MANIFEST_TABLE)
+            .map_err(|e| format!("redb open asset_manifest failed: {e}"))?;
+        let mut out = Vec::new();
+        for row in table.iter().map_err(|e| format!("redb iter failed: {e}"))? {
+            let (_, val) = row.map_err(|e| format!("redb entry failed: {e}"))?;
+            if let Ok(entry) = serde_json::from_str::<AssetManifestEntry>(val.value()) {
+                out.push(entry);
+            }
+        }
+        Ok(out)
+    }
+
+    fn preset_key(account_id: &str, name: &str) -> String {
+        format!("{}:{}", account_id.trim(), name.trim().to_ascii_lowercase())
+    }
+
+    pub fn save_locker_preset(&self, preset: &CosmeticPreset) -> Result<(), String> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|_| "VaultStore write lock poisoned".to_string())?;
+        let key = Self::preset_key(&preset.account_id, &preset.name);
+        let json = serde_json::to_string(preset)
+            .map_err(|e| format!("Failed serializing locker preset {key}: {e}"))?;
+        let write_txn = self
+            .db
+            .begin_write()
+            .map_err(|e| format!("redb begin_write failed: {e}"))?;
+        {
+            let mut table = write_txn
+                .open_table(LOCKER_PRESETS_TABLE)
+                .map_err(|e| format!("redb open locker_presets failed: {e}"))?;
+            table
+                .insert(key.as_str(), json.as_str())
+                .map_err(|e| format!("redb locker_presets insert failed: {e}"))?;
+        }
+        write_txn
+            .commit()
+            .map_err(|e| format!("redb commit failed: {e}"))?;
+        Ok(())
+    }
+
+    pub fn load_locker_preset(
+        &self,
+        account_id: &str,
+        name: &str,
+    ) -> Result<Option<CosmeticPreset>, String> {
+        let key = Self::preset_key(account_id, name);
+        let read_txn = self
+            .db
+            .begin_read()
+            .map_err(|e| format!("redb begin_read failed: {e}"))?;
+        let table = read_txn
+            .open_table(LOCKER_PRESETS_TABLE)
+            .map_err(|e| format!("redb open locker_presets failed: {e}"))?;
+        if let Some(raw) = table
+            .get(key.as_str())
+            .map_err(|e| format!("redb locker_presets get failed: {e}"))?
+        {
+            let preset: CosmeticPreset = serde_json::from_str(raw.value())
+                .map_err(|e| format!("Corrupt locker preset JSON for {key}: {e}"))?;
+            return Ok(Some(preset));
+        }
+        Ok(None)
+    }
+
+    pub fn list_locker_presets(&self, account_id: &str) -> Result<Vec<CosmeticPreset>, String> {
+        let prefix = format!("{}:", account_id.trim());
+        let read_txn = self
+            .db
+            .begin_read()
+            .map_err(|e| format!("redb begin_read failed: {e}"))?;
+        let table = read_txn
+            .open_table(LOCKER_PRESETS_TABLE)
+            .map_err(|e| format!("redb open locker_presets failed: {e}"))?;
+        let mut out = Vec::new();
+        for row in table.iter().map_err(|e| format!("redb iter failed: {e}"))? {
+            let (k, v) = row.map_err(|e| format!("redb entry failed: {e}"))?;
+            if k.value().starts_with(&prefix) {
+                if let Ok(preset) = serde_json::from_str::<CosmeticPreset>(v.value()) {
+                    out.push(preset);
+                }
+            }
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(out)
     }
 }
 

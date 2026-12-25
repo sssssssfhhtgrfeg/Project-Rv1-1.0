@@ -1,6 +1,8 @@
 mod catalog;
 mod db;
 mod legacy_importer;
+mod mcp;
+mod services;
 mod shop_ai;
 mod xmpp;
 mod dataminer;
@@ -57,6 +59,7 @@ struct AppState {
     target_device: Arc<RwLock<TargetDevicePlatform>>,
     lan_host_ip: Arc<RwLock<String>>,
     dataminer: Arc<dataminer::DataminerEngine>,
+    asset_resolver: Arc<services::asset_resolver::AssetResolverService>,
 }
 
 fn verify_admin_header(headers: &HeaderMap) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
@@ -453,6 +456,7 @@ async fn get_or_refresh_shop(state: &AppState, vault: &AccountVault) -> Result<p
 fn enrich_shop_catalog_json(
     catalog: &project_r_shared::ShopAiCatalog,
     vault: &AccountVault,
+    asset_resolver: &services::asset_resolver::AssetResolverService,
 ) -> serde_json::Value {
     let enrich_list = |entries: &[project_r_shared::ShopAiEntry]| -> Vec<serde_json::Value> {
         entries
@@ -462,12 +466,91 @@ fn enrich_shop_catalog_json(
                     shop_ai::calculate_offer_price(vault, entry);
                 let owned = vault.progression_mode == ProgressionMode::UnlockAll
                     || (total_count > 0 && owned_count >= total_count);
+
+                let primary_tid = entry.template_ids.first().map(String::as_str).unwrap_or("");
+                let primary_bare = primary_tid.split(':').last().unwrap_or(primary_tid).trim();
+                let canonical_bare = services::asset_resolver::resolve_legacy_alias(&primary_bare.to_ascii_lowercase());
+                let manifest = if !primary_bare.is_empty() {
+                    asset_resolver
+                        .search_cosmetics(canonical_bare, None, false, 1)
+                        .into_iter()
+                        .find(|m| {
+                            m.bare_id.eq_ignore_ascii_case(primary_bare)
+                                || m.bare_id.eq_ignore_ascii_case(canonical_bare)
+                        })
+                } else {
+                    None
+                };
+                let cat_dir = manifest
+                    .as_ref()
+                    .map(|m| m.category.as_str())
+                    .unwrap_or_else(|| services::asset_resolver::normalize_category_dir(primary_tid));
+                let local_png_url = if !primary_bare.is_empty() {
+                    Some(format!("/api/assets/png/{cat_dir}/{canonical_bare}"))
+                } else {
+                    None
+                };
+                let gg_id = asset_resolver.lookup_gg_id(canonical_bare);
+                let official_png_url = gg_id
+                    .as_ref()
+                    .map(|id| format!("https://fortnite.gg/img/items/{id}/icon.png"))
+                    .or_else(|| manifest.as_ref().and_then(|m| m.source_png_url.clone()))
+                    .or_else(|| {
+                        if !primary_bare.is_empty() && cat_dir != "jam_tracks" {
+                            Some(format!(
+                                "https://fortnite-api.com/images/cosmetics/br/{canonical_bare}/icon.png"
+                            ))
+                        } else {
+                            None
+                        }
+                    });
+                let items_breakdown: Vec<serde_json::Value> = entry
+                    .template_ids
+                    .iter()
+                    .map(|tid| {
+                        let bare = tid.split(':').last().unwrap_or(tid).trim();
+                        let canon = services::asset_resolver::resolve_legacy_alias(&bare.to_ascii_lowercase());
+                        let item_cat = services::asset_resolver::normalize_category_dir(tid);
+                        let item_gg = asset_resolver.lookup_gg_id(canon);
+                        json!({
+                            "templateId": tid,
+                            "bareId": bare,
+                            "category": item_cat,
+                            "pngUrl": format!("/api/assets/png/{item_cat}/{canon}"),
+                            "officialPngUrl": item_gg.map(|id| format!("https://fortnite.gg/img/items/{id}/icon.png")),
+                            "exclusive": services::asset_resolver::is_exclusive_bare_id(bare),
+                        })
+                    })
+                    .collect();
+
                 let mut obj = serde_json::to_value(entry).unwrap_or_else(|_| json!({}));
                 if let Some(map) = obj.as_object_mut() {
                     map.insert("owned".to_string(), json!(owned));
                     map.insert("owned_count".to_string(), json!(owned_count));
                     map.insert("total_count".to_string(), json!(total_count));
                     map.insert("effective_price_vbucks".to_string(), json!(effective_price));
+                    if let Some(ref url) = local_png_url {
+                        map.insert("png_url".to_string(), json!(url));
+                    }
+                    if let Some(ref url) = official_png_url {
+                        map.insert("official_png_url".to_string(), json!(url));
+                    }
+                    map.insert(
+                        "chapter".to_string(),
+                        json!(manifest.as_ref().and_then(|m| m.chapter.clone())),
+                    );
+                    map.insert(
+                        "season".to_string(),
+                        json!(manifest.as_ref().and_then(|m| m.season.clone())),
+                    );
+                    map.insert(
+                        "exclusive".to_string(),
+                        json!(
+                            manifest.as_ref().is_some_and(|m| m.exclusive)
+                                || services::asset_resolver::is_exclusive_bare_id(primary_bare)
+                        ),
+                    );
+                    map.insert("items".to_string(), json!(items_breakdown));
                 }
                 obj
             })
@@ -492,7 +575,10 @@ async fn storefront_catalog(State(state): State<Arc<AppState>>) -> impl IntoResp
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
     match get_or_refresh_shop(&state, &vault).await {
-        Ok(catalog) => (StatusCode::OK, Json(enrich_shop_catalog_json(&catalog, &vault))),
+        Ok(catalog) => (
+            StatusCode::OK,
+            Json(enrich_shop_catalog_json(&catalog, &vault, &state.asset_resolver)),
+        ),
         Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
@@ -506,61 +592,10 @@ async fn rotate_shop_now(State(state): State<Arc<AppState>>) -> impl IntoRespons
     if let Err(e) = state.store.save_shop_catalog(&fresh) {
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
-    (StatusCode::OK, Json(enrich_shop_catalog_json(&fresh, &vault)))
-}
-
-fn apply_br_customization_slot(
-    attrs: &mut serde_json::Map<String, serde_json::Value>,
-    slot_name: &str,
-    item_to_slot: &str,
-    index: usize,
-) {
-    match slot_name {
-        "Character" => {
-            attrs.insert("favorite_character".to_string(), json!(item_to_slot));
-        }
-        "Backpack" => {
-            attrs.insert("favorite_backpack".to_string(), json!(item_to_slot));
-        }
-        "Pickaxe" => {
-            attrs.insert("favorite_pickaxe".to_string(), json!(item_to_slot));
-        }
-        "Glider" => {
-            attrs.insert("favorite_glider".to_string(), json!(item_to_slot));
-        }
-        "SkyDiveContrail" => {
-            attrs.insert("favorite_skydivecontrail".to_string(), json!(item_to_slot));
-        }
-        "MusicPack" => {
-            attrs.insert("favorite_musicpack".to_string(), json!(item_to_slot));
-        }
-        "LoadingScreen" => {
-            attrs.insert("favorite_loadingscreen".to_string(), json!(item_to_slot));
-        }
-        "Dance" => {
-            let arr = attrs
-                .entry("favorite_dance")
-                .or_insert_with(|| json!(vec![""; 6]));
-            if let Some(list) = arr.as_array_mut() {
-                while list.len() <= index {
-                    list.push(json!(""));
-                }
-                list[index] = json!(item_to_slot);
-            }
-        }
-        "ItemWrap" => {
-            let arr = attrs
-                .entry("favorite_itemwraps")
-                .or_insert_with(|| json!(vec![""; 7]));
-            if let Some(list) = arr.as_array_mut() {
-                while list.len() <= index {
-                    list.push(json!(""));
-                }
-                list[index] = json!(item_to_slot);
-            }
-        }
-        _ => {}
-    }
+    (
+        StatusCode::OK,
+        Json(enrich_shop_catalog_json(&fresh, &vault, &state.asset_resolver)),
+    )
 }
 
 fn mcp_profile_response(
@@ -694,36 +729,53 @@ async fn mcp_client_command(
                 .and_then(|v| v.as_str())
                 .unwrap_or("CosmeticLocker:cosmeticlocker_athena")
                 .to_string();
+            let variant_override = payload
+                .get("variantUpdates")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|first| {
+                    let ch = first.get("channel").and_then(|v| v.as_str())?.to_string();
+                    let active = first.get("active").and_then(|v| v.as_str())?.to_string();
+                    Some(VariantSelection {
+                        channel: ch,
+                        active: active.clone(),
+                        owned: vec![active],
+                    })
+                });
 
             let updated = state.store.mutate_account(&account_id, |vault| {
-                let athena = vault
-                    .profiles
-                    .get_mut("athena")
-                    .ok_or_else(|| "athena profile missing".to_string())?;
-                if let Some(locker) = athena.items.get_mut(&locker_id) {
-                    if let Some(slots) = locker
-                        .attributes
-                        .get_mut("locker_slots_data")
-                        .and_then(|d| d.get_mut("slots"))
-                        .and_then(|s| s.as_object_mut())
-                    {
-                        let entry = slots
-                            .entry(category.clone())
-                            .or_insert_with(|| json!({ "items": [""], "activeVariants": [] }));
-                        if let Some(arr) = entry.get_mut("items").and_then(|i| i.as_array_mut()) {
-                            while arr.len() <= slot_idx {
-                                arr.push(json!(""));
-                            }
-                            arr[slot_idx] = json!(item_to_slot);
-                        }
-                    }
-                }
-                athena.rvn += 1;
-                athena.command_revision += 1;
+                let normalized = mcp::athena::apply_slot_to_vault(
+                    vault,
+                    &locker_id,
+                    &category,
+                    &item_to_slot,
+                    slot_idx,
+                    variant_override.clone(),
+                )?;
+                let _ = mcp::campaign::sync_br_loadout_over_commander(
+                    vault,
+                    &category,
+                    &normalized,
+                    slot_idx,
+                );
                 Ok(())
             });
             match updated {
                 Ok(vault) => {
+                    let athena_rvn = vault.profiles.get("athena").map(|p| p.rvn).unwrap_or(1);
+                    let camp_rvn = vault.profiles.get("campaign").map(|p| p.rvn).unwrap_or(1);
+                    let _ = state.xmpp_tx.send(xmpp::build_profile_updated_stanza(
+                        &account_id,
+                        "athena",
+                        athena_rvn,
+                        "SetCosmeticLockerSlot",
+                    ));
+                    let _ = state.xmpp_tx.send(xmpp::build_profile_updated_stanza(
+                        &account_id,
+                        "campaign",
+                        camp_rvn,
+                        "SetCosmeticLockerSlot",
+                    ));
                     let _ = state.xmpp_tx.send(xmpp::build_profile_refresh_stanza(
                         &account_id,
                         "SetCosmeticLockerSlot",
@@ -740,24 +792,36 @@ async fn mcp_client_command(
                 .cloned()
                 .unwrap_or_default();
             let updated = state.store.mutate_account(&account_id, |vault| {
-                let athena = vault
-                    .profiles
-                    .get_mut("athena")
-                    .ok_or_else(|| "athena profile missing".to_string())?;
-                if let Some(attrs) = athena.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
-                    for entry in &items {
-                        let slot = entry.get("slotName").and_then(|v| v.as_str()).unwrap_or("");
-                        let item_id = entry.get("itemToSlot").and_then(|v| v.as_str()).unwrap_or("");
-                        let idx = entry.get("indexWithinSlot").and_then(|v| v.as_i64()).unwrap_or(0).max(0) as usize;
-                        apply_br_customization_slot(attrs, slot, item_id, idx);
-                    }
+                for entry in &items {
+                    let slot = entry.get("slotName").and_then(|v| v.as_str()).unwrap_or("");
+                    let item_id = entry.get("itemToSlot").and_then(|v| v.as_str()).unwrap_or("");
+                    let idx = entry.get("indexWithinSlot").and_then(|v| v.as_i64()).unwrap_or(0).max(0) as usize;
+                    let normalized = mcp::athena::apply_slot_to_vault(
+                        vault,
+                        "CosmeticLocker:cosmeticlocker_athena",
+                        slot,
+                        item_id,
+                        idx,
+                        None,
+                    )?;
+                    let _ = mcp::campaign::sync_br_loadout_over_commander(
+                        vault,
+                        slot,
+                        &normalized,
+                        idx,
+                    );
                 }
-                athena.rvn += 1;
-                athena.command_revision += 1;
                 Ok(())
             });
             match updated {
                 Ok(vault) => {
+                    let athena_rvn = vault.profiles.get("athena").map(|p| p.rvn).unwrap_or(1);
+                    let _ = state.xmpp_tx.send(xmpp::build_profile_updated_stanza(
+                        &account_id,
+                        "athena",
+                        athena_rvn,
+                        "BulkEquipBattleRoyaleCustomization",
+                    ));
                     let _ = state.xmpp_tx.send(xmpp::build_profile_refresh_stanza(
                         &account_id,
                         "BulkEquipBattleRoyaleCustomization",
@@ -771,7 +835,8 @@ async fn mcp_client_command(
             let slot_name = payload
                 .get("slotName")
                 .and_then(|v| v.as_str())
-                .unwrap_or("Character");
+                .unwrap_or("Character")
+                .to_string();
             let item_to_slot = payload
                 .get("itemToSlot")
                 .and_then(|v| v.as_str())
@@ -782,24 +847,116 @@ async fn mcp_client_command(
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0)
                 .max(0) as usize;
+            let variant_override = payload
+                .get("variantUpdates")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|first| {
+                    let ch = first.get("channel").and_then(|v| v.as_str())?.to_string();
+                    let active = first.get("active").and_then(|v| v.as_str())?.to_string();
+                    Some(VariantSelection {
+                        channel: ch,
+                        active: active.clone(),
+                        owned: vec![active],
+                    })
+                });
 
             let updated = state.store.mutate_account(&account_id, |vault| {
-                let athena = vault
-                    .profiles
-                    .get_mut("athena")
-                    .ok_or_else(|| "athena profile missing".to_string())?;
-                if let Some(attrs) = athena.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
-                    apply_br_customization_slot(attrs, slot_name, &item_to_slot, index);
-                }
-                athena.rvn += 1;
-                athena.command_revision += 1;
+                let normalized = mcp::athena::apply_slot_to_vault(
+                    vault,
+                    "CosmeticLocker:cosmeticlocker_athena",
+                    &slot_name,
+                    &item_to_slot,
+                    index,
+                    variant_override.clone(),
+                )?;
+                let _ = mcp::campaign::sync_br_loadout_over_commander(
+                    vault,
+                    &slot_name,
+                    &normalized,
+                    index,
+                );
                 Ok(())
             });
             match updated {
                 Ok(vault) => {
+                    let athena_rvn = vault.profiles.get("athena").map(|p| p.rvn).unwrap_or(1);
+                    let _ = state.xmpp_tx.send(xmpp::build_profile_updated_stanza(
+                        &account_id,
+                        "athena",
+                        athena_rvn,
+                        "EquipBattleRoyaleCustomization",
+                    ));
                     let _ = state.xmpp_tx.send(xmpp::build_profile_refresh_stanza(
                         &account_id,
                         "EquipBattleRoyaleCustomization",
+                    ));
+                    mcp_profile_response(&vault, parsed_profile, Vec::new())
+                }
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
+        "SetCosmeticLockerBanner" => {
+            let locker_id = payload
+                .get("lockerItem")
+                .and_then(|v| v.as_str())
+                .unwrap_or("CosmeticLocker:cosmeticlocker_athena")
+                .to_string();
+            let banner_icon = payload
+                .get("bannerIconTemplateName")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let banner_color = payload
+                .get("bannerColorTemplateName")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                mcp::athena::set_cosmetic_locker_banner(
+                    vault,
+                    &locker_id,
+                    &banner_icon,
+                    &banner_color,
+                )
+            });
+            match updated {
+                Ok(vault) => {
+                    let athena_rvn = vault.profiles.get("athena").map(|p| p.rvn).unwrap_or(1);
+                    let _ = state.xmpp_tx.send(xmpp::build_profile_updated_stanza(
+                        &account_id,
+                        "athena",
+                        athena_rvn,
+                        "SetCosmeticLockerBanner",
+                    ));
+                    mcp_profile_response(&vault, parsed_profile, Vec::new())
+                }
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
+        "SetCosmeticLockerName" => {
+            let locker_id = payload
+                .get("lockerItem")
+                .and_then(|v| v.as_str())
+                .unwrap_or("CosmeticLocker:cosmeticlocker_athena")
+                .to_string();
+            let name = payload
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Project R Loadout")
+                .to_string();
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                mcp::athena::set_cosmetic_locker_name(vault, &locker_id, &name)
+            });
+            match updated {
+                Ok(vault) => {
+                    let athena_rvn = vault.profiles.get("athena").map(|p| p.rvn).unwrap_or(1);
+                    let _ = state.xmpp_tx.send(xmpp::build_profile_updated_stanza(
+                        &account_id,
+                        "athena",
+                        athena_rvn,
+                        "SetCosmeticLockerName",
                     ));
                     mcp_profile_response(&vault, parsed_profile, Vec::new())
                 }
@@ -1658,41 +1815,676 @@ async fn stw_claim_rewards(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<serde_json::Value>,
 ) -> impl IntoResponse {
-    let claim_type = payload.get("type").and_then(|v| v.as_str()).unwrap_or("all");
-    let mut awarded = 0i64;
-    let updated = state.store.mutate_account("ProjectR_OfflineUser", |vault| {
-        for quest in &mut vault.quests {
-            if !quest.completed && (claim_type == "all" || quest.quest_id.to_ascii_lowercase().contains(claim_type)) {
-                quest.current = quest.target;
-                quest.completed = true;
-                vault.vbucks += quest.vbucks_reward;
-                awarded += quest.vbucks_reward;
-            }
-        }
-        if let Some(cc) = vault.profiles.get_mut("common_core") {
-            if let Some(mtx) = cc.items.get_mut("Currency:MtxPurchased") {
-                mtx.quantity = vault.vbucks;
-            }
-            cc.rvn += 1;
-        }
+    let account_id = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let claim_type = payload
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("all")
+        .to_string();
+    let mut summary_json = json!({});
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        summary_json = mcp::campaign::claim_daily_stw_rewards(vault, &claim_type);
         Ok(())
     });
     match updated {
-        Ok(vault) => (
+        Ok(vault) => {
+            let camp_rvn = vault.profiles.get("campaign").map(|p| p.rvn).unwrap_or(1);
+            let cc_rvn = vault.profiles.get("common_core").map(|p| p.rvn).unwrap_or(1);
+            let _ = state.xmpp_tx.send(xmpp::build_profile_updated_stanza(
+                &account_id,
+                "campaign",
+                camp_rvn,
+                "StwClaimDaily",
+            ));
+            let _ = state.xmpp_tx.send(xmpp::build_profile_updated_stanza(
+                &account_id,
+                "common_core",
+                cc_rvn,
+                "StwClaimDaily",
+            ));
+            (StatusCode::OK, Json(summary_json))
+        }
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+fn broadcast_profile_updates(
+    state: &AppState,
+    account_id: &str,
+    vault: &AccountVault,
+    profiles: &[&str],
+    reason: &str,
+) {
+    for prof in profiles {
+        if let Some(p) = vault.profiles.get(*prof) {
+            let _ = state.xmpp_tx.send(xmpp::build_profile_updated_stanza(
+                account_id,
+                prof,
+                p.rvn,
+                reason,
+            ));
+        }
+    }
+    let _ = state
+        .xmpp_tx
+        .send(xmpp::build_profile_refresh_stanza(account_id, reason));
+}
+
+fn is_public_online_mode(state: &AppState) -> bool {
+    let mode = state.config.project.mode.trim().to_ascii_lowercase();
+    mode.contains("online") || mode.contains("multiplayer")
+}
+
+async fn asset_png_get(
+    Path((category, template_id)): Path<(String, String)>,
+    Query(params): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let variant = params.get("variant").map(String::as_str);
+    match state
+        .asset_resolver
+        .get_or_fetch_png(&category, &template_id, variant)
+        .await
+    {
+        Ok((bytes, _cache_key)) => {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
+            headers.insert(
+                header::CACHE_CONTROL,
+                "public, max-age=31536000, immutable".parse().unwrap(),
+            );
+            (StatusCode::OK, headers, bytes).into_response()
+        }
+        Err(e) => api_error(StatusCode::NOT_FOUND, e).into_response(),
+    }
+}
+
+async fn asset_sync_post(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    match state.asset_resolver.sync_manifests().await {
+        Ok((indexed, gg_count)) => (
             StatusCode::OK,
             Json(json!({
                 "ok": true,
-                "claimType": claim_type,
-                "vbucksAwarded": awarded,
-                "newBalance": vault.vbucks,
-                "message": if awarded > 0 {
-                    format!("Claimed pending STW quests for +{awarded} V-Bucks.")
-                } else {
-                    "No unclaimed STW quests remaining.".to_string()
-                }
+                "indexedCosmetics": indexed,
+                "fortniteGgEntries": gg_count
             })),
         ),
+        Err(e) => api_error(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn asset_search_get(
+    Query(params): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let q = params.get("q").map(String::as_str).unwrap_or("");
+    let cat = params.get("category").map(String::as_str);
+    let clean_only = params
+        .get("clean_only")
+        .map(|v| v != "false")
+        .unwrap_or(true);
+    let limit = params
+        .get("limit")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(25)
+        .clamp(1, 100);
+    let results = state.asset_resolver.search_cosmetics(q, cat, clean_only, limit);
+    Json(json!({
+        "query": q,
+        "count": results.len(),
+        "items": results
+    }))
+}
+
+async fn asset_manifest_get(
+    Path(template_id): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let bare = template_id.split(':').last().unwrap_or(&template_id).trim();
+    let canonical = services::asset_resolver::resolve_legacy_alias(&bare.to_ascii_lowercase());
+    let variant_tags: Vec<String> = params
+        .get("variants")
+        .map(|s| s.split(',').map(|t| t.trim().to_string()).collect())
+        .unwrap_or_default();
+    let found = state
+        .asset_resolver
+        .search_cosmetics(canonical, None, false, 1)
+        .into_iter()
+        .find(|e| e.bare_id.eq_ignore_ascii_case(bare) || e.bare_id.eq_ignore_ascii_case(canonical));
+    let exclusive_reason = services::asset_resolver::detect_exclusive_with_styles(bare, &variant_tags);
+    let gg_id = state.asset_resolver.lookup_gg_id(canonical);
+    let category = found
+        .as_ref()
+        .map(|f| f.category.clone())
+        .unwrap_or_else(|| services::asset_resolver::normalize_category_dir(&template_id).to_string());
+    (
+        StatusCode::OK,
+        Json(json!({
+            "templateId": template_id,
+            "bareId": bare,
+            "canonicalId": canonical,
+            "category": category,
+            "pngUrl": format!("/api/assets/png/{category}/{canonical}"),
+            "ggId": gg_id,
+            "exclusive": exclusive_reason.is_some(),
+            "exclusiveReason": exclusive_reason,
+            "manifest": found
+        })),
+    )
+}
+
+async fn projectr_locker_equip(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let slot = payload
+        .get("slot")
+        .or_else(|| payload.get("category"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("Character")
+        .to_string();
+    let query = payload
+        .get("cosmetic")
+        .or_else(|| payload.get("template_id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if query.is_empty() {
+        return api_error(StatusCode::BAD_REQUEST, "cosmetic or template_id is required");
+    }
+    let slot_index = payload
+        .get("slot_index")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
+    let variant_str = payload.get("variant").and_then(|v| v.as_str()).map(str::trim);
+
+    let normalized_slot = mcp::athena::normalize_slot_name(&slot);
+    let cat_filter = match normalized_slot {
+        "Character" => Some("outfits"),
+        "Backpack" => Some("backblings"),
+        "Pickaxe" => Some("pickaxes"),
+        "Glider" => Some("gliders"),
+        "SkyDiveContrail" => Some("contrails"),
+        "Dance" => Some("emotes"),
+        "ItemWrap" => Some("wraps"),
+        "LoadingScreen" => Some("loading_screens"),
+        "MusicPack" => Some("music_packs"),
+        "Shoes" => Some("shoes"),
+        _ => None,
+    };
+
+    let matched = state
+        .asset_resolver
+        .search_cosmetics(&query, cat_filter, true, 5)
+        .into_iter()
+        .next()
+        .or_else(|| state.asset_resolver.search_cosmetics(&query, None, true, 1).into_iter().next());
+
+    let (resolved_tid, bare_id, display_name, cat_dir, resolved_variant) = if let Some(entry) = matched {
+        let var_sel = variant_str.and_then(|vs| {
+            entry
+                .variants
+                .iter()
+                .find(|v| v.tag.eq_ignore_ascii_case(vs) || v.name.eq_ignore_ascii_case(vs))
+                .map(|v| VariantSelection {
+                    channel: v.channel.clone(),
+                    active: v.tag.clone(),
+                    owned: vec![v.tag.clone()],
+                })
+        });
+        (entry.template_id, entry.bare_id, entry.name, entry.category, var_sel)
+    } else {
+        let bare = query.split(':').last().unwrap_or(&query).trim();
+        let Ok(safe_bare) = services::asset_resolver::sanitize_asset_segment(bare) else {
+            return api_error(StatusCode::BAD_REQUEST, "Cosmetic name or template ID not recognized");
+        };
+        let tid = if query.contains(':') {
+            query.clone()
+        } else {
+            format!("{}:{}", mcp::athena::default_prefix_for_slot(normalized_slot), safe_bare)
+        };
+        let var_sel = variant_str.filter(|s| !s.is_empty()).map(|s| VariantSelection {
+            channel: "Style".to_string(),
+            active: s.to_string(),
+            owned: vec![s.to_string()],
+        });
+        (
+            tid,
+            safe_bare.clone(),
+            safe_bare,
+            services::asset_resolver::normalize_category_dir(normalized_slot).to_string(),
+            var_sel,
+        )
+    };
+
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        let equipped = mcp::athena::apply_slot_to_vault(
+            vault,
+            "CosmeticLocker:cosmeticlocker_athena",
+            normalized_slot,
+            &resolved_tid,
+            slot_index,
+            resolved_variant.clone(),
+        )?;
+        let _ = mcp::campaign::sync_br_loadout_over_commander(vault, normalized_slot, &equipped, slot_index);
+        Ok(())
+    });
+
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(&state, &account_id, &vault, &["athena", "campaign"], "LockerEquip");
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "ok": true,
+                    "accountId": account_id,
+                    "slot": normalized_slot,
+                    "slotIndex": slot_index,
+                    "templateId": resolved_tid,
+                    "bareId": bare_id,
+                    "name": display_name,
+                    "variant": resolved_variant,
+                    "pngUrl": format!("/api/assets/png/{cat_dir}/{bare_id}"),
+                })),
+            )
+        }
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn projectr_locker_grant_all_clean(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    let account_id = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let entries = state.asset_resolver.list_clean_template_ids(15000);
+    if entries.is_empty() {
+        return api_error(
+            StatusCode::PRECONDITION_FAILED,
+            "Asset manifest cache is empty. Run POST /api/assets/sync first to index clean cosmetics.",
+        );
+    }
+    let mut result_counts = (0usize, 0usize);
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        result_counts = mcp::athena::grant_all_clean_cosmetics(vault, &entries)?;
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(&state, &account_id, &vault, &["athena"], "GrantAllClean");
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "ok": true,
+                    "accountId": account_id,
+                    "granted": result_counts.0,
+                    "skipped": result_counts.1
+                })),
+            )
+        }
         Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn projectr_locker_convert_hero(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let hero_id = payload
+        .get("hero_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let sandbox_mode = !is_public_online_mode(&state);
+
+    let mut converted_tid = String::new();
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        converted_tid = mcp::athena::convert_stw_hero_to_athena_outfit(vault, &hero_id, sandbox_mode)?;
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(&state, &account_id, &vault, &["athena"], "ConvertStwHero");
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "ok": true,
+                    "accountId": account_id,
+                    "templateId": converted_tid
+                })),
+            )
+        }
+        Err(e) => api_error(StatusCode::FORBIDDEN, e),
+    }
+}
+
+async fn projectr_locker_presets_list(
+    Query(params): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = params
+        .get("account_id")
+        .map(String::as_str)
+        .unwrap_or("ProjectR_OfflineUser");
+    match state.store.list_locker_presets(account_id) {
+        Ok(presets) => (StatusCode::OK, Json(json!({ "accountId": account_id, "presets": presets }))),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn projectr_locker_presets_action(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let action = payload
+        .get("action")
+        .and_then(|v| v.as_str())
+        .unwrap_or("save")
+        .to_ascii_lowercase();
+    let name = payload
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("default")
+        .trim()
+        .to_string();
+    if name.is_empty() || name.len() > 64 {
+        return api_error(StatusCode::BAD_REQUEST, "Preset name must be 1-64 chars");
+    }
+
+    if action == "save" {
+        let vault = match state.store.get_or_create_account(&account_id, "ProjectRUser") {
+            Ok(v) => v,
+            Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+        };
+        let preset = mcp::athena::snapshot_preset_from_vault(&account_id, &name, &vault);
+        if let Err(e) = state.store.save_locker_preset(&preset) {
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
+        }
+        return (StatusCode::OK, Json(json!({ "ok": true, "action": "save", "preset": preset })));
+    }
+
+    if action == "load" {
+        let preset = match state.store.load_locker_preset(&account_id, &name) {
+            Ok(Some(p)) => p,
+            Ok(None) => return api_error(StatusCode::NOT_FOUND, format!("Preset '{name}' not found")),
+            Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+        };
+        let updated = state.store.mutate_account(&account_id, |vault| {
+            mcp::athena::apply_preset_to_vault(vault, &preset)?;
+            if let Some(ref c) = preset.character {
+                let _ = mcp::campaign::sync_br_loadout_over_commander(vault, "Character", c, 0);
+            }
+            Ok(())
+        });
+        return match updated {
+            Ok(vault) => {
+                broadcast_profile_updates(&state, &account_id, &vault, &["athena", "campaign"], "PresetLoad");
+                (StatusCode::OK, Json(json!({ "ok": true, "action": "load", "preset": preset })))
+            }
+            Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+        };
+    }
+
+    api_error(StatusCode::BAD_REQUEST, "Unsupported preset action (use 'save' or 'load')")
+}
+
+async fn projectr_stw_profile_get(
+    Query(params): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = params
+        .get("account_id")
+        .map(String::as_str)
+        .unwrap_or("ProjectR_OfflineUser");
+    let vault = match state.store.get_or_create_account(account_id, account_id) {
+        Ok(v) => v,
+        Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    let mut snapshot = mcp::campaign::stw_profile_snapshot(&vault);
+    let hero_bare = snapshot["commanderHeroBareId"].as_str().unwrap_or("");
+    let gg_id = state.asset_resolver.lookup_gg_id(hero_bare);
+    let png_url = if !hero_bare.is_empty() {
+        format!("/api/assets/png/stw_heroes/{hero_bare}")
+    } else {
+        "/api/assets/png/outfits/CID_017_Athena_Commando_M".to_string()
+    };
+    if let Some(obj) = snapshot.as_object_mut() {
+        obj.insert("commanderHeroPngUrl".to_string(), json!(png_url));
+        obj.insert(
+            "commanderHeroOfficialPng".to_string(),
+            json!(gg_id.map(|id| format!("https://fortnite.gg/img/items/{id}/icon.png"))),
+        );
+    }
+    (StatusCode::OK, Json(snapshot))
+}
+
+async fn projectr_stw_grant_post(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    let account_id = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let template_id = payload
+        .get("template_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let level = payload.get("level").and_then(|v| v.as_u64()).unwrap_or(50) as u32;
+    let godroll = payload.get("godroll").and_then(|v| v.as_bool()).unwrap_or(false);
+
+    let mut granted = json!({});
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        granted = mcp::campaign::grant_stw_item(vault, &template_id, level, godroll)?;
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(&state, &account_id, &vault, &["campaign"], "StwGrant");
+            (StatusCode::OK, Json(json!({ "ok": true, "accountId": account_id, "granted": granted })))
+        }
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn projectr_stw_founder_post(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    let account_id = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let tier_str = payload
+        .get("tier")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ultimate");
+    let Some(tier) = project_r_shared::StwFounderTier::parse(tier_str) else {
+        return api_error(StatusCode::BAD_REQUEST, format!("Invalid Founder tier: {tier_str}"));
+    };
+
+    let mut summary = json!({});
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        summary = mcp::campaign::apply_founder_tier(vault, tier)?;
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(
+                &state,
+                &account_id,
+                &vault,
+                &["common_core", "athena", "campaign"],
+                "StwFounderGrant",
+            );
+            (StatusCode::OK, Json(json!({ "ok": true, "accountId": account_id, "founder": summary })))
+        }
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn projectr_stw_pickaxes_post(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let mut count = 0usize;
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        count = mcp::athena::unlock_stw_pickaxes(vault);
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(&state, &account_id, &vault, &["athena"], "StwPickaxes");
+            (StatusCode::OK, Json(json!({ "ok": true, "accountId": account_id, "pickaxesGranted": count })))
+        }
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn projectr_stw_banners_post(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let mut count = 0usize;
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        count = mcp::athena::unlock_stw_banners(vault);
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(&state, &account_id, &vault, &["common_core", "athena"], "StwBanners");
+            (StatusCode::OK, Json(json!({ "ok": true, "accountId": account_id, "bannersGranted": count })))
+        }
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn projectr_stw_autosquad_post(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let mut summary = json!({});
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        summary = mcp::campaign::autosquad_survivors(vault)?;
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(&state, &account_id, &vault, &["campaign"], "StwAutosquad");
+            (StatusCode::OK, Json(json!({ "ok": true, "accountId": account_id, "autosquad": summary })))
+        }
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn projectr_stw_backpack_spawn_post(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if is_public_online_mode(&state) {
+        if let Err(err) = verify_admin_header(&headers) {
+            return err;
+        }
+    }
+    let account_id = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let template_id = payload
+        .get("template_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let quantity = payload.get("quantity").and_then(|v| v.as_i64()).unwrap_or(1);
+    let power_level = payload.get("power_level").and_then(|v| v.as_u64()).unwrap_or(130) as u32;
+    let element = payload
+        .get("element")
+        .and_then(|v| v.as_str())
+        .unwrap_or("energy")
+        .to_string();
+    let godroll = payload.get("godroll").and_then(|v| v.as_bool()).unwrap_or(false);
+
+    let mut spawned = json!({});
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        spawned = mcp::campaign::spawn_theater0_backpack_item(
+            vault,
+            &template_id,
+            quantity,
+            power_level,
+            &element,
+            godroll,
+        )?;
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(&state, &account_id, &vault, &["theater0"], "Theater0Spawn");
+            (StatusCode::OK, Json(json!({ "ok": true, "accountId": account_id, "spawned": spawned })))
+        }
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
     }
 }
 
@@ -3243,8 +4035,27 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/api/projectr/voice/token", post(voice_token_simple))
         .route("/api/projectr/stw/missions", get(stw_missions))
         .route("/api/projectr/stw/claim", post(stw_claim_rewards))
+        .route("/api/projectr/stw/claim_daily", post(stw_claim_rewards))
+        .route("/api/projectr/stw/profile", get(projectr_stw_profile_get))
+        .route("/api/projectr/stw/grant", post(projectr_stw_grant_post))
+        .route("/api/projectr/stw/founder", post(projectr_stw_founder_post))
+        .route("/api/projectr/stw/pickaxes", post(projectr_stw_pickaxes_post))
+        .route("/api/projectr/stw/banners", post(projectr_stw_banners_post))
+        .route("/api/projectr/stw/autosquad", post(projectr_stw_autosquad_post))
+        .route("/api/projectr/stw/backpack/spawn", post(projectr_stw_backpack_spawn_post))
         .route("/api/projectr/stw/outpost", post(stw_outpost_save))
         .route("/api/projectr/stw/outpost/:account_id", get(stw_outpost_get))
+        .route("/api/projectr/locker/equip", post(projectr_locker_equip))
+        .route("/api/projectr/locker/grant_all_clean", post(projectr_locker_grant_all_clean))
+        .route("/api/projectr/locker/convert_hero", post(projectr_locker_convert_hero))
+        .route(
+            "/api/projectr/locker/presets",
+            get(projectr_locker_presets_list).post(projectr_locker_presets_action),
+        )
+        .route("/api/assets/png/:category/:template_id", get(asset_png_get))
+        .route("/api/assets/sync", post(asset_sync_post))
+        .route("/api/assets/search", get(asset_search_get))
+        .route("/api/assets/manifest/:template_id", get(asset_manifest_get))
         .route("/api/projectr/seasons", get(list_supported_seasons))
         .route("/api/projectr/eras", get(list_era_capabilities))
         .route("/api/projectr/platforms", get(list_supported_platforms))
@@ -3283,6 +4094,10 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
         .route("/api/projectr/match/reward", post(match_reward))
         .route("/api/projectr/gameplay/progress", post(gameplay_progress))
         .route("/api/projectr/stw/outpost", post(stw_outpost_save))
+        .route("/api/projectr/stw/grant", post(projectr_stw_grant_post))
+        .route("/api/projectr/stw/founder", post(projectr_stw_founder_post))
+        .route("/api/projectr/locker/grant_all_clean", post(projectr_locker_grant_all_clean))
+        .route("/api/assets/sync", post(asset_sync_post))
         .route("/api/projectr/shield/telemetry", post(shield_post_telemetry))
         .route("/api/projectr/shield/status", get(shield_status))
         .route("/api/v1/admin/islands/health", get(admin_islands_health))
@@ -3334,6 +4149,7 @@ async fn main() {
         last_requested_by: None,
         updated_at: Utc::now(),
     };
+    let asset_resolver = Arc::new(services::asset_resolver::AssetResolverService::new(store.clone()));
     let state = Arc::new(AppState {
         active_build_version: Arc::new(RwLock::new(config.project.build_version.clone())),
         remote_launcher: Arc::new(RwLock::new(initial_launcher_state)),
@@ -3346,6 +4162,7 @@ async fn main() {
         parties: Arc::new(RwLock::new(HashMap::new())),
         server_pool: Arc::new(RwLock::new(HashMap::new())),
         dataminer: Arc::new(dataminer::DataminerEngine::new("ProjectR_Data", "config")),
+        asset_resolver,
     });
 
     let http_addr = config.http_bind_addr();

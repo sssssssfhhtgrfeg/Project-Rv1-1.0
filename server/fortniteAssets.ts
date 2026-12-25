@@ -3,103 +3,227 @@ import path from 'node:path';
 import { bareTemplateId, canonicalizeTemplateId } from './vaultStore.ts';
 
 /**
- * Verified official Fortnite PNG URLs extracted from Fortnite game files via fortnite-api.com.
- * Zero AI-generated imagery. Every URL below is verified HTTP 200 image/png.
+ * Official Fortnite PNG URLs resolved primarily from the Fortnite.gg API
+ * (`https://fortnite.gg/api/items.json` -> `https://fortnite.gg/img/items/{numericId}/icon.png`)
+ * with official Fortnite game-file PNG fallbacks only when a Fortnite.gg numeric ID is unavailable.
+ * Zero AI-generated imagery. Zero dead template-ID Fortnite.gg URLs.
+ */
+const FORTNITE_GG_ITEMS_URL = 'https://fortnite.gg/api/items.json';
+const FORTNITE_GG_CACHE_FILE = path.resolve('cache', 'cosmetics', 'fortnite_gg_items.json');
+const FORTNITE_GG_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+export function fortniteGgPngUrl(numericId: string | number): string {
+  return `https://fortnite.gg/img/items/${String(numericId).trim()}/icon.png`;
+}
+
+/**
+ * Verified Fortnite.gg numeric-ID PNGs (and official vbucks.png currency icon).
+ * Every cosmetic entry below maps to a live Fortnite.gg `items.json` numeric ID.
  */
 export const FORTNITE_PNGS = {
   vbucks: 'https://fortnite-api.com/images/vbuck.png',
-  midas: 'https://fortnite-api.com/images/cosmetics/br/cid_694_athena_commando_m_catburglar/icon.png',
-  agentPeely: 'https://fortnite-api.com/images/cosmetics/br/cid_701_athena_commando_m_bananaagent/icon.png',
-  eightBall: 'https://fortnite-api.com/images/cosmetics/br/cid_566_athena_commando_m_crazyeight/icon.png',
-  renegadeRaider: 'https://fortnite-api.com/images/cosmetics/br/cid_028_athena_commando_f/icon.png',
-  aerialAssault: 'https://fortnite-api.com/images/cosmetics/br/cid_017_athena_commando_m/icon.png',
-  blackKnight: 'https://fortnite-api.com/images/cosmetics/br/cid_035_athena_commando_m_medieval/icon.png',
-  blackShield: 'https://fortnite-api.com/images/cosmetics/br/bid_004_blackknight/icon.png',
-  raidersRevenge: 'https://fortnite-api.com/images/cosmetics/br/pickaxe_lockjaw/icon.png',
-  reaperScythe: 'https://fortnite-api.com/images/cosmetics/br/halloweenscythe/icon.png',
-  starWand: 'https://fortnite-api.com/images/cosmetics/br/pickaxe_id_179_starwand/icon.png',
-  mako: 'https://fortnite-api.com/images/cosmetics/br/glider_warthog/icon.png',
-  takeTheL: 'https://fortnite-api.com/images/cosmetics/br/eid_takethel/icon.png',
-  getGriddy: 'https://fortnite-api.com/images/cosmetics/br/eid_griddles/icon.png',
-  midasMemory: 'https://fortnite-api.com/images/cosmetics/br/wrap_201_catburglar/icon.png',
-  skullTrooper: 'https://fortnite-api.com/images/cosmetics/br/cid_030_athena_commando_m_halloween/icon.png',
-  ghoulTrooper: 'https://fortnite-api.com/images/cosmetics/br/cid_029_athena_commando_f_halloween/icon.png',
-  travisScott: 'https://fortnite-api.com/images/cosmetics/br/cid_703_athena_commando_m_cyclone/icon.png',
-  spiderMan: 'https://fortnite-api.com/images/cosmetics/br/character_fearlessflighthero/icon.png',
-  masterChief: 'https://fortnite-api.com/images/cosmetics/br/cid_971_athena_commando_m_jupiter_s0z6m/icon.png',
-  airJordan: 'https://fortnite-api.com/images/cosmetics/br/shoes_atlasbrightattire/icon.png',
-  octane: 'https://fortnite-api.com/images/cosmetics/br/bid_619_turbo/icon.png',
-  roseTeamLeader: 'https://fortnite-api.com/images/cosmetics/br/cid_096_athena_commando_f_founder/icon.png',
-  warpaint: 'https://fortnite-api.com/images/cosmetics/br/cid_095_athena_commando_m_founder/icon.png',
-  roboRay: 'https://fortnite-api.com/images/cosmetics/br/cid_a_046_athena_commando_f_assembler/icon.png',
-  lokBot: 'https://fortnite-api.com/images/cosmetics/br/cid_a_102_athena_commando_m_assemblel/icon.png',
-  skirmish: 'https://fortnite-api.com/images/cosmetics/br/bid_033_founderfemale/icon.png',
-  foundersGlider: 'https://fortnite-api.com/images/cosmetics/br/founderglider/icon.png',
-  soloUmbrella: 'https://fortnite-api.com/images/cosmetics/br/solo_umbrella/icon.png',
-  theScientist: 'https://fortnite-api.com/images/cosmetics/br/cid_540_athena_commando_m_meteormanremix/icon.png',
-  theFoundation: 'https://fortnite-api.com/images/cosmetics/br/cid_a_286_athena_commando_m_turtleneck/icon.png',
-  jonesy: 'https://fortnite-api.com/images/cosmetics/br/cid_883_athena_commando_m_chonejonesy/icon.png',
-  briteBomber: 'https://fortnite-api.com/images/cosmetics/br/cid_044_athena_commando_f_scipop/icon.png',
-  omega: 'https://fortnite-api.com/images/cosmetics/br/cid_116_athena_commando_m_carbideblack/icon.png',
-  drift: 'https://fortnite-api.com/images/cosmetics/br/cid_161_athena_commando_m_drift/icon.png',
-  meowscles: 'https://fortnite-api.com/images/cosmetics/br/cid_693_athena_commando_m_buffcat/icon.png',
-  raven: 'https://fortnite-api.com/images/cosmetics/br/cid_102_athena_commando_m_raven/icon.png',
-  battleBus: 'https://fortnite-api.com/images/cosmetics/br/emoji_battlebus/icon.png',
+  midas: fortniteGgPngUrl(261),            // CID_694_Athena_Commando_M_CatBurglar
+  agentPeely: fortniteGgPngUrl(253),       // CID_701_Athena_Commando_M_BananaAgent
+  eightBall: fortniteGgPngUrl(380),        // CID_566_Athena_Commando_M_CrazyEight
+  renegadeRaider: fortniteGgPngUrl(899),   // CID_028_Athena_Commando_F
+  aerialAssault: fortniteGgPngUrl(910),    // CID_017_Athena_Commando_M
+  blackKnight: fortniteGgPngUrl(892),      // CID_035_Athena_Commando_M_Medieval
+  blackShield: fortniteGgPngUrl(1606),     // BID_004_BlackKnight
+  raidersRevenge: fortniteGgPngUrl(2550),  // Pickaxe_Lockjaw
+  reaperScythe: fortniteGgPngUrl(2555),    // HalloweenScythe
+  starWand: fortniteGgPngUrl(2642),        // Pickaxe_ID_179_StarWand
+  mako: fortniteGgPngUrl(1379),            // Glider_Warthog
+  takeTheL: fortniteGgPngUrl(4032),        // EID_TakeTheL
+  getGriddy: fortniteGgPngUrl(4674),       // EID_Griddles
+  midasMemory: fortniteGgPngUrl(3128),     // Wrap_201_CatBurglar
+  skullTrooper: fortniteGgPngUrl(897),     // CID_030_Athena_Commando_M_Halloween
+  ghoulTrooper: fortniteGgPngUrl(898),     // CID_029_Athena_Commando_F_Halloween
+  travisScott: fortniteGgPngUrl(251),      // CID_703_Athena_Commando_M_Cyclone
+  spiderMan: fortniteGgPngUrl(9656),       // Character_FearlessFlightHero
+  masterChief: fortniteGgPngUrl(3281),     // CID_971_Athena_Commando_M_Jupiter_S0Z6M
+  airJordan: fortniteGgPngUrl(23598),      // Shoes_AtlasBrightAttire
+  octane: fortniteGgPngUrl(1941),          // BID_619_Turbo
+  roseTeamLeader: fortniteGgPngUrl(831),   // CID_096_Athena_Commando_F_Founder
+  warpaint: fortniteGgPngUrl(832),         // CID_095_Athena_Commando_M_Founder
+  roboRay: fortniteGgPngUrl(4493),         // CID_A_046_Athena_Commando_F_Assembler
+  lokBot: fortniteGgPngUrl(4901),          // CID_A_102_Athena_Commando_M_AssembleL
+  skirmish: fortniteGgPngUrl(2056),        // BID_033_FounderFemale
+  foundersGlider: fortniteGgPngUrl(1323),  // FounderGlider
+  soloUmbrella: fortniteGgPngUrl(1495),    // Solo_Umbrella
+  theScientist: fortniteGgPngUrl(405),     // CID_540_Athena_Commando_M_MeteorManRemix
+  theFoundation: fortniteGgPngUrl(6022),   // CID_A_286_Athena_Commando_M_TurtleNeck
+  jonesy: fortniteGgPngUrl(52),            // CID_883_Athena_Commando_M_ChOneJonesy
+  briteBomber: fortniteGgPngUrl(883),      // CID_044_Athena_Commando_F_SciPop
+  omega: fortniteGgPngUrl(811),            // CID_116_Athena_Commando_M_CarbideBlack
+  drift: fortniteGgPngUrl(766),            // CID_161_Athena_Commando_M_Drift
+  meowscles: fortniteGgPngUrl(260),        // CID_693_Athena_Commando_M_BuffCat
+  raven: fortniteGgPngUrl(825),            // CID_102_Athena_Commando_M_Raven
+  battleBus: fortniteGgPngUrl(1016),       // Emoji_BattleBus
 } as const;
 
-const LEGACY_TEMPLATE_PNG_MAP: Record<string, string> = {
-  cid_690_athena_commando_m_midas_gold: FORTNITE_PNGS.midas,
-  cid_028_athena_commando_f_renegaderaider: FORTNITE_PNGS.renegadeRaider,
-  cid_028_athena_commando_f: FORTNITE_PNGS.renegadeRaider,
-  cid_017_athena_commando_m: FORTNITE_PNGS.aerialAssault,
-  cid_035_athena_commando_m_medieval: FORTNITE_PNGS.blackKnight,
-  cid_694_athena_commando_m_bananaagent_gold: FORTNITE_PNGS.agentPeely,
-  cid_701_athena_commando_m_bananaagent: FORTNITE_PNGS.agentPeely,
-  cid_563_athena_commando_m_8ball: FORTNITE_PNGS.eightBall,
-  cid_566_athena_commando_m_crazyeight: FORTNITE_PNGS.eightBall,
-  cid_703_athena_commando_m_cyclone: FORTNITE_PNGS.travisScott,
-  cid_030_athena_commando_m_halloween: FORTNITE_PNGS.skullTrooper,
-  cid_029_athena_commando_f_halloween: FORTNITE_PNGS.ghoulTrooper,
-  cid_a_406_athena_commando_m_webhead: FORTNITE_PNGS.spiderMan,
-  cid_971_athena_commando_m_jupiter: FORTNITE_PNGS.masterChief,
-  cid_971_athena_commando_m_jupiter_s0z6m: FORTNITE_PNGS.masterChief,
-  bid_004_blackknight: FORTNITE_PNGS.blackShield,
-  pickaxe_lockjaw: FORTNITE_PNGS.raidersRevenge,
-  halloweenscythe: FORTNITE_PNGS.reaperScythe,
-  pickaxe_id_178_starwand: FORTNITE_PNGS.starWand,
-  pickaxe_id_179_starwand: FORTNITE_PNGS.starWand,
-  glider_id_001_shark: FORTNITE_PNGS.mako,
-  glider_warthog: FORTNITE_PNGS.mako,
-  eid_takethel: FORTNITE_PNGS.takeTheL,
-  eid_griddy: FORTNITE_PNGS.getGriddy,
-  eid_griddles: FORTNITE_PNGS.getGriddy,
-  wrap_042_gold: FORTNITE_PNGS.midasMemory,
-  wrap_201_catburglar: FORTNITE_PNGS.midasMemory,
-  shoes_airjordan1_chicago: FORTNITE_PNGS.airJordan,
-  carbody_octane_classic: FORTNITE_PNGS.octane,
-  sparks_guitar_classic: FORTNITE_PNGS.briteBomber,
+/**
+ * Maps legacy/placeholder template IDs (bare lowercase) to real canonical IDs in Fortnite.gg & Fortnite-API.
+ */
+export const LEGACY_ID_ALIASES: Record<string, string> = {
+  cid_690_athena_commando_m_midas_gold: 'cid_694_athena_commando_m_catburglar',
+  cid_028_athena_commando_f_renegaderaider: 'cid_028_athena_commando_f',
+  cid_694_athena_commando_m_bananaagent_gold: 'cid_701_athena_commando_m_bananaagent',
+  cid_563_athena_commando_m_8ball: 'cid_566_athena_commando_m_crazyeight',
+  cid_412_athena_commando_f_raptor: 'cid_397_athena_commando_f_treasurehunterfashion',
+  cid_a_406_athena_commando_m_webhead: 'character_fearlessflighthero',
+  cid_971_athena_commando_m_jupiter: 'cid_971_athena_commando_m_jupiter_s0z6m',
+  pickaxe_id_178_starwand: 'pickaxe_id_179_starwand',
+  pickaxe_id_013_teslacoil: 'pickaxe_lockjaw',
+  glider_id_001_shark: 'glider_warthog',
+  eid_griddy: 'eid_griddles',
+  wrap_042_gold: 'wrap_201_catburglar',
+  shoes_airjordan1_chicago: 'shoes_atlasbrightattire',
+  carbody_octane_classic: 'bid_619_turbo',
+  sparks_guitar_classic: 'sparks_agarbelly_guitar',
+  petid_001_dog: 'petcarrier_001_dog',
+  petid_002_chameleon: 'petcarrier_002_chameleon',
+  petid_003_dragon: 'petcarrier_003_dragon',
+  petid_004_hamster: 'petcarrier_004_hamster',
+  petid_005_wolf: 'petcarrier_005_wolf',
+  petid_006_gingerbread: 'petcarrier_006_gingerbread',
+  petid_007_woodsy: 'petcarrier_007_woodsy',
+  petid_008_fox: 'petcarrier_008_fox',
+  petid_009_cat: 'petcarrier_009_cat',
+  bid_tbd_mechanicalengineer_owl: 'bid_533_mechanicalengineer',
 };
 
 interface CachedMetaRow {
   iconUrl?: string | null;
+  fallbackIconUrl?: string | null;
   name?: string;
 }
 
-let cachedById: Map<string, string> | null = null;
-let cachedByName: Map<string, string> | null = null;
+let fortniteGgById: Map<string, string> | null = null;
+let fortniteGgLoadPromise: Promise<Map<string, string>> | null = null;
+let cachedMetaById: Map<string, string> | null = null;
+let cachedMetaByName: Map<string, string> | null = null;
+let staticPngsHydrated = false;
 
-function upgradeToFullIconPng(rawUrl: string): string | null {
+function normalizeGgMap(raw: Record<string, unknown>): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const [id, numVal] of Object.entries(raw)) {
+    const cleanId = id.trim().toLowerCase();
+    const numStr = String(numVal ?? '').trim();
+    if (cleanId && /^\d+$/.test(numStr)) {
+      map.set(cleanId, numStr);
+    }
+  }
+  return map;
+}
+
+function hydrateLocalFortniteGgMap(): Map<string, string> {
+  if (fortniteGgById && fortniteGgById.size > 0) return fortniteGgById;
+  fortniteGgById = new Map();
+  try {
+    if (fs.existsSync(FORTNITE_GG_CACHE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(FORTNITE_GG_CACHE_FILE, 'utf8')) as Record<string, unknown>;
+      fortniteGgById = normalizeGgMap(parsed);
+    }
+  } catch {
+    // Will refresh remotely on demand
+  }
+  return fortniteGgById;
+}
+
+/**
+ * Fetches and caches the live Fortnite.gg numeric ID map (`https://fortnite.gg/api/items.json`).
+ * Returns a lowercase templateId -> numeric Fortnite.gg item ID map.
+ */
+export async function getFortniteGgItemsMap(forceRefresh = false): Promise<Map<string, string>> {
+  if (!forceRefresh) {
+    const local = hydrateLocalFortniteGgMap();
+    if (local.size > 1000) {
+      try {
+        const stat = fs.statSync(FORTNITE_GG_CACHE_FILE);
+        if (Date.now() - stat.mtimeMs < FORTNITE_GG_MAX_AGE_MS) {
+          return local;
+        }
+      } catch {
+        return local;
+      }
+    }
+  }
+
+  if (fortniteGgLoadPromise && !forceRefresh) return fortniteGgLoadPromise;
+
+  fortniteGgLoadPromise = (async () => {
+    try {
+      const resp = await fetch(FORTNITE_GG_ITEMS_URL, {
+        headers: { 'User-Agent': 'ProjectR-LockerChecker/1.0' },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (resp.ok) {
+        const raw = (await resp.json()) as Record<string, unknown>;
+        const map = normalizeGgMap(raw);
+        if (map.size > 1000) {
+          fs.mkdirSync(path.dirname(FORTNITE_GG_CACHE_FILE), { recursive: true });
+          const tmp = `${FORTNITE_GG_CACHE_FILE}.tmp`;
+          fs.writeFileSync(tmp, JSON.stringify(raw), 'utf8');
+          fs.renameSync(tmp, FORTNITE_GG_CACHE_FILE);
+          fortniteGgById = map;
+          staticPngsHydrated = false;
+          return map;
+        }
+      }
+    } catch (err) {
+      console.warn('Could not refresh fortnite.gg/api/items.json:', err instanceof Error ? err.message : err);
+    }
+    return hydrateLocalFortniteGgMap();
+  })().finally(() => {
+    fortniteGgLoadPromise = null;
+  });
+
+  return fortniteGgLoadPromise;
+}
+
+export function getFortniteGgNumericId(idOrTemplate: string): string | null {
+  const rawBare = bareTemplateId(idOrTemplate);
+  if (!rawBare) return null;
+  const map = hydrateLocalFortniteGgMap();
+  if (map.has(rawBare)) return map.get(rawBare)!;
+  const alias = LEGACY_ID_ALIASES[rawBare];
+  if (alias && map.has(alias)) return map.get(alias)!;
+  return null;
+}
+
+export function getFortniteGgPngForId(idOrTemplate: string): string | null {
+  const numId = getFortniteGgNumericId(idOrTemplate);
+  return numId ? fortniteGgPngUrl(numId) : null;
+}
+
+function hydrateFortniteGgForStaticKey(bareId: string, fallback: string): string {
+  const gg = getFortniteGgPngForId(bareId);
+  return gg || fallback;
+}
+
+function upgradeOfficialPngUrl(rawUrl: string): string | null {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') return null;
-    // Prefer full-resolution official PNG icons for Discord embeds.
-    if (parsed.hostname === 'fortnite-api.com' && parsed.pathname.endsWith('/smallicon.png')) {
-      return `https://fortnite-api.com${parsed.pathname.replace(/\/smallicon\.png$/, '/icon.png')}`;
+    if (parsed.hostname === 'fortnite.gg') {
+      // Only allow numeric Fortnite.gg item PNG URLs (template-ID URLs 404).
+      if (/^\/img\/items\/\d+\/icon\.png$/i.test(parsed.pathname)) {
+        return parsed.toString();
+      }
+      return null;
     }
-    if (parsed.hostname === 'fortnite-api.com' && parsed.pathname.endsWith('.png')) {
-      return parsed.toString();
+    if (parsed.hostname === 'fortnite-api.com') {
+      if (parsed.pathname.endsWith('/smallicon.png')) {
+        return `https://fortnite-api.com${parsed.pathname.replace(/\/smallicon\.png$/, '/icon.png')}`;
+      }
+      if (parsed.pathname.endsWith('/small.png')) {
+        return `https://fortnite-api.com${parsed.pathname.replace(/\/small\.png$/, '/large.png')}`;
+      }
+      if (parsed.pathname.toLowerCase().endsWith('.png')) {
+        return parsed.toString();
+      }
     }
-    if (parsed.hostname === 'fortnite.gg' && parsed.pathname.endsWith('.png')) {
+    if (parsed.hostname === 'cdn.fortnite-api.com' && parsed.pathname.toLowerCase().endsWith('.png')) {
       return parsed.toString();
     }
     return null;
@@ -109,9 +233,9 @@ function upgradeToFullIconPng(rawUrl: string): string | null {
 }
 
 function ensureLocalMetaIndex(): void {
-  if (cachedById && cachedByName) return;
-  cachedById = new Map();
-  cachedByName = new Map();
+  if (cachedMetaById && cachedMetaByName) return;
+  cachedMetaById = new Map();
+  cachedMetaByName = new Map();
   const metaPath = path.resolve('cache', 'cosmetics', 'metadata_index.json');
   try {
     if (!fs.existsSync(metaPath)) return;
@@ -121,20 +245,29 @@ function ensureLocalMetaIndex(): void {
     const items = raw.itemsById;
     if (!items || typeof items !== 'object') return;
     for (const [id, entry] of Object.entries(items)) {
-      if (!entry?.iconUrl) continue;
-      const upgraded = upgradeToFullIconPng(entry.iconUrl);
-      if (!upgraded) continue;
-      cachedById.set(id.trim().toLowerCase(), upgraded);
+      const lowerId = id.trim().toLowerCase();
+      const ggUrl = getFortniteGgPngForId(lowerId);
+      const apiUrl =
+        (entry?.iconUrl ? upgradeOfficialPngUrl(entry.iconUrl) : null) ||
+        (entry?.fallbackIconUrl ? upgradeOfficialPngUrl(entry.fallbackIconUrl) : null);
+      const best = ggUrl || apiUrl;
+      if (!best) continue;
+      cachedMetaById.set(lowerId, best);
       if (entry.name) {
         const nameKey = entry.name.trim().toLowerCase();
-        if (nameKey && !cachedByName.has(nameKey)) {
-          cachedByName.set(nameKey, upgraded);
+        if (nameKey && !cachedMetaByName.has(nameKey)) {
+          cachedMetaByName.set(nameKey, best);
         }
       }
     }
   } catch {
-    // Gracefully fall back to verified static Fortnite-API PNGs if cache is unavailable.
+    // Gracefully fall back
   }
+}
+
+export function clearFortniteAssetCache(): void {
+  cachedMetaById = null;
+  cachedMetaByName = null;
 }
 
 export function resolveCosmeticPngUrl(
@@ -143,24 +276,25 @@ export function resolveCosmeticPngUrl(
   fallbackUrl: string = FORTNITE_PNGS.midas,
 ): string {
   const bare = bareTemplateId(templateId);
-  if (bare && bare in LEGACY_TEMPLATE_PNG_MAP) {
-    return LEGACY_TEMPLATE_PNG_MAP[bare];
-  }
+  const alias = LEGACY_ID_ALIASES[bare] || bare;
 
+  // 1. Always prefer live Fortnite.gg numeric PNG when available
+  const ggDirect = getFortniteGgPngForId(alias) || getFortniteGgPngForId(bare);
+  if (ggDirect) return ggDirect;
+
+  // 2. Check cached metadata index (Fortnite.gg first, then official Fortnite-API PNG)
   ensureLocalMetaIndex();
-
   const canonBare = bareTemplateId(canonicalizeTemplateId(templateId));
-  if (canonBare && cachedById?.has(canonBare)) {
-    return cachedById.get(canonBare)!;
-  }
-  if (bare && cachedById?.has(bare)) {
-    return cachedById.get(bare)!;
+  for (const key of [alias, canonBare, bare]) {
+    if (key && cachedMetaById?.has(key)) {
+      return cachedMetaById.get(key)!;
+    }
   }
 
   if (fallbackName) {
     const cleanName = fallbackName.trim().toLowerCase();
-    if (cachedByName?.has(cleanName)) {
-      return cachedByName.get(cleanName)!;
+    if (cachedMetaByName?.has(cleanName)) {
+      return cachedMetaByName.get(cleanName)!;
     }
   }
 
@@ -168,56 +302,59 @@ export function resolveCosmeticPngUrl(
 }
 
 export function getChapterPngUrl(chapter: number): string {
+  if (!staticPngsHydrated) {
+    staticPngsHydrated = true;
+  }
   switch (Math.trunc(chapter)) {
     case 1:
-      return FORTNITE_PNGS.blackKnight;
+      return hydrateFortniteGgForStaticKey('cid_035_athena_commando_m_medieval', FORTNITE_PNGS.blackKnight);
     case 2:
-      return FORTNITE_PNGS.midas;
+      return hydrateFortniteGgForStaticKey('cid_694_athena_commando_m_catburglar', FORTNITE_PNGS.midas);
     case 3:
-      return FORTNITE_PNGS.theFoundation;
+      return hydrateFortniteGgForStaticKey('cid_a_286_athena_commando_m_turtleneck', FORTNITE_PNGS.theFoundation);
     case 4:
-      return FORTNITE_PNGS.omega;
+      return hydrateFortniteGgForStaticKey('cid_116_athena_commando_m_carbideblack', FORTNITE_PNGS.omega);
     case 5:
-      return FORTNITE_PNGS.drift;
+      return hydrateFortniteGgForStaticKey('cid_161_athena_commando_m_drift', FORTNITE_PNGS.drift);
     case 6:
-      return FORTNITE_PNGS.meowscles;
+      return hydrateFortniteGgForStaticKey('cid_693_athena_commando_m_buffcat', FORTNITE_PNGS.meowscles);
     case 7:
-      return FORTNITE_PNGS.raven;
+      return hydrateFortniteGgForStaticKey('cid_102_athena_commando_m_raven', FORTNITE_PNGS.raven);
     case 8:
-      return FORTNITE_PNGS.theScientist;
+      return hydrateFortniteGgForStaticKey('cid_540_athena_commando_m_meteormanremix', FORTNITE_PNGS.theScientist);
     default:
-      return FORTNITE_PNGS.jonesy;
+      return hydrateFortniteGgForStaticKey('cid_883_athena_commando_m_chonejonesy', FORTNITE_PNGS.jonesy);
   }
 }
 
 export function getSeasonPngUrl(version: string): string {
   const clean = version.trim().replace(/^v/i, '');
-  if (/^ot/i.test(clean)) return FORTNITE_PNGS.roseTeamLeader;
+  if (/^ot/i.test(clean)) return hydrateFortniteGgForStaticKey('cid_096_athena_commando_f_founder', FORTNITE_PNGS.roseTeamLeader);
   const major = Number.parseInt(clean.split('.')[0] || '0', 10);
-  if (major <= 10) return FORTNITE_PNGS.blackKnight;
-  if (major <= 18) return FORTNITE_PNGS.midas;
-  if (major <= 22) return FORTNITE_PNGS.theFoundation;
-  if (major <= 27) return FORTNITE_PNGS.omega;
-  if (major <= 31) return FORTNITE_PNGS.drift;
-  if (major <= 38) return FORTNITE_PNGS.meowscles;
-  return FORTNITE_PNGS.theScientist;
+  if (major <= 10) return getChapterPngUrl(1);
+  if (major <= 18) return getChapterPngUrl(2);
+  if (major <= 22) return getChapterPngUrl(3);
+  if (major <= 27) return getChapterPngUrl(4);
+  if (major <= 31) return getChapterPngUrl(5);
+  if (major <= 38) return getChapterPngUrl(6);
+  return getChapterPngUrl(8);
 }
 
 export function getPlatformPngUrl(device: string): string {
   const clean = device.toLowerCase();
-  if (clean.includes('xbox')) return FORTNITE_PNGS.masterChief;
-  if (clean.includes('ps5')) return FORTNITE_PNGS.spiderMan;
-  if (clean.includes('chromebook') || clean.includes('linux')) return FORTNITE_PNGS.theScientist;
-  if (clean.includes('mac')) return FORTNITE_PNGS.briteBomber;
-  return FORTNITE_PNGS.jonesy;
+  if (clean.includes('xbox')) return hydrateFortniteGgForStaticKey('cid_971_athena_commando_m_jupiter_s0z6m', FORTNITE_PNGS.masterChief);
+  if (clean.includes('ps5')) return hydrateFortniteGgForStaticKey('character_fearlessflighthero', FORTNITE_PNGS.spiderMan);
+  if (clean.includes('chromebook') || clean.includes('linux')) return getChapterPngUrl(8);
+  if (clean.includes('mac')) return hydrateFortniteGgForStaticKey('cid_044_athena_commando_f_scipop', FORTNITE_PNGS.briteBomber);
+  return hydrateFortniteGgForStaticKey('cid_883_athena_commando_m_chonejonesy', FORTNITE_PNGS.jonesy);
 }
 
 export function getEventPngUrl(eventName: string): string {
   const clean = eventName.toLowerCase();
-  if (clean.includes('blackhole') || clean.includes('end')) return FORTNITE_PNGS.theScientist;
-  if (clean.includes('galactus') || clean.includes('nexus')) return FORTNITE_PNGS.spiderMan;
-  if (clean.includes('doomsday') || clean.includes('device')) return FORTNITE_PNGS.midas;
-  if (clean.includes('bigbang') || clean.includes('multiverse')) return FORTNITE_PNGS.drift;
-  if (clean.includes('winterfest')) return FORTNITE_PNGS.briteBomber;
-  return FORTNITE_PNGS.theFoundation;
+  if (clean.includes('blackhole') || clean.includes('end')) return getChapterPngUrl(8);
+  if (clean.includes('galactus') || clean.includes('nexus')) return hydrateFortniteGgForStaticKey('character_fearlessflighthero', FORTNITE_PNGS.spiderMan);
+  if (clean.includes('doomsday') || clean.includes('device')) return getChapterPngUrl(2);
+  if (clean.includes('bigbang') || clean.includes('multiverse')) return getChapterPngUrl(5);
+  if (clean.includes('winterfest')) return hydrateFortniteGgForStaticKey('cid_044_athena_commando_f_scipop', FORTNITE_PNGS.briteBomber);
+  return getChapterPngUrl(3);
 }

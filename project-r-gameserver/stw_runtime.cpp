@@ -274,4 +274,108 @@ void StwManager::Reset() {
     g_structures_built = 0;
 }
 
+namespace {
+std::atomic<bool> g_cooldowns_enabled{true};
+std::atomic<bool> g_infinite_energy{false};
+} // namespace
+
+bool StwManager::GiveMaterial(const std::string& material_id, uint32_t amount) {
+    if (material_id.empty() || amount == 0) return false;
+    std::lock_guard<std::mutex> lock(g_stw_mtx);
+    g_crafted_weapons.push_back({material_id, std::clamp<uint32_t>(amount, 1, 5000)});
+    return true;
+}
+
+bool StwManager::SetWave(uint32_t wave) {
+    if (wave < 1 || wave > 30) return false;
+    g_stw_active.store(true);
+    g_wave.store(wave);
+    g_wave_spawn_accum.store(0.0);
+    BotManager::Instance().SpawnHuskWave(wave, MissionType(), g_power_level.load());
+    return true;
+}
+
+uint32_t StwManager::SkipWave() {
+    g_stw_active.store(true);
+    const uint32_t next_wave = std::min<uint32_t>(30, g_wave.load() + 1);
+    g_wave.store(next_wave);
+    g_wave_spawn_accum.store(0.0);
+    BotManager::Instance().ClearHusks();
+    BotManager::Instance().SpawnHuskWave(next_wave, MissionType(), g_power_level.load());
+    return next_wave;
+}
+
+bool StwManager::ResetBase(const std::string& account_id) {
+    {
+        std::lock_guard<std::mutex> lock(g_stw_mtx);
+        g_placed_traps.clear();
+        g_structures_built = 0;
+    }
+    g_objective_hp.store(100.0);
+    BotManager::Instance().ClearHusks();
+    if (!account_id.empty()) {
+        OutpostSnapshot snap;
+        snap.account_id = account_id;
+        snap.theater_id = "outpost0";
+        snap.structure_count = 0;
+        snap.trap_count = 0;
+        snap.avg_trap_durability = 1.0;
+        snap.serialized_state_json = "{\"zone\":\"" + g_zone_name + "\",\"structures\":0,\"traps\":0}";
+        (void)RewardReporter::Instance().PostOutpostSnapshot(snap);
+    }
+    return true;
+}
+
+bool StwManager::StartMskEncounter() {
+    g_stw_active.store(true);
+    g_mission_type.store(static_cast<int>(StwMissionType::MythicStormKing));
+    g_msk_phase.store(static_cast<int>(MskPhase::CrystalPhase));
+    g_objective_timer.store(600.0);
+    g_objective_hp.store(100.0);
+    auto& ref = ProjectR::UE5::ReflectionResolver::Instance();
+    if (ref.IsInitialized()) {
+        if (ProjectR::UE5::UObject* gm = ref.FindObjectByFullName("FortGameModeZone")) {
+            (void)ref.InvokeNamedFunction(gm, "StartStormKingEncounter");
+        }
+    }
+    return true;
+}
+
+void StwManager::SetAbilityCooldownsEnabled(bool enabled) {
+    g_cooldowns_enabled.store(enabled);
+    auto& ref = ProjectR::UE5::ReflectionResolver::Instance();
+    if (ref.IsInitialized()) {
+        if (ProjectR::UE5::UObject* pc = ref.FindObjectByFullName("FortPlayerControllerZone")) {
+            const uint8_t free_cd = enabled ? 0 : 1;
+            (void)ref.WritePropertyBytes(pc, "bNoAbilityCooldowns", &free_cd, sizeof(free_cd));
+        }
+    }
+}
+
+void StwManager::SetInfiniteEnergy(bool infinite) {
+    g_infinite_energy.store(infinite);
+    auto& ref = ProjectR::UE5::ReflectionResolver::Instance();
+    if (ref.IsInitialized()) {
+        if (ProjectR::UE5::UObject* pc = ref.FindObjectByFullName("FortPlayerControllerZone")) {
+            const uint8_t inf = infinite ? 1 : 0;
+            (void)ref.WritePropertyBytes(pc, "bInfiniteEnergy", &inf, sizeof(inf));
+        }
+    }
+}
+
+void StwManager::SetPowerLevelOverride(uint32_t power_level) {
+    const uint32_t clamped = std::clamp<uint32_t>(power_level, 1, 145);
+    g_power_level.store(clamped);
+    auto& ref = ProjectR::UE5::ReflectionResolver::Instance();
+    if (ref.IsInitialized()) {
+        if (ProjectR::UE5::UObject* gm = ref.FindObjectByFullName("FortGameModeZone")) {
+            (void)ref.WritePropertyBytes(gm, "OverridePowerLevel", &clamped, sizeof(clamped));
+        }
+    }
+}
+
+bool StwManager::AbilityCooldownsEnabled() const { return g_cooldowns_enabled.load(); }
+bool StwManager::InfiniteEnergyEnabled() const { return g_infinite_energy.load(); }
+uint32_t StwManager::EffectivePowerLevel() const { return g_power_level.load(); }
+
 } // namespace ProjectR::Server

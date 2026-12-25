@@ -8,6 +8,7 @@ export interface LockerItem {
   rarity: 'Common' | 'Uncommon' | 'Rare' | 'Epic' | 'Legendary' | 'Icon' | 'Marvel' | 'Gaming';
   seasonAdded: string;
   grantedAt: string;
+  iconUrl?: string;
 }
 
 export interface EquippedLoadout {
@@ -30,6 +31,7 @@ export interface ShopCatalogOffer {
   category: LockerItem['category'];
   rarity: LockerItem['rarity'];
   priceVbucks: number;
+  iconUrl?: string;
 }
 
 export interface StwMission {
@@ -73,6 +75,8 @@ export interface PortalVaultState {
   grantedItems: LockerItem[];
   shopRotationId: string;
   shopRotatedAt: string;
+  shopRotationCounter?: number;
+  shopSource?: 'live' | 'curated';
   shopLockoutUntil?: number;
   shopOffers: ShopCatalogOffer[];
 }
@@ -114,15 +118,15 @@ export const STW_MISSIONS: StwMission[] = [
 
 const STARTER_LOCKER_ITEMS: LockerItem[] = [
   {
-    templateId: 'AthenaCharacter:CID_690_Athena_Commando_M_Midas_Gold',
-    name: 'Midas (Solid Gold)',
+    templateId: 'AthenaCharacter:CID_694_Athena_Commando_M_CatBurglar',
+    name: 'Midas',
     category: 'Outfit',
     rarity: 'Legendary',
     seasonAdded: '12.00',
     grantedAt: '2026-01-01T00:00:00.000Z',
   },
   {
-    templateId: 'AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider',
+    templateId: 'AthenaCharacter:CID_028_Athena_Commando_F',
     name: 'Renegade Raider',
     category: 'Outfit',
     rarity: 'Epic',
@@ -138,19 +142,19 @@ const STARTER_LOCKER_ITEMS: LockerItem[] = [
     grantedAt: '2026-01-01T00:00:00.000Z',
   },
   {
-    templateId: 'AthenaCharacter:CID_694_Athena_Commando_M_BananaAgent_Gold',
-    name: 'Agent Peely (Golden)',
+    templateId: 'AthenaCharacter:CID_701_Athena_Commando_M_BananaAgent',
+    name: 'Agent Peely',
     category: 'Outfit',
     rarity: 'Epic',
-    seasonAdded: '12.61',
+    seasonAdded: '12.00',
     grantedAt: '2026-01-01T00:00:00.000Z',
   },
   {
-    templateId: 'AthenaCharacter:CID_563_Athena_Commando_M_8Ball',
+    templateId: 'AthenaCharacter:CID_566_Athena_Commando_M_CrazyEight',
     name: '8-Ball vs Scratch',
     category: 'Outfit',
     rarity: 'Epic',
-    seasonAdded: '11.40',
+    seasonAdded: '11.00',
     grantedAt: '2026-01-01T00:00:00.000Z',
   },
   {
@@ -162,7 +166,7 @@ const STARTER_LOCKER_ITEMS: LockerItem[] = [
     grantedAt: '2026-01-01T00:00:00.000Z',
   },
   {
-    templateId: 'AthenaCharacter:CID_412_Athena_Commando_F_Raptor',
+    templateId: 'AthenaCharacter:CID_397_Athena_Commando_F_TreasureHunterFashion',
     name: 'Aura',
     category: 'Outfit',
     rarity: 'Uncommon',
@@ -194,7 +198,7 @@ const STARTER_LOCKER_ITEMS: LockerItem[] = [
     grantedAt: '2026-01-01T00:00:00.000Z',
   },
   {
-    templateId: 'AthenaGlider:Glider_ID_001_Shark',
+    templateId: 'AthenaGlider:Glider_Warthog',
     name: 'Mako',
     category: 'Glider',
     rarity: 'Rare',
@@ -210,32 +214,32 @@ const STARTER_LOCKER_ITEMS: LockerItem[] = [
     grantedAt: '2026-01-01T00:00:00.000Z',
   },
   {
-    templateId: 'AthenaItemWrap:Wrap_042_Gold',
-    name: 'Midas Touch Wrap',
+    templateId: 'AthenaItemWrap:Wrap_201_CatBurglar',
+    name: 'Midas Memory',
     category: 'Wrap',
     rarity: 'Rare',
     seasonAdded: '12.00',
     grantedAt: '2026-01-01T00:00:00.000Z',
   },
   {
-    templateId: 'CosmeticShoes:Shoes_AirJordan1_Chicago',
-    name: 'Air Jordan 1 High OG (Kicks)',
+    templateId: 'CosmeticShoes:Shoes_AtlasBrightAttire',
+    name: 'Kicks',
     category: 'Kicks',
     rarity: 'Epic',
     seasonAdded: '31.40',
     grantedAt: '2026-01-01T00:00:00.000Z',
   },
   {
-    templateId: 'VehicleCosmetics_Body:CarBody_Octane_Classic',
-    name: 'Octane Sport Body',
-    category: 'Vehicle',
+    templateId: 'AthenaBackpack:BID_619_Turbo',
+    name: 'Octane RL',
+    category: 'Back Bling',
     rarity: 'Rare',
     seasonAdded: '28.00',
     grantedAt: '2026-01-01T00:00:00.000Z',
   },
   {
-    templateId: 'SparksGuitar:Sparks_Guitar_Classic',
-    name: 'Festival Classic Guitar',
+    templateId: 'SparksGuitar:Sparks_AgarBelly_Guitar',
+    name: 'The Jester Jammer',
     category: 'Instrument',
     rarity: 'Uncommon',
     seasonAdded: '28.00',
@@ -246,12 +250,13 @@ const STARTER_LOCKER_ITEMS: LockerItem[] = [
 const SHOP_POOL: Omit<ShopCatalogOffer, 'offerId'>[] = [
   {
     title: 'Renegade Raider',
-    description: 'Season 1 Raider outfit preserved for offline play.',
+    description: 'Season 1 Raider outfit.',
     section: 'Featured',
-    templateId: 'AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider',
+    templateId: 'AthenaCharacter:CID_028_Athena_Commando_F',
     category: 'Outfit',
     rarity: 'Epic',
     priceVbucks: 1200,
+    iconUrl: 'https://fortnite.gg/img/items/899/icon.png',
   },
   {
     title: 'Aerial Assault Trooper',
@@ -261,24 +266,27 @@ const SHOP_POOL: Omit<ShopCatalogOffer, 'offerId'>[] = [
     category: 'Outfit',
     rarity: 'Rare',
     priceVbucks: 1200,
+    iconUrl: 'https://fortnite.gg/img/items/910/icon.png',
   },
   {
-    title: 'Skull Trooper (Purple Glow)',
+    title: 'Skull Trooper',
     description: 'OG Fortnitemares reactive classic.',
     section: 'Featured',
     templateId: 'AthenaCharacter:CID_030_Athena_Commando_M_Halloween',
     category: 'Outfit',
     rarity: 'Epic',
     priceVbucks: 1500,
+    iconUrl: 'https://fortnite.gg/img/items/897/icon.png',
   },
   {
-    title: 'Ghoul Trooper (Pink Style)',
+    title: 'Ghoul Trooper',
     description: 'Classic Season 1 Fortnitemares survivor.',
     section: 'Featured',
     templateId: 'AthenaCharacter:CID_029_Athena_Commando_F_Halloween',
     category: 'Outfit',
     rarity: 'Epic',
     priceVbucks: 1500,
+    iconUrl: 'https://fortnite.gg/img/items/898/icon.png',
   },
   {
     title: 'Travis Scott',
@@ -288,97 +296,240 @@ const SHOP_POOL: Omit<ShopCatalogOffer, 'offerId'>[] = [
     category: 'Outfit',
     rarity: 'Icon',
     priceVbucks: 1500,
+    iconUrl: 'https://fortnite.gg/img/items/251/icon.png',
   },
   {
-    title: 'Golden Midas Vault Bundle',
+    title: 'Midas',
     description: 'Solid Gold Chapter 2 Season 2 mastermind.',
     section: 'Curated Bundles',
-    templateId: 'AthenaCharacter:CID_690_Athena_Commando_M_Midas_Gold',
+    templateId: 'AthenaCharacter:CID_694_Athena_Commando_M_CatBurglar',
     category: 'Outfit',
     rarity: 'Legendary',
     priceVbucks: 2000,
+    iconUrl: 'https://fortnite.gg/img/items/261/icon.png',
   },
   {
-    title: 'Spider-Man (Zero)',
-    description: 'Zero Point Marvel crossover outfit.',
+    title: 'Spider-Man',
+    description: 'Marvel crossover outfit.',
     section: 'Curated Bundles',
-    templateId: 'AthenaCharacter:CID_A_406_Athena_Commando_M_WebHead',
+    templateId: 'AthenaCharacter:Character_FearlessFlightHero',
     category: 'Outfit',
     rarity: 'Marvel',
     priceVbucks: 1500,
+    iconUrl: 'https://fortnite.gg/img/items/9656/icon.png',
   },
   {
-    title: 'Master Chief (Matte Black)',
+    title: 'Master Chief',
     description: 'Gaming Legends UNSC Spartan.',
     section: 'Curated Bundles',
-    templateId: 'AthenaCharacter:CID_971_Athena_Commando_M_Jupiter',
+    templateId: 'AthenaCharacter:CID_971_Athena_Commando_M_Jupiter_S0Z6M',
     category: 'Outfit',
     rarity: 'Gaming',
     priceVbucks: 1500,
+    iconUrl: 'https://fortnite.gg/img/items/3281/icon.png',
+  },
+  {
+    title: 'Aura',
+    description: 'Fan-favorite competitive outfit.',
+    section: 'Featured',
+    templateId: 'AthenaCharacter:CID_397_Athena_Commando_F_TreasureHunterFashion',
+    category: 'Outfit',
+    rarity: 'Uncommon',
+    priceVbucks: 800,
+    iconUrl: 'https://fortnite.gg/img/items/545/icon.png',
+  },
+  {
+    title: 'Raven',
+    description: 'Dark brooding Nevermore outfit.',
+    section: 'Featured',
+    templateId: 'AthenaCharacter:CID_102_Athena_Commando_M_Raven',
+    category: 'Outfit',
+    rarity: 'Legendary',
+    priceVbucks: 2000,
+    iconUrl: 'https://fortnite.gg/img/items/825/icon.png',
+  },
+  {
+    title: 'Brite Bomber',
+    description: 'Sunshine & Rainbows classic icon.',
+    section: 'Featured',
+    templateId: 'AthenaCharacter:CID_044_Athena_Commando_F_SciPop',
+    category: 'Outfit',
+    rarity: 'Rare',
+    priceVbucks: 1200,
+    iconUrl: 'https://fortnite.gg/img/items/883/icon.png',
+  },
+  {
+    title: 'Drift',
+    description: 'Chapter 1 Season 5 Worlds Collide outfit.',
+    section: 'Curated Bundles',
+    templateId: 'AthenaCharacter:CID_161_Athena_Commando_M_Drift',
+    category: 'Outfit',
+    rarity: 'Legendary',
+    priceVbucks: 2000,
+    iconUrl: 'https://fortnite.gg/img/items/766/icon.png',
+  },
+  {
+    title: 'Black Knight',
+    description: 'Chapter 1 Season 2 Fort Knights tier 70.',
+    section: 'Curated Bundles',
+    templateId: 'AthenaCharacter:CID_035_Athena_Commando_M_Medieval',
+    category: 'Outfit',
+    rarity: 'Legendary',
+    priceVbucks: 2000,
+    iconUrl: 'https://fortnite.gg/img/items/892/icon.png',
+  },
+  {
+    title: 'Meowscles',
+    description: 'Chapter 2 Season 2 swole agent.',
+    section: 'Featured',
+    templateId: 'AthenaCharacter:CID_693_Athena_Commando_M_BuffCat',
+    category: 'Outfit',
+    rarity: 'Epic',
+    priceVbucks: 1500,
+    iconUrl: 'https://fortnite.gg/img/items/260/icon.png',
+  },
+  {
+    title: 'Rose Team Leader',
+    description: 'Save the World Founder outfit.',
+    section: 'Featured',
+    templateId: 'AthenaCharacter:CID_096_Athena_Commando_F_Founder',
+    category: 'Outfit',
+    rarity: 'Legendary',
+    priceVbucks: 2000,
+    iconUrl: 'https://fortnite.gg/img/items/831/icon.png',
+  },
+  {
+    title: 'Warpaint',
+    description: 'Save the World Founder outfit.',
+    section: 'Featured',
+    templateId: 'AthenaCharacter:CID_095_Athena_Commando_M_Founder',
+    category: 'Outfit',
+    rarity: 'Legendary',
+    priceVbucks: 2000,
+    iconUrl: 'https://fortnite.gg/img/items/832/icon.png',
   },
   {
     title: 'Star Wand',
     description: 'Fan-favorite competitive harvesting tool.',
     section: 'Daily',
-    templateId: 'AthenaPickaxe:Pickaxe_ID_178_StarWand',
+    templateId: 'AthenaPickaxe:Pickaxe_ID_179_StarWand',
     category: 'Pickaxe',
     rarity: 'Rare',
     priceVbucks: 800,
+    iconUrl: 'https://fortnite.gg/img/items/2642/icon.png',
   },
   {
-    title: 'Reaper Scythe',
+    title: 'Reaper',
     description: 'Chapter 1 spooky harvesting scythe.',
     section: 'Daily',
     templateId: 'AthenaPickaxe:HalloweenScythe',
     category: 'Pickaxe',
     rarity: 'Rare',
     priceVbucks: 800,
+    iconUrl: 'https://fortnite.gg/img/items/2555/icon.png',
   },
   {
-    title: 'Griddy',
+    title: "Raider's Revenge",
+    description: 'Classic Season 1 spiked harvesting tool.',
+    section: 'Daily',
+    templateId: 'AthenaPickaxe:Pickaxe_Lockjaw',
+    category: 'Pickaxe',
+    rarity: 'Epic',
+    priceVbucks: 1500,
+    iconUrl: 'https://fortnite.gg/img/items/2550/icon.png',
+  },
+  {
+    title: 'Get Griddy',
     description: 'Icon Series traversal emote.',
     section: 'Daily',
-    templateId: 'AthenaDance:EID_Griddy',
+    templateId: 'AthenaDance:EID_Griddles',
     category: 'Emote',
     rarity: 'Icon',
     priceVbucks: 500,
+    iconUrl: 'https://fortnite.gg/img/items/4674/icon.png',
   },
   {
-    title: 'Air Jordan 1 High OG (Kicks)',
-    description: 'Backported v31.40 Kicks compatible across seasons.',
+    title: 'Take The L',
+    description: 'Classic Season 3 emote.',
     section: 'Daily',
-    templateId: 'CosmeticShoes:Shoes_AirJordan1_Chicago',
-    category: 'Kicks',
-    rarity: 'Epic',
-    priceVbucks: 1000,
+    templateId: 'AthenaDance:EID_TakeTheL',
+    category: 'Emote',
+    rarity: 'Rare',
+    priceVbucks: 500,
+    iconUrl: 'https://fortnite.gg/img/items/4032/icon.png',
+  },
+  {
+    title: 'Midas Memory',
+    description: 'Golden Ghost weapon wrap.',
+    section: 'Daily',
+    templateId: 'AthenaItemWrap:Wrap_201_CatBurglar',
+    category: 'Wrap',
+    rarity: 'Rare',
+    priceVbucks: 500,
+    iconUrl: 'https://fortnite.gg/img/items/3128/icon.png',
+  },
+  {
+    title: 'Mako',
+    description: 'Classic Season 1 shark glider.',
+    section: 'Daily',
+    templateId: 'AthenaGlider:Glider_Warthog',
+    category: 'Glider',
+    rarity: 'Rare',
+    priceVbucks: 500,
+    iconUrl: 'https://fortnite.gg/img/items/1379/icon.png',
+  },
+  {
+    title: 'Octane RL',
+    description: 'Rocket League crossover back bling.',
+    section: 'Daily',
+    templateId: 'AthenaBackpack:BID_619_Turbo',
+    category: 'Back Bling',
+    rarity: 'Rare',
+    priceVbucks: 400,
+    iconUrl: 'https://fortnite.gg/img/items/1941/icon.png',
   },
 ];
 
-function buildShopRotation(seedOffset = 0): {
+function fnv1aHash(input: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash >>> 0;
+}
+
+export function buildShopRotation(seedOffset = 0, targetCount = 12): {
   shopRotationId: string;
   shopRotatedAt: string;
+  shopRotationCounter: number;
+  shopSource: 'curated';
   shopOffers: ShopCatalogOffer[];
 } {
-  const dayIndex = Math.floor(Date.now() / (24 * 60 * 60 * 1000)) + seedOffset;
-  const poolLen = SHOP_POOL.length;
-  // Step 5 is coprime to SHOP_POOL.length (12), guaranteeing unique offers in every rotation.
-  const step = 5;
-  const targetCount = Math.min(8, poolLen);
+  const now = new Date();
+  const utcDay = now.toISOString().slice(0, 10);
+  const seedKey = `${utcDay}:r${seedOffset}`;
+  const ranked = [...SHOP_POOL].sort(
+    (a, b) => fnv1aHash(`${seedKey}:${a.templateId}`) - fnv1aHash(`${seedKey}:${b.templateId}`),
+  );
+  const count = Math.max(1, Math.min(targetCount, ranked.length));
   const seenTemplates = new Set<string>();
   const offers: ShopCatalogOffer[] = [];
-  for (let i = 0; i < poolLen && offers.length < targetCount; i++) {
-    const item = SHOP_POOL[Math.abs(dayIndex + i * step) % poolLen];
+  for (const item of ranked) {
+    if (offers.length >= count) break;
     const key = canonicalizeTemplateId(item.templateId).toLowerCase();
     if (seenTemplates.has(key)) continue;
     seenTemplates.add(key);
     offers.push({
       ...item,
-      offerId: `offer_${dayIndex}_${offers.length}`,
+      offerId: `offer_${utcDay.replace(/-/g, '')}_${seedOffset}_${offers.length}`,
     });
   }
   return {
-    shopRotationId: `rot_${dayIndex}_${Date.now().toString(36)}`,
-    shopRotatedAt: new Date().toISOString(),
+    shopRotationId: `rot_${utcDay.replace(/-/g, '')}_${seedOffset}_${fnv1aHash(seedKey).toString(36).slice(0, 5)}`,
+    shopRotatedAt: now.toISOString(),
+    shopRotationCounter: seedOffset,
+    shopSource: 'curated',
     shopOffers: offers,
   };
 }
@@ -587,14 +738,14 @@ function createDefaultVault(): PortalVaultState {
       creativeMinutes: 240,
     },
     equipped: {
-      character: 'AthenaCharacter:CID_690_Athena_Commando_M_Midas_Gold',
+      character: 'AthenaCharacter:CID_694_Athena_Commando_M_CatBurglar',
       backpack: 'AthenaBackpack:BID_004_BlackKnight',
       pickaxe: 'AthenaPickaxe:HalloweenScythe',
-      glider: 'AthenaGlider:Glider_ID_001_Shark',
+      glider: 'AthenaGlider:Glider_Warthog',
       emote: 'AthenaDance:EID_TakeTheL',
-      wrap: 'AthenaItemWrap:Wrap_042_Gold',
-      shoes: 'CosmeticShoes:Shoes_AirJordan1_Chicago',
-      vehicle: 'VehicleCosmetics_Body:CarBody_Octane_Classic',
+      wrap: 'AthenaItemWrap:Wrap_201_CatBurglar',
+      shoes: 'CosmeticShoes:Shoes_AtlasBrightAttire',
+      vehicle: 'AthenaBackpack:BID_619_Turbo',
     },
     grantedItems: [...STARTER_LOCKER_ITEMS],
     ...shop,
@@ -602,7 +753,6 @@ function createDefaultVault(): PortalVaultState {
 }
 
 let vaultCache: PortalVaultState | null = null;
-let shopRotationCounter = 1;
 
 function persistVault(vault: PortalVaultState): PortalVaultState {
   vault.updatedAt = new Date().toISOString();
@@ -628,13 +778,28 @@ export function getVault(): PortalVaultState {
       const loadedOffers = Array.isArray(parsed.shopOffers) && parsed.shopOffers.length > 0
         ? deduplicateShopOffers(parsed.shopOffers)
         : def.shopOffers;
+      const counter = Number.isFinite(parsed.shopRotationCounter)
+        ? Math.max(0, Math.trunc(Number(parsed.shopRotationCounter)))
+        : 0;
+      const todayUtc = new Date().toISOString().slice(0, 10);
+      const rotatedDayUtc = typeof parsed.shopRotatedAt === 'string' ? parsed.shopRotatedAt.slice(0, 10) : '';
+      const isStaleDay = rotatedDayUtc !== todayUtc;
+      const activeShop = isStaleDay || loadedOffers.length < 4
+        ? buildShopRotation(counter + (isStaleDay ? 1 : 0))
+        : {
+            shopRotationId: parsed.shopRotationId || def.shopRotationId,
+            shopRotatedAt: parsed.shopRotatedAt || def.shopRotatedAt,
+            shopRotationCounter: counter,
+            shopSource: parsed.shopSource || 'curated',
+            shopOffers: loadedOffers,
+          };
       vaultCache = {
         ...def,
         ...parsed,
         stats: { ...def.stats, ...(parsed.stats || {}) },
         equipped: { ...def.equipped, ...(parsed.equipped || {}) },
         grantedItems: loadedItems,
-        shopOffers: loadedOffers.length >= 4 ? loadedOffers : def.shopOffers,
+        ...activeShop,
       };
       return vaultCache;
     }
@@ -727,12 +892,34 @@ export function equipVaultItem(
 }
 
 export function rotateVaultShop(actor = 'Web Portal'): PortalVaultState {
-  shopRotationCounter += 1;
-  const nextShop = buildShopRotation(shopRotationCounter);
+  const current = getVault();
+  const nextCounter = (current.shopRotationCounter ?? 0) + 1;
+  const nextShop = buildShopRotation(nextCounter);
   return updateVault((v) => {
     v.shopRotationId = nextShop.shopRotationId;
     v.shopRotatedAt = nextShop.shopRotatedAt;
+    v.shopRotationCounter = nextShop.shopRotationCounter;
+    v.shopSource = nextShop.shopSource;
     v.shopOffers = nextShop.shopOffers;
+  }, actor);
+}
+
+export function setVaultShopRotation(
+  rotation: {
+    shopRotationId: string;
+    shopRotatedAt: string;
+    shopRotationCounter: number;
+    shopSource: 'live' | 'curated';
+    shopOffers: ShopCatalogOffer[];
+  },
+  actor = 'Web Portal',
+): PortalVaultState {
+  return updateVault((v) => {
+    v.shopRotationId = rotation.shopRotationId;
+    v.shopRotatedAt = rotation.shopRotatedAt;
+    v.shopRotationCounter = rotation.shopRotationCounter;
+    v.shopSource = rotation.shopSource;
+    v.shopOffers = deduplicateShopOffers(rotation.shopOffers);
   }, actor);
 }
 

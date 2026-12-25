@@ -1145,6 +1145,8 @@ public:
     void SpawnBotsForMatch();
     void SpawnHireableNpcAndBosses(const ProjectR::UE5::EraCapabilities& caps);
     void SpawnHuskWave(uint32_t wave_number, StwMissionType mission_type, uint32_t power_level);
+    bool SpawnCustomHuskGroup(const std::string& husk_type, uint32_t power_level, uint32_t count);
+    void ClearHusks();
     void TickBots(double delta_seconds, double safe_radius, bool is_stw);
     void TickBots(double delta_seconds);
     void ClearAll();
@@ -1164,6 +1166,17 @@ public:
     bool ActivatePylon(const std::string& pylon_kind);
     bool CraftSchematic(const std::string& template_id, uint32_t durability = 100);
     bool PlaceTrap(const std::string& trap_id, uint32_t durability = 60);
+    bool GiveMaterial(const std::string& material_id, uint32_t amount);
+    bool SetWave(uint32_t wave);
+    uint32_t SkipWave();
+    bool ResetBase(const std::string& account_id);
+    bool StartMskEncounter();
+    void SetAbilityCooldownsEnabled(bool enabled);
+    void SetInfiniteEnergy(bool infinite);
+    void SetPowerLevelOverride(uint32_t power_level);
+    bool AbilityCooldownsEnabled() const;
+    bool InfiniteEnergyEnabled() const;
+    uint32_t EffectivePowerLevel() const;
     void TickMission(double delta_seconds);
     bool CommitOutpostAndRewards(bool victory, const std::string& account_id);
     void Reset();

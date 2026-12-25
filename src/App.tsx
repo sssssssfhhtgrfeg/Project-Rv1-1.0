@@ -94,6 +94,7 @@ interface LockerItem {
   rarity: 'Common' | 'Uncommon' | 'Rare' | 'Epic' | 'Legendary' | 'Icon' | 'Marvel' | 'Gaming';
   seasonAdded: string;
   grantedAt: string;
+  iconUrl?: string;
 }
 
 interface EquippedLoadout {
@@ -116,6 +117,7 @@ interface ShopCatalogOffer {
   category: LockerItem['category'];
   rarity: LockerItem['rarity'];
   priceVbucks: number;
+  iconUrl?: string;
 }
 
 interface StwMission {
@@ -157,6 +159,7 @@ interface PortalVaultState {
   grantedItems: LockerItem[];
   shopRotationId: string;
   shopRotatedAt: string;
+  shopSource?: 'live' | 'curated';
   shopOffers: ShopCatalogOffer[];
 }
 
@@ -2247,17 +2250,17 @@ export default function App() {
                     <div>
                       <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                         <ShoppingBag className="w-4 h-4 text-white" />
-                        24h ProjectR-ShopAI Catalog
+                        24h Item Shop ({vault?.shopSource === 'live' ? 'Live Daily' : 'Curated'})
                       </h3>
                       <p className="text-xs text-zinc-400 mt-0.5">
-                        Purchase items directly with your offline V-Bucks balance.
+                        Fortnite.gg PNGs • Purchase directly with your offline V-Bucks balance.
                       </p>
                     </div>
                     <button
                       type="button"
                       disabled={vaultBusy}
                       onClick={() =>
-                        void mutateVault('/api/vault/shop/rotate', {}, 'Rotated 24h AI Item Shop offers.')
+                        void mutateVault('/api/vault/shop/rotate', {}, 'Rotated live daily Item Shop offers.')
                       }
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-zinc-800 bg-zinc-950 hover:bg-zinc-900 text-xs text-zinc-200"
                     >
@@ -2288,20 +2291,30 @@ export default function App() {
                               : 'border-zinc-800 bg-black/70'
                           }`}
                         >
-                          <div>
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                                {offer.section} • {offer.rarity}
+                          <div className="flex items-start gap-3">
+                            {offer.iconUrl ? (
+                              <img
+                                src={offer.iconUrl}
+                                alt={offer.title}
+                                loading="lazy"
+                                className="w-14 h-14 rounded border border-zinc-800 bg-zinc-900 object-contain shrink-0 p-0.5"
+                              />
+                            ) : null}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 truncate">
+                                  {offer.section} • {offer.rarity}
+                                </div>
+                                {alreadyOwned && (
+                                  <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold border border-emerald-500/30 bg-emerald-500/15 text-emerald-300 shrink-0">
+                                    <Check className="w-3 h-3" />
+                                    Owned
+                                  </span>
+                                )}
                               </div>
-                              {alreadyOwned && (
-                                <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold border border-emerald-500/30 bg-emerald-500/15 text-emerald-300">
-                                  <Check className="w-3 h-3" />
-                                  Owned
-                                </span>
-                              )}
+                              <div className="text-sm font-semibold text-white mt-0.5 truncate">{offer.title}</div>
+                              <div className="text-xs text-zinc-400 mt-0.5 line-clamp-2">{offer.description}</div>
                             </div>
-                            <div className="text-sm font-semibold text-white mt-0.5">{offer.title}</div>
-                            <div className="text-xs text-zinc-400 mt-0.5">{offer.description}</div>
                           </div>
                           <div className="flex items-center justify-between gap-2 pt-1">
                             {alreadyOwned ? (

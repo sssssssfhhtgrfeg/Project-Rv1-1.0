@@ -55,6 +55,7 @@ interface LockerRenderSummary {
   elapsedMs: number;
   cacheHits: number;
   cacheMisses: number;
+  seasonFilter?: string;
   warnings: string[];
 }
 
@@ -64,6 +65,7 @@ export function LockerCheckerPanel() {
   const [athenaText, setAthenaText] = useState('');
   const [theme, setTheme] = useState<'ak47' | 'fortnite_gg'>('ak47');
   const [category, setCategory] = useState('all');
+  const [season, setSeason] = useState('all');
   const [sort, setSort] = useState('rarity');
   const [exclusivesOnly, setExclusivesOnly] = useState(false);
   const [displayName, setDisplayName] = useState('');
@@ -135,6 +137,7 @@ export function LockerCheckerPanel() {
           athenaJson: source === 'athena_json' ? athenaText : undefined,
           theme,
           category,
+          season,
           sort,
           exclusivesOnly,
           displayName: displayName.trim() || undefined,
@@ -171,7 +174,7 @@ export function LockerCheckerPanel() {
             AK47 × Fortnite.gg Locker Image Generator
           </h3>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Generates a high-resolution locker collage PNG/WebP from your Account Vault, Fortnite.gg ID/URL, or Epic MCP{' '}
+            Generates a high-resolution official Fortnite PNG locker collage from your Account Vault, Fortnite.gg ID/URL, or Epic MCP{' '}
             <span className="font-mono text-zinc-300">athena.json</span>. Also available in Discord via{' '}
             <span className="font-mono text-zinc-200">/locker</span>.
           </p>
@@ -195,7 +198,7 @@ export function LockerCheckerPanel() {
       </div>
 
       <div className="p-5 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3 text-xs">
           <label className="space-y-1">
             <span className="text-zinc-400 block">Source</span>
             <select
@@ -228,8 +231,7 @@ export function LockerCheckerPanel() {
               onChange={(e) => setCategory(e.target.value)}
               className="w-full px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-white border-zinc-800"
             >
-              <option value="all">All (AK47 Order)</option>
-              <option value="exclusives">Exclusives</option>
+              <option value="all">All (Fortnite.gg Order)</option>
               <option value="outfits">Outfits</option>
               <option value="back_blings">Back Blings</option>
               <option value="pickaxes">Pickaxes</option>
@@ -240,6 +242,86 @@ export function LockerCheckerPanel() {
               <option value="vehicles">Vehicles</option>
               <option value="jam_tracks">Jam Tracks</option>
               <option value="extras">Extras (Sprays / Music / Contrails)</option>
+              <option value="exclusives">Exclusives</option>
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="text-zinc-400 block">Chapter / Season</span>
+            <select
+              value={season}
+              onChange={(e) => setSeason(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-white border-zinc-800"
+            >
+              <option value="all">All Seasons</option>
+              <optgroup label="Chapters">
+                <option value="ch1">Chapter 1 (S1–SX)</option>
+                <option value="ch2">Chapter 2 (S1–S8)</option>
+                <option value="ch3">Chapter 3 (S1–S4)</option>
+                <option value="ch4">Chapter 4 (S1–OG)</option>
+                <option value="ch5">Chapter 5 (S1–Remix)</option>
+                <option value="ch6">Chapter 6 (S1–S6)</option>
+                <option value="ch7">Chapter 7 (S1–S5)</option>
+                <option value="ch8">Chapter 8 (S1)</option>
+              </optgroup>
+              <optgroup label="Chapter 1">
+                <option value="s1">Ch1 Season 1</option>
+                <option value="s2">Ch1 Season 2</option>
+                <option value="s3">Ch1 Season 3</option>
+                <option value="s4">Ch1 Season 4</option>
+                <option value="s5">Ch1 Season 5</option>
+                <option value="s6">Ch1 Season 6</option>
+                <option value="s7">Ch1 Season 7</option>
+                <option value="s8">Ch1 Season 8</option>
+                <option value="s9">Ch1 Season 9</option>
+                <option value="s10">Ch1 Season X</option>
+              </optgroup>
+              <optgroup label="Chapter 2">
+                <option value="s11">Ch2 Season 1</option>
+                <option value="s12">Ch2 Season 2</option>
+                <option value="s13">Ch2 Season 3</option>
+                <option value="s14">Ch2 Season 4</option>
+                <option value="s15">Ch2 Season 5</option>
+                <option value="s16">Ch2 Season 6</option>
+                <option value="s17">Ch2 Season 7</option>
+                <option value="s18">Ch2 Season 8</option>
+              </optgroup>
+              <optgroup label="Chapter 3">
+                <option value="s19">Ch3 Season 1</option>
+                <option value="s20">Ch3 Season 2</option>
+                <option value="s21">Ch3 Season 3</option>
+                <option value="s22">Ch3 Season 4</option>
+              </optgroup>
+              <optgroup label="Chapter 4">
+                <option value="s23">Ch4 Season 1</option>
+                <option value="s24">Ch4 Season 2</option>
+                <option value="s25">Ch4 Season 3</option>
+                <option value="s26">Ch4 Season 4</option>
+                <option value="s27">Ch4 Season OG (S27)</option>
+              </optgroup>
+              <optgroup label="Chapter 5">
+                <option value="s28">Ch5 Season 1</option>
+                <option value="s29">Ch5 Season 2</option>
+                <option value="s30">Ch5 Season 3</option>
+                <option value="s31">Ch5 Season 4</option>
+                <option value="s32">Ch2 Remix (S32)</option>
+              </optgroup>
+              <optgroup label="Chapter 6">
+                <option value="s33">Ch6 Season 1</option>
+                <option value="s34">Ch6 Season 2</option>
+                <option value="s35">Ch6 Season 3</option>
+                <option value="s36">Ch6 Season 4</option>
+                <option value="s37">Ch6 Season 5</option>
+                <option value="s38">Ch6 Season 6</option>
+              </optgroup>
+              <optgroup label="Chapters 7 & 8">
+                <option value="s39">Ch7 Season 1</option>
+                <option value="s40">Ch7 Season 2</option>
+                <option value="s41">Ch7 Season 3</option>
+                <option value="s42">Ch7 Season 4</option>
+                <option value="s43">Ch7 Season 5</option>
+                <option value="s44">Ch8 Season 1</option>
+              </optgroup>
             </select>
           </label>
 
@@ -336,7 +418,7 @@ export function LockerCheckerPanel() {
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-xs font-semibold text-zinc-200"
               >
                 <Download className="w-3.5 h-3.5" />
-                Download {summary.mimeType === 'image/webp' ? 'WebP' : 'PNG'}
+                Download PNG
               </a>
             ) : null}
             <button
@@ -366,6 +448,9 @@ export function LockerCheckerPanel() {
                 {summary.unreleasedExcluded
                   ? ` (${summary.unreleasedExcluded.toLocaleString()} unreleased excluded)`
                   : ''}{' '}
+                {summary.seasonFilter && summary.seasonFilter !== 'All Seasons'
+                  ? `• ${summary.seasonFilter} `
+                  : ''}
                 • {summary.width}×{summary.height}px ({Math.round(summary.bytes / 1024)} KB)
               </span>
               <span>

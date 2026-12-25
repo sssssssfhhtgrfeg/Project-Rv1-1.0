@@ -46,6 +46,8 @@ import {
   type LockerSource,
   type LockerTheme,
 } from './server/lockerChecker.ts';
+import { rotateVaultShopLive } from './server/shopSync.ts';
+import { resolveCosmeticPngUrl } from './server/fortniteAssets.ts';
 import { getBotGatewayStatus, startDiscordBotGateway } from './server/discordGateway.ts';
 import { localVoiceRelay } from './server/voiceRelay.ts';
 import { setupDataminerRoutes } from './server/dataminerRoutes.ts';
@@ -303,6 +305,39 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
           { name: 'Price (V-Bucks)', value: 'price' },
           { name: 'Season', value: 'season' },
           { name: 'Alphabetical', value: 'alphabetical' },
+        ],
+      },
+      {
+        name: 'season',
+        description: 'Filter by Chapter or Season (Fortnite.gg style)',
+        type: 3,
+        required: false,
+        choices: [
+          { name: 'All Seasons', value: 'all' },
+          { name: 'Chapter 1 (S1–SX)', value: 'ch1' },
+          { name: 'Chapter 2 (S1–S8)', value: 'ch2' },
+          { name: 'Chapter 3 (S1–S4)', value: 'ch3' },
+          { name: 'Chapter 4 (S1–OG)', value: 'ch4' },
+          { name: 'Chapter 5 (S1–Remix)', value: 'ch5' },
+          { name: 'Chapter 6 (S1–S6)', value: 'ch6' },
+          { name: 'Chapter 7 (S1–S5)', value: 'ch7' },
+          { name: 'Chapter 8 (S1)', value: 'ch8' },
+          { name: 'Ch1 Season 1', value: 's1' },
+          { name: 'Ch1 Season 2', value: 's2' },
+          { name: 'Ch1 Season 3', value: 's3' },
+          { name: 'Ch1 Season 4', value: 's4' },
+          { name: 'Ch1 Season 5', value: 's5' },
+          { name: 'Ch1 Season 6', value: 's6' },
+          { name: 'Ch1 Season 7', value: 's7' },
+          { name: 'Ch1 Season 8', value: 's8' },
+          { name: 'Ch1 Season 9', value: 's9' },
+          { name: 'Ch1 Season X', value: 's10' },
+          { name: 'Ch2 Season 2', value: 's12' },
+          { name: 'Ch2 Season 4', value: 's14' },
+          { name: 'Ch4 Season OG (S27)', value: 's27' },
+          { name: 'Ch2 Remix (S32)', value: 's32' },
+          { name: 'Ch6 Season 1 (S33)', value: 's33' },
+          { name: 'Ch8 Season 1 (S44)', value: 's44' },
         ],
       },
       {
@@ -823,10 +858,28 @@ app.get('/api/downloads/:file', (req, res) => {
   res.send(body);
 });
 
+function enrichVaultWithIcons(vault: ReturnType<typeof getVault>) {
+  return {
+    ...vault,
+    grantedItems: vault.grantedItems.map((item) => ({
+      ...item,
+      iconUrl: item.iconUrl?.includes('fortnite.gg/img/items/')
+        ? item.iconUrl
+        : resolveCosmeticPngUrl(item.templateId, item.name, item.iconUrl || ''),
+    })),
+    shopOffers: vault.shopOffers.map((offer) => ({
+      ...offer,
+      iconUrl: offer.iconUrl?.includes('fortnite.gg/img/items/')
+        ? offer.iconUrl
+        : resolveCosmeticPngUrl(offer.templateId, offer.title, offer.iconUrl || ''),
+    })),
+  };
+}
+
 // Persistent Cloud/Portal Locker & Stats API (works without launching the game)
 app.get('/api/vault', (_req, res) => {
   res.json({
-    vault: getVault(),
+    vault: enrichVaultWithIcons(getVault()),
     stwMissions: STW_MISSIONS,
     gatewayStatus: getBotGatewayStatus(),
     cacheStats: getCosmeticCacheStats(),
@@ -1094,6 +1147,7 @@ app.post('/api/locker/render', async (req, res) => {
       'athenaJson',
       'theme',
       'category',
+      'season',
       'sort',
       'exclusivesOnly',
       'displayName',
@@ -1128,6 +1182,8 @@ app.post('/api/locker/render', async (req, res) => {
         (typeof body['theme'] !== 'string' || !themes.includes(body['theme']))) ||
       (body['category'] !== undefined &&
         (typeof body['category'] !== 'string' || !categories.includes(body['category']))) ||
+      (body['season'] !== undefined &&
+        (typeof body['season'] !== 'string' || body['season'].length > 24)) ||
       (body['sort'] !== undefined &&
         (typeof body['sort'] !== 'string' || !sorts.includes(body['sort']))) ||
       (body['exclusivesOnly'] !== undefined && typeof body['exclusivesOnly'] !== 'boolean') ||
@@ -1172,6 +1228,7 @@ app.post('/api/locker/render', async (req, res) => {
       athenaJson: body['athenaJson'],
       theme,
       category,
+      season: typeof body['season'] === 'string' ? body['season'] : 'all',
       sort,
       exclusivesOnly: Boolean(body['exclusivesOnly']),
       displayNameOverride:
@@ -1293,17 +1350,23 @@ app.post('/api/vault/stats', (req, res) => {
   res.json({ ok: true, vault });
 });
 
-app.post('/api/vault/shop/rotate', (req, res) => {
+app.post('/api/vault/shop/rotate', async (req, res) => {
   if (!isAllowedRequestOrigin(req.headers.origin)) {
     res.status(403).json({ error: 'Forbidden origin' });
     return;
   }
-  if (req.body !== undefined && !hasExactJsonKeys(req.body, [])) {
+  const body = (req.body || {}) as Record<string, unknown>;
+  if (req.body !== undefined && !hasExactJsonKeys(body, ['mode', 'refresh'])) {
     res.status(400).json({ error: 'Invalid request payload.' });
     return;
   }
-  const vault = rotateVaultShop('Web Portal');
-  res.json({ ok: true, vault });
+  const mode = body['mode'] === 'curated' ? 'curated' : 'live';
+  const refresh = Boolean(body['refresh']);
+  const vault =
+    mode === 'curated'
+      ? rotateVaultShop('Web Portal')
+      : await rotateVaultShopLive('Web Portal', { forceRefresh: refresh });
+  res.json({ ok: true, vault: enrichVaultWithIcons(vault) });
 });
 
 app.post('/api/vault/shop/buy', (req, res) => {

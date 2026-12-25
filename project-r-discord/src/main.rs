@@ -295,6 +295,12 @@ fn slash_command_definitions() -> Value {
             "type": 1,
             "options": [
                 {
+                    "name": "user",
+                    "description": "Optional: player display name or account ID",
+                    "type": 3,
+                    "required": false
+                },
+                {
                     "name": "source",
                     "description": "Locker data source",
                     "type": 3,
@@ -329,7 +335,7 @@ fn slash_command_definitions() -> Value {
                     "type": 3,
                     "required": false,
                     "choices": [
-                        { "name": "All", "value": "all" },
+                        { "name": "All (Show Everything)", "value": "all" },
                         { "name": "Outfits", "value": "outfits" },
                         { "name": "Back Blings", "value": "back_blings" },
                         { "name": "Pickaxes", "value": "pickaxes" },
@@ -342,6 +348,12 @@ fn slash_command_definitions() -> Value {
                         { "name": "Extras", "value": "extras" },
                         { "name": "Exclusives", "value": "exclusives" }
                     ]
+                },
+                {
+                    "name": "season",
+                    "description": "Chapter or Season filter (e.g. all, ch1..ch8, s1..s44, og, remix)",
+                    "type": 3,
+                    "required": false
                 },
                 {
                     "name": "sort",
@@ -374,15 +386,59 @@ fn slash_command_definitions() -> Value {
             ]
         },
         {
+            "name": "equip",
+            "description": "Equip any PNG-verified Fortnite cosmetic (and optional variant) to your live locker",
+            "type": 1,
+            "options": [
+                {
+                    "name": "slot",
+                    "description": "Locker slot to update",
+                    "type": 3,
+                    "required": true,
+                    "choices": [
+                        { "name": "Outfit (Character)", "value": "Character" },
+                        { "name": "Back Bling", "value": "Backpack" },
+                        { "name": "Pickaxe", "value": "Pickaxe" },
+                        { "name": "Glider", "value": "Glider" },
+                        { "name": "Contrail", "value": "SkyDiveContrail" },
+                        { "name": "Emote (Dance)", "value": "Dance" },
+                        { "name": "Wrap", "value": "ItemWrap" },
+                        { "name": "Loading Screen", "value": "LoadingScreen" },
+                        { "name": "Music Pack", "value": "MusicPack" },
+                        { "name": "Shoes (Kicks)", "value": "Shoes" },
+                        { "name": "Car Body", "value": "CarBody" },
+                        { "name": "Jam Track", "value": "JamTrack" }
+                    ]
+                },
+                {
+                    "name": "cosmetic_name_or_id",
+                    "description": "Cosmetic name or template ID (e.g. Renegade Raider or CID_028_Athena_Commando_F)",
+                    "type": 3,
+                    "required": true
+                },
+                {
+                    "name": "variant",
+                    "description": "Optional edit style variant tag (e.g. Mat1, Purple Glow, Gold)",
+                    "type": 3,
+                    "required": false
+                }
+            ]
+        },
+        {
             "name": "grant",
-            "description": "Grant a Fortnite cosmetic or item template ID to your offline locker",
+            "description": "Admin: Grant a specific cosmetic by name or template ID with PNG preview",
             "type": 1,
             "options": [{
-                "name": "template_id",
-                "description": "Example: AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider",
+                "name": "cosmetic_name_or_id",
+                "description": "Cosmetic name or template ID (e.g. Black Knight or AthenaCharacter:CID_035...)",
                 "type": 3,
                 "required": true
             }]
+        },
+        {
+            "name": "grant-all-clean",
+            "description": "Admin: Grant all clean released cosmetics (excludes TBD, unreleased, defaults, and NPCs)",
+            "type": 1
         },
         {
             "name": "vbucks",
@@ -528,6 +584,82 @@ fn slash_command_definitions() -> Value {
                     { "name": "Quest Details", "value": "detail" }
                 ]
             }]
+        },
+        {
+            "name": "stw-profile",
+            "description": "View Save the World Power Level, F.O.R.T. stats, Founder tier, Commander PNG, and Ventures",
+            "type": 1,
+            "options": [{
+                "name": "user",
+                "description": "Optional account ID or username",
+                "type": 3,
+                "required": false
+            }]
+        },
+        {
+            "name": "stw-grant",
+            "description": "Admin: Grant an STW schematic (WID_*), Hero (HID_*), or Mythic Survivor (SID_*)",
+            "type": 1,
+            "options": [
+                {
+                    "name": "template_id",
+                    "description": "Example: Schematic:SID_Assualt_Auto_Founder_SR_Ore_T05 or WID_* / HID_*",
+                    "type": 3,
+                    "required": true
+                },
+                {
+                    "name": "level",
+                    "description": "Item level (1 - 60)",
+                    "type": 4,
+                    "required": false,
+                    "min_value": 1,
+                    "max_value": 60
+                },
+                {
+                    "name": "godroll",
+                    "description": "Apply max legendary perks (godroll)",
+                    "type": 5,
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "stw-founder",
+            "description": "Admin: Grant Save the World Founder tier schematics and Athena Founder cosmetics",
+            "type": 1,
+            "options": [{
+                "name": "tier",
+                "description": "Founder Edition tier",
+                "type": 3,
+                "required": true,
+                "choices": [
+                    { "name": "Standard", "value": "standard" },
+                    { "name": "Deluxe", "value": "deluxe" },
+                    { "name": "Super Deluxe", "value": "super_deluxe" },
+                    { "name": "Limited", "value": "limited" },
+                    { "name": "Ultimate (Nocturno + Masamune)", "value": "ultimate" }
+                ]
+            }]
+        },
+        {
+            "name": "stw-pickaxes",
+            "description": "Unlock all 7 Save the World Pickaxe upgrade tiers in Athena",
+            "type": 1
+        },
+        {
+            "name": "stw-banners",
+            "description": "Unlock STW Endurance, Frostnite, Dungeons, and Founder banners in Athena",
+            "type": 1
+        },
+        {
+            "name": "stw-autosquad",
+            "description": "Auto-slot highest-rarity matching personality Survivor Leads & Squads in campaign",
+            "type": 1
+        },
+        {
+            "name": "stw-claim-daily",
+            "description": "Claim active STW Daily Quests and rewards with live XMPP refresh",
+            "type": 1
         }
     ])
 }
@@ -569,10 +701,30 @@ fn map_chapter_to_build_version(chapter: i64) -> Option<&'static str> {
 
 fn is_mutating_admin_command(cmd_name: &str, options: &[Value]) -> bool {
     match cmd_name {
-        "season" | "chapter" | "grant" | "lockout" | "vbucks" | "peely" | "platform" => true,
+        "season"
+        | "chapter"
+        | "grant"
+        | "grant-all-clean"
+        | "lockout"
+        | "vbucks"
+        | "peely"
+        | "platform"
+        | "stw-grant"
+        | "stw-founder" => true,
         "locker" => opt_str(options, "mode").is_some(),
+        "shop" => opt_bool(options, "rotate") == Some(true),
         _ => false,
     }
+}
+
+fn with_admin_secret(req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+    if let Ok(secret) = std::env::var("PROJECTR_ADMIN_SECRET") {
+        let trimmed = secret.trim();
+        if !trimmed.is_empty() {
+            return req.header("X-ProjectR-Admin-Secret", trimmed);
+        }
+    }
+    req
 }
 
 fn is_authorized_admin(interaction_data: &Value) -> bool {
@@ -646,6 +798,8 @@ fn extract_equipped_loadout_slots(vault: &Value) -> locker_image::EquippedLoadou
         pickaxe: opt_field("pickaxe"),
         glider: opt_field("glider"),
         contrail: opt_field("contrail"),
+        shoes: opt_field("shoes"),
+        banner_icon: opt_field("banner_icon"),
         dances,
         wraps,
     }
@@ -742,13 +896,66 @@ fn save_portal_vault(vault: &mut Value, actor: &str) {
     }
 }
 
+#[derive(Debug, Clone)]
+struct SlashCommandReply {
+    title: String,
+    description: String,
+    color: u32,
+    thumbnail_png: Option<String>,
+}
+
+impl SlashCommandReply {
+    fn simple(title: impl Into<String>, description: impl Into<String>, color: u32) -> Self {
+        Self {
+            title: title.into(),
+            description: description.into(),
+            color,
+            thumbnail_png: None,
+        }
+    }
+
+    fn with_png(
+        title: impl Into<String>,
+        description: impl Into<String>,
+        color: u32,
+        candidate_url: Option<String>,
+    ) -> Self {
+        let verified = candidate_url.filter(|u| locker_image::is_allowed_png_url(u));
+        Self {
+            title: title.into(),
+            description: description.into(),
+            color,
+            thumbnail_png: verified,
+        }
+    }
+}
+
+fn resolve_official_png_url_from_bare(bare_id: &str) -> Option<String> {
+    let clean = bare_id.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    let gg = locker_image::load_gg_items_map();
+    let lower = clean.to_ascii_lowercase();
+    let canon = locker_image::resolve_legacy_alias(&lower);
+    if let Some(num) = gg.get(&lower).or_else(|| gg.get(canon)) {
+        return Some(format!("https://fortnite.gg/img/items/{num}/icon.png"));
+    }
+    let url = format!("https://fortnite-api.com/images/cosmetics/br/{canon}/icon.png");
+    if locker_image::is_allowed_png_url(&url) {
+        Some(url)
+    } else {
+        None
+    }
+}
+
 async fn execute_slash_command(
     client: &Client,
     cfg: &ProjectRConfig,
     command_name: &str,
     options: &[Value],
     invoker: &str,
-) -> (String, String, u32) {
+) -> SlashCommandReply {
     let http_base = format!("http://{}", cfg.http_addr());
     let admin_base = format!("http://{}", cfg.admin_addr());
     let actor = format!("Discord (@{invoker})");
@@ -785,7 +992,7 @@ async fn execute_slash_command(
                     let session_on = l["session_active"].as_bool().unwrap_or(false);
                     let playlist = l["playlist_id"].as_str().unwrap_or("Playlist_DefaultSolo");
                     let bots = l["bot_count"].as_u64().unwrap_or(99);
-                    (
+                    SlashCommandReply::simple(
                         format!("Project R Online — v{ver}"),
                         format!(
                             "**Backend:** `127.0.0.1:{}` (Online)\n**GameServer:** `127.0.0.1:{}` (`{} Hz`)\n**Launcher Session:** `{}`\n**Playlist / Bots:** `{playlist}` (`{bots}` AI bots)\n**Locker Mode:** `{mode}`\n**V-Bucks:** `{vbucks}`",
@@ -807,7 +1014,7 @@ async fn execute_slash_command(
                     let playlist = v["playlistId"].as_str().unwrap_or("Playlist_DefaultSolo");
                     let bots = v["botCount"].as_u64().unwrap_or(99);
                     let item_count = v["grantedItems"].as_array().map(|a| a.len()).unwrap_or(0);
-                    (
+                    SlashCommandReply::simple(
                         format!("Project R Vault (Standby) — v{ver}"),
                         format!(
                             "**Game Client:** `Closed / Standby` (Edits apply directly without launching)\n**Locker Mode:** `{mode}` (`{item_count}` tracked items)\n**V-Bucks:** `{vbucks}` | **BP Level:** `{level}`\n**Target Device:** `{device}` | **Playlist:** `{playlist}` (`{bots}` AI bots)"
@@ -851,7 +1058,7 @@ async fn execute_slash_command(
             let eight_ball = v["scratched8BallPercent"].as_i64().unwrap_or(100);
             let stw_pl = v["stwPowerLevel"].as_i64().unwrap_or(145);
 
-            (
+            SlashCommandReply::simple(
                 if updated_any {
                     format!("Updated Locker & Career Stats — {name}")
                 } else {
@@ -866,8 +1073,8 @@ async fn execute_slash_command(
         "season" => {
             let version = opt_str(options, "version").unwrap_or("44.10").trim().trim_start_matches(['v', 'V']);
             if !is_supported_build_version(version) {
-                return (
-                    "Unsupported Season".to_string(),
+                return SlashCommandReply::simple(
+                    "Unsupported Season",
                     format!("Version `{version}` is outside the supported range `OT1 – 44.10`."),
                     COLOR_RED,
                 );
@@ -876,15 +1083,17 @@ async fn execute_slash_command(
             v["buildVersion"] = json!(version);
             save_portal_vault(&mut v, &actor);
 
-            match client
-                .post(format!("{admin_base}/api/projectr/admin/season"))
-                .json(&json!({ "build_version": version }))
-                .send()
-                .await
+            match with_admin_secret(
+                client
+                    .post(format!("{admin_base}/api/projectr/admin/season"))
+                    .json(&json!({ "build_version": version })),
+            )
+            .send()
+            .await
             {
                 Ok(r) if r.status().is_success() => {
                     let body: Value = r.json().await.unwrap_or_default();
-                    (
+                    SlashCommandReply::simple(
                         format!("Switched Active Season to v{version}"),
                         format!(
                             "Calendar & Athena profile updated to Season `{}` (`v{version}`).",
@@ -893,9 +1102,9 @@ async fn execute_slash_command(
                         COLOR_GREEN,
                     )
                 }
-                _ => (
+                _ => SlashCommandReply::simple(
                     format!("Switched Vault Season to v{version}"),
-                    "Saved directly to `portal_vault.json` without needing the game launched.".to_string(),
+                    "Saved directly to `portal_vault.json` without needing the game launched.",
                     COLOR_GREEN,
                 ),
             }
@@ -903,8 +1112,8 @@ async fn execute_slash_command(
         "chapter" => {
             let chapter_num = opt_i64(options, "number").unwrap_or(5);
             let Some(version) = map_chapter_to_build_version(chapter_num) else {
-                return (
-                    "Unsupported Chapter".to_string(),
+                return SlashCommandReply::simple(
+                    "Unsupported Chapter",
                     format!("Chapter `{chapter_num}` is outside supported range `1 – 8`."),
                     COLOR_RED,
                 );
@@ -913,20 +1122,22 @@ async fn execute_slash_command(
             v["buildVersion"] = json!(version);
             save_portal_vault(&mut v, &actor);
 
-            match client
-                .post(format!("{admin_base}/api/projectr/admin/season"))
-                .json(&json!({ "build_version": version }))
-                .send()
-                .await
+            match with_admin_secret(
+                client
+                    .post(format!("{admin_base}/api/projectr/admin/season"))
+                    .json(&json!({ "build_version": version })),
+            )
+            .send()
+            .await
             {
-                Ok(r) if r.status().is_success() => (
+                Ok(r) if r.status().is_success() => SlashCommandReply::simple(
                     format!("Switched to Chapter {chapter_num} (v{version})"),
                     format!("Calendar & Athena profile updated to Chapter `{chapter_num}` (`v{version}`)."),
                     COLOR_GREEN,
                 ),
-                _ => (
+                _ => SlashCommandReply::simple(
                     format!("Switched Vault to Chapter {chapter_num} (v{version})"),
-                    "Saved directly to `portal_vault.json` without needing the game launched.".to_string(),
+                    "Saved directly to `portal_vault.json` without needing the game launched.",
                     COLOR_GREEN,
                 ),
             }
@@ -946,16 +1157,15 @@ async fn execute_slash_command(
             v["shopLockoutUntil"] = json!(lockout_until);
             save_portal_vault(&mut v, &actor);
 
-            let mut req = client
-                .post(format!("{admin_base}/api/projectr/admin/shop/lockout"))
-                .json(&json!({ "minutes": minutes, "lockout_until": lockout_until }));
-            if let Ok(secret) = std::env::var("PROJECTR_ADMIN_SECRET") {
-                if !secret.trim().is_empty() {
-                    req = req.header("X-ProjectR-Admin-Secret", secret.trim());
-                }
-            }
-            match req.send().await {
-                Ok(r) if r.status().is_success() => (
+            match with_admin_secret(
+                client
+                    .post(format!("{admin_base}/api/projectr/admin/shop/lockout"))
+                    .json(&json!({ "minutes": minutes, "lockout_until": lockout_until })),
+            )
+            .send()
+            .await
+            {
+                Ok(r) if r.status().is_success() => SlashCommandReply::simple(
                     if minutes == 0 {
                         "Item Shop Lockout Cleared".to_string()
                     } else {
@@ -968,13 +1178,13 @@ async fn execute_slash_command(
                     },
                     COLOR_GREEN,
                 ),
-                _ => (
+                _ => SlashCommandReply::simple(
                     if minutes == 0 {
                         "Item Shop Lockout Cleared (Vault)".to_string()
                     } else {
                         format!("Item Shop Locked for {minutes}m (Vault)")
                     },
-                    "Saved lockout state to `portal_vault.json`; backend offline or rejected request.".to_string(),
+                    "Saved lockout state to `portal_vault.json`; backend offline or rejected request.",
                     COLOR_GOLD,
                 ),
             }
@@ -989,8 +1199,8 @@ async fn execute_slash_command(
                 {
                     Ok(r) if r.status().is_success() => {
                         let s: Value = r.json().await.unwrap_or_default();
-                        return (
-                            "ProjectR-Launcher Status".to_string(),
+                        return SlashCommandReply::simple(
+                            "ProjectR-Launcher Status",
                             format!(
                                 "**Session Active:** `{}`\n**Version:** `v{}`\n**Playlist:** `{}`\n**AI Bot Fill:** `{}`\n**Pending Action:** `{}`",
                                 s["session_active"].as_bool().unwrap_or(false),
@@ -1004,8 +1214,8 @@ async fn execute_slash_command(
                     }
                     _ => {
                         let v = load_or_init_portal_vault(cfg);
-                        return (
-                            "ProjectR-Launcher Standby Vault".to_string(),
+                        return SlashCommandReply::simple(
+                            "ProjectR-Launcher Standby Vault",
                             format!(
                                 "**Session Active:** `{}`\n**Version:** `v{}`\n**Playlist:** `{}`\n**AI Bot Fill:** `{}`\n**Queued Action:** `{}`",
                                 v["sessionActive"].as_bool().unwrap_or(false),
@@ -1025,8 +1235,8 @@ async fn execute_slash_command(
             let ver_opt = opt_str(options, "version").map(|v| v.trim().trim_start_matches(['v', 'V']).to_string());
             if let Some(ref ver) = ver_opt {
                 if !is_supported_build_version(ver) {
-                    return (
-                        "Unsupported Build Version".to_string(),
+                    return SlashCommandReply::simple(
+                        "Unsupported Build Version",
                         format!("Version `{ver}` is outside the supported range `OT1 – 44.10`."),
                         COLOR_RED,
                     );
@@ -1066,7 +1276,7 @@ async fn execute_slash_command(
             {
                 Ok(r) if r.status().is_success() => {
                     let s: Value = r.json().await.unwrap_or_default();
-                    (
+                    SlashCommandReply::simple(
                         format!("Launcher Action Queued: {action}"),
                         format!(
                             "Sent `{action}` to `ProjectR-Launcher` (Version `v{}`, Playlist `{}`, Bots `{}`).",
@@ -1077,7 +1287,7 @@ async fn execute_slash_command(
                         COLOR_GREEN,
                     )
                 }
-                _ => (
+                _ => SlashCommandReply::simple(
                     format!("Launcher Preset Queued (Game Closed): {action}"),
                     format!(
                         "Saved `{action}` to `portal_vault.json` (Version `v{}`, Playlist `{}`, Bots `{}`).",
@@ -1099,15 +1309,17 @@ async fn execute_slash_command(
             v["progressionMode"] = json!(mode);
             save_portal_vault(&mut v, &actor);
 
-            match client
-                .post(format!("{admin_base}/api/projectr/admin/mode"))
-                .json(&json!({ "progression_mode": mode }))
-                .send()
-                .await
+            match with_admin_secret(
+                client
+                    .post(format!("{admin_base}/api/projectr/admin/mode"))
+                    .json(&json!({ "progression_mode": mode })),
+            )
+            .send()
+            .await
             {
                 Ok(r) if r.status().is_success() => {
                     let body: Value = r.json().await.unwrap_or_default();
-                    (
+                    SlashCommandReply::simple(
                         format!("Locker Mode Updated: {mode}"),
                         format!(
                             "Athena items synced (`{}` unlocked items). Live XMPP refresh pushed.",
@@ -1116,33 +1328,139 @@ async fn execute_slash_command(
                         COLOR_GREEN,
                     )
                 }
-                _ => (
+                _ => SlashCommandReply::simple(
                     format!("Locker Mode Saved: {mode}"),
-                    "Saved directly to `portal_vault.json` without needing the game launched.".to_string(),
+                    "Saved directly to `portal_vault.json` without needing the game launched.",
                     COLOR_GREEN,
                 ),
             }
         }
-        "grant" => {
-            let tid = opt_str(options, "template_id").unwrap_or("").trim();
-            if tid.is_empty() || tid.len() > 160 {
-                return (
-                    "Invalid Template ID".to_string(),
-                    "Provide a valid Fortnite template ID like `AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider`.".to_string(),
+        "equip" => {
+            let slot = opt_str(options, "slot").unwrap_or("Character").trim();
+            let query = opt_str(options, "cosmetic_name_or_id").unwrap_or("").trim();
+            let variant = opt_str(options, "variant").map(str::trim).filter(|s| !s.is_empty());
+            if query.is_empty() {
+                return SlashCommandReply::simple(
+                    "Missing Cosmetic",
+                    "Provide a cosmetic name or template ID to equip.",
                     COLOR_RED,
                 );
             }
+            let payload = json!({
+                "slot": slot,
+                "cosmetic": query,
+                "variant": variant,
+                "slot_index": 0
+            });
+            match client
+                .post(format!("{http_base}/api/projectr/locker/equip"))
+                .json(&payload)
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => {
+                    let body: Value = r.json().await.unwrap_or_default();
+                    let tid = body["templateId"].as_str().unwrap_or(query);
+                    let bare = body["bareId"].as_str().unwrap_or(tid);
+                    let name = body["name"].as_str().unwrap_or(bare);
+                    let png_url = resolve_official_png_url_from_bare(bare);
+                    SlashCommandReply::with_png(
+                        format!("Equipped {name} ({slot})"),
+                        format!(
+                            "**Template:** `{tid}`\n**Variant:** `{}`\nLive XMPP `com.epicgames.mcp.profile_updated` pushed to client.",
+                            variant.unwrap_or("Default")
+                        ),
+                        COLOR_GREEN,
+                        png_url,
+                    )
+                }
+                Ok(r) => {
+                    let txt = r.text().await.unwrap_or_default();
+                    SlashCommandReply::simple("Equip Failed", format!("Backend rejected equip: `{txt}`"), COLOR_RED)
+                }
+                Err(_) => {
+                    let mut v = load_or_init_portal_vault(cfg);
+                    let key = match slot.to_ascii_lowercase().as_str() {
+                        "backpack" => "backpack",
+                        "pickaxe" => "pickaxe",
+                        "glider" => "glider",
+                        "skydivecontrail" | "contrail" => "contrail",
+                        "dance" | "emote" => "emote",
+                        "itemwrap" | "wrap" => "wrap",
+                        "shoes" | "kicks" => "shoes",
+                        _ => "character",
+                    };
+                    v["equipped"][key] = json!(query);
+                    save_portal_vault(&mut v, &actor);
+                    let bare = query.split(':').last().unwrap_or(query);
+                    SlashCommandReply::with_png(
+                        format!("Equipped {bare} ({slot}) — Vault"),
+                        format!("Saved `{query}` to `portal_vault.json` while backend is offline."),
+                        COLOR_GOLD,
+                        resolve_official_png_url_from_bare(bare),
+                    )
+                }
+            }
+        }
+        "grant" => {
+            let query = opt_str(options, "cosmetic_name_or_id")
+                .or_else(|| opt_str(options, "template_id"))
+                .unwrap_or("")
+                .trim();
+            if query.is_empty() || query.len() > 160 {
+                return SlashCommandReply::simple(
+                    "Invalid Cosmetic",
+                    "Provide a cosmetic name or template ID like `Renegade Raider` or `AthenaCharacter:CID_028_Athena_Commando_F`.",
+                    COLOR_RED,
+                );
+            }
+            let lower_q = query.to_ascii_lowercase();
+            if lower_q.contains("tbd") || lower_q.contains("placeholder") || lower_q.contains("devtest") || lower_q.contains("npc_") {
+                return SlashCommandReply::simple(
+                    "Blocked Unverified Item",
+                    "Unverified/TBD/placeholder/NPC items are strictly excluded.",
+                    COLOR_RED,
+                );
+            }
+
+            let mut resolved_tid = query.to_string();
+            let mut official_png: Option<String> = None;
+            if let Ok(search_resp) = client
+                .get(format!("{http_base}/api/assets/search"))
+                .query(&[("q", query), ("clean_only", "true"), ("limit", "1")])
+                .send()
+                .await
+            {
+                if search_resp.status().is_success() {
+                    if let Ok(body) = search_resp.json::<Value>().await {
+                        if let Some(first) = body["items"].as_array().and_then(|a| a.first()) {
+                            if let Some(tid) = first["template_id"].as_str() {
+                                resolved_tid = tid.to_string();
+                            }
+                            official_png = first["png_url"]
+                                .as_str()
+                                .filter(|u| locker_image::is_allowed_png_url(u))
+                                .map(ToString::to_string);
+                        }
+                    }
+                }
+            }
+            if official_png.is_none() {
+                let bare = resolved_tid.split(':').last().unwrap_or(&resolved_tid);
+                official_png = resolve_official_png_url_from_bare(bare);
+            }
+
             let mut v = load_or_init_portal_vault(cfg);
             let exists = v["grantedItems"]
                 .as_array()
-                .map(|arr| arr.iter().any(|x| x["templateId"].as_str().map(|s| s.eq_ignore_ascii_case(tid)).unwrap_or(false)))
+                .map(|arr| arr.iter().any(|x| x["templateId"].as_str().map(|s| s.eq_ignore_ascii_case(&resolved_tid)).unwrap_or(false)))
                 .unwrap_or(false);
             if !exists {
                 let season_added = v["buildVersion"].as_str().unwrap_or("44.10").to_string();
                 let item = json!({
-                    "templateId": tid,
-                    "name": prettify_template_name(tid),
-                    "category": infer_item_category(tid),
+                    "templateId": resolved_tid,
+                    "name": prettify_template_name(&resolved_tid),
+                    "category": infer_item_category(&resolved_tid),
                     "rarity": "Epic",
                     "seasonAdded": season_added,
                     "grantedAt": "offline-bot"
@@ -1155,43 +1473,321 @@ async fn execute_slash_command(
                 save_portal_vault(&mut v, &actor);
             }
 
-            match client
-                .post(format!("{admin_base}/api/projectr/admin/locker/grant"))
-                .json(&json!({ "template_id": tid }))
-                .send()
-                .await
+            match with_admin_secret(
+                client
+                    .post(format!("{admin_base}/api/projectr/admin/locker/grant"))
+                    .json(&json!({ "template_id": resolved_tid })),
+            )
+            .send()
+            .await
             {
-                Ok(r) if r.status().is_success() => (
-                    "Cosmetic Granted".to_string(),
-                    format!("Granted `{tid}` to your offline Locker with live XMPP refresh."),
+                Ok(r) if r.status().is_success() => SlashCommandReply::with_png(
+                    "Cosmetic Granted",
+                    format!("Granted `{resolved_tid}` to your locker with live XMPP refresh."),
                     COLOR_GREEN,
+                    official_png,
                 ),
-                _ => (
-                    "Cosmetic Granted to Vault".to_string(),
-                    format!("Added `{tid}` to `portal_vault.json` without needing the game launched."),
+                _ => SlashCommandReply::with_png(
+                    "Cosmetic Granted to Vault",
+                    format!("Added `{resolved_tid}` to `portal_vault.json` without needing the game launched."),
                     COLOR_GREEN,
+                    official_png,
                 ),
             }
         }
+        "grant-all-clean" => {
+            let mut v = load_or_init_portal_vault(cfg);
+            v["progressionMode"] = json!("unlock_all");
+            save_portal_vault(&mut v, &actor);
+
+            match with_admin_secret(
+                client
+                    .post(format!("{admin_base}/api/projectr/locker/grant_all_clean"))
+                    .json(&json!({})),
+            )
+            .send()
+            .await
+            {
+                Ok(r) if r.status().is_success() => {
+                    let body: Value = r.json().await.unwrap_or_default();
+                    let granted = body["granted"].as_u64().unwrap_or(0);
+                    let skipped = body["skipped"].as_u64().unwrap_or(0);
+                    SlashCommandReply::simple(
+                        "Clean Full Locker Granted",
+                        format!("Granted `{granted}` PNG-verified released cosmetics (`{skipped}` TBD/unreleased/NPC skipped) with live XMPP refresh."),
+                        COLOR_GREEN,
+                    )
+                }
+                Ok(r) => SlashCommandReply::simple(
+                    "Grant-All-Clean Failed",
+                    format!("Backend returned HTTP `{}` (ensure `/api/assets/sync` has been run).", r.status()),
+                    COLOR_RED,
+                ),
+                Err(_) => SlashCommandReply::simple(
+                    "Grant-All-Clean Queued (Vault)",
+                    "Enabled `unlock_all` in `portal_vault.json` while backend is offline.",
+                    COLOR_GOLD,
+                ),
+            }
+        }
+        "shop" => {
+            let rotate = opt_bool(options, "rotate").unwrap_or(false);
+            let resp = if rotate {
+                client
+                    .post(format!("{http_base}/api/projectr/shop/rotate"))
+                    .json(&json!({}))
+                    .send()
+                    .await
+            } else {
+                client
+                    .get(format!("{http_base}/fortnite/api/storefront/v2/catalog"))
+                    .send()
+                    .await
+            };
+            match resp {
+                Ok(r) if r.status().is_success() => {
+                    let s: Value = r.json().await.unwrap_or_default();
+                    let mut lines = Vec::new();
+                    let mut featured_png: Option<String> = None;
+                    for section in ["featured", "daily", "curated_bundles"] {
+                        if let Some(arr) = s[section].as_array() {
+                            for item in arr.iter().take(4) {
+                                let title = item["title"].as_str().unwrap_or("Item");
+                                let price = item["price_vbucks"].as_i64().unwrap_or(0);
+                                let season_tag = item["season"].as_str().or_else(|| item["chapter"].as_str()).unwrap_or("");
+                                if featured_png.is_none() {
+                                    featured_png = item["official_png_url"]
+                                        .as_str()
+                                        .filter(|u| locker_image::is_allowed_png_url(u))
+                                        .map(ToString::to_string);
+                                }
+                                if season_tag.is_empty() {
+                                    lines.push(format!("• **{title}** — `{price} V-Bucks`"));
+                                } else {
+                                    lines.push(format!("• **{title}** ({season_tag}) — `{price} V-Bucks`"));
+                                }
+                            }
+                        }
+                    }
+                    let summary = s["curator_summary"].as_str().unwrap_or("ProjectR-ShopAI Catalog");
+                    SlashCommandReply::with_png(
+                        if rotate {
+                            "ProjectR-ShopAI Rotated"
+                        } else {
+                            "ProjectR-ShopAI 24h Item Shop"
+                        },
+                        format!("{summary}\n\n{}", lines.join("\n")),
+                        COLOR_GOLD,
+                        featured_png,
+                    )
+                }
+                _ => {
+                    let mut v = load_or_init_portal_vault(cfg);
+                    if rotate {
+                        if let Some(arr) = v["shopOffers"].as_array_mut() {
+                            if !arr.is_empty() {
+                                arr.rotate_left(1);
+                            }
+                        }
+                        save_portal_vault(&mut v, &actor);
+                    }
+                    let mut lines = Vec::new();
+                    if let Some(arr) = v["shopOffers"].as_array() {
+                        for item in arr.iter().take(8) {
+                            let title = item["title"].as_str().unwrap_or("Item");
+                            let section = item["section"].as_str().unwrap_or("Featured");
+                            let price = item["priceVbucks"].as_i64().unwrap_or(0);
+                            lines.push(format!("• **{title}** ({section}) — `{price} V-Bucks`"));
+                        }
+                    }
+                    SlashCommandReply::simple(
+                        if rotate {
+                            "ProjectR-ShopAI Rotated (Vault)"
+                        } else {
+                            "ProjectR-ShopAI 24h Item Shop (Vault)"
+                        },
+                        lines.join("\n"),
+                        COLOR_GOLD,
+                    )
+                }
+            }
+        }
+        "stw-profile" => {
+            let user = opt_str(options, "user").unwrap_or("ProjectR_OfflineUser");
+            match client
+                .get(format!("{http_base}/api/projectr/stw/profile"))
+                .query(&[("account_id", user)])
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => {
+                    let s: Value = r.json().await.unwrap_or_default();
+                    let pl = s["powerLevel"].as_u64().unwrap_or(145);
+                    let ventures = s["venturesLevel"].as_u64().unwrap_or(50);
+                    let founder = s["founderTier"].as_str().unwrap_or("ultimate");
+                    let vbucks = s["vbucks"].as_i64().unwrap_or(0);
+                    let xray = s["xrayTickets"].as_i64().unwrap_or(0);
+                    let fort = &s["fortStats"];
+                    let hero_png = s["commanderHeroOfficialPng"]
+                        .as_str()
+                        .filter(|u| locker_image::is_allowed_png_url(u))
+                        .map(ToString::to_string)
+                        .or_else(|| resolve_official_png_url_from_bare("CID_017_Athena_Commando_M"));
+                    SlashCommandReply::with_png(
+                        format!("STW Profile — {user} (PL {pl})"),
+                        format!(
+                            "**Founder Tier:** `{founder}` | **Ventures:** `Lv.{ventures}`\n**F.O.R.T.:** Fortitude `{}` • Offense `{}` • Resistance `{}` • Tech `{}`\n**Balances:** `{vbucks} V-Bucks` | `{xray} X-Ray Tickets`",
+                            fort["fortitude"].as_i64().unwrap_or(0),
+                            fort["offense"].as_i64().unwrap_or(0),
+                            fort["resistance"].as_i64().unwrap_or(0),
+                            fort["tech"].as_i64().unwrap_or(0),
+                        ),
+                        COLOR_GOLD,
+                        hero_png,
+                    )
+                }
+                _ => {
+                    let v = load_or_init_portal_vault(cfg);
+                    let pl = v["stwPowerLevel"].as_i64().unwrap_or(145);
+                    let vbucks = v["vbucks"].as_i64().unwrap_or(13500);
+                    SlashCommandReply::simple(
+                        format!("STW Profile (Offline Vault) — PL {pl}"),
+                        format!("**Twine Peaks:** `{}` | **V-Bucks:** `{vbucks}`", v["stwTwinePeaksUnlocked"].as_bool().unwrap_or(true)),
+                        COLOR_GOLD,
+                    )
+                }
+            }
+        }
+        "stw-grant" => {
+            let tid = opt_str(options, "template_id").unwrap_or("").trim();
+            let level = opt_i64(options, "level").unwrap_or(50).clamp(1, 60) as u32;
+            let godroll = opt_bool(options, "godroll").unwrap_or(false);
+            if tid.is_empty() {
+                return SlashCommandReply::simple("Missing Template ID", "Provide a STW Schematic (`WID_*`), Hero (`HID_*`), or Survivor (`SID_*`).", COLOR_RED);
+            }
+            match with_admin_secret(
+                client
+                    .post(format!("{admin_base}/api/projectr/stw/grant"))
+                    .json(&json!({ "template_id": tid, "level": level, "godroll": godroll })),
+            )
+            .send()
+            .await
+            {
+                Ok(r) if r.status().is_success() => SlashCommandReply::simple(
+                    "STW Item Granted",
+                    format!("Granted `{tid}` (Lv.`{level}`, Godroll: `{godroll}`) to `campaign` with live XMPP refresh."),
+                    COLOR_GREEN,
+                ),
+                Ok(r) => SlashCommandReply::simple("STW Grant Rejected", format!("HTTP `{}` from backend.", r.status()), COLOR_RED),
+                Err(_) => SlashCommandReply::simple("Backend Offline", "Start `ProjectR-Backend` to grant STW campaign schematics/heroes.", COLOR_GOLD),
+            }
+        }
+        "stw-founder" => {
+            let tier = opt_str(options, "tier").unwrap_or("ultimate");
+            match with_admin_secret(
+                client
+                    .post(format!("{admin_base}/api/projectr/stw/founder"))
+                    .json(&json!({ "tier": tier })),
+            )
+            .send()
+            .await
+            {
+                Ok(r) if r.status().is_success() => SlashCommandReply::with_png(
+                    format!("STW Founder Unlocked — {tier}"),
+                    "Granted Founder schematic bundle (including Nocturno/Revolt tiers) plus Warpaint, Rose Team Leader, Founder's Glider & Umbrella in `athena`.",
+                    COLOR_GREEN,
+                    resolve_official_png_url_from_bare("CID_017_Athena_Commando_M"),
+                ),
+                Ok(r) => SlashCommandReply::simple("Founder Grant Rejected", format!("HTTP `{}` from backend.", r.status()), COLOR_RED),
+                Err(_) => SlashCommandReply::simple("Backend Offline", "Start `ProjectR-Backend` to apply Founder entitlements.", COLOR_GOLD),
+            }
+        }
+        "stw-pickaxes" => match client
+            .post(format!("{http_base}/api/projectr/stw/pickaxes"))
+            .json(&json!({}))
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => {
+                let body: Value = r.json().await.unwrap_or_default();
+                let count = body["pickaxesGranted"].as_u64().unwrap_or(7);
+                SlashCommandReply::simple(
+                    "STW Pickaxe Tiers Unlocked",
+                    format!("Unlocked all `{count}` Save the World Pickaxe upgrade tiers (`Basic` through `Axehammer`) in `athena` with XMPP refresh."),
+                    COLOR_GREEN,
+                )
+            }
+            _ => SlashCommandReply::simple("Backend Offline", "Start `ProjectR-Backend` to unlock STW Pickaxes in Athena.", COLOR_GOLD),
+        },
+        "stw-banners" => match client
+            .post(format!("{http_base}/api/projectr/stw/banners"))
+            .json(&json!({}))
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => {
+                let body: Value = r.json().await.unwrap_or_default();
+                let count = body["bannersGranted"].as_u64().unwrap_or(10);
+                SlashCommandReply::simple(
+                    "STW Achievement Banners Unlocked",
+                    format!("Unlocked `{count}` STW Endurance, Frostnite, Dungeons & Founder banners in `athena` with XMPP refresh."),
+                    COLOR_GREEN,
+                )
+            }
+            _ => SlashCommandReply::simple("Backend Offline", "Start `ProjectR-Backend` to unlock STW Banners.", COLOR_GOLD),
+        },
+        "stw-autosquad" => match client
+            .post(format!("{http_base}/api/projectr/stw/autosquad"))
+            .json(&json!({}))
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => {
+                let body: Value = r.json().await.unwrap_or_default();
+                let slotted = body["autosquad"]["slottedCount"].as_u64().unwrap_or(64);
+                let pl = body["autosquad"]["estimatedPowerLevel"].as_u64().unwrap_or(145);
+                SlashCommandReply::simple(
+                    "STW Survivor Squads Auto-Slotted",
+                    format!("Auto-slotted `{slotted}` highest-rarity personality-matched Survivors & Mythic Leads (**Estimated PL {pl}**) with XMPP refresh."),
+                    COLOR_GREEN,
+                )
+            }
+            _ => SlashCommandReply::simple("Backend Offline", "Start `ProjectR-Backend` to run STW Auto-Squad.", COLOR_GOLD),
+        },
+        "stw-claim-daily" => match client
+            .post(format!("{http_base}/api/projectr/stw/claim_daily"))
+            .json(&json!({ "type": "all" }))
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => {
+                let body: Value = r.json().await.unwrap_or_default();
+                let msg = body["message"].as_str().unwrap_or("Claimed active Daily Quests & login rewards.");
+                SlashCommandReply::simple("STW Daily Rewards Claimed", msg.to_string(), COLOR_GREEN)
+            }
+            _ => SlashCommandReply::simple("Backend Offline", "Start `ProjectR-Backend` to claim STW Daily Quests.", COLOR_GOLD),
+        },
         "vbucks" => {
             let amount = opt_i64(options, "amount").unwrap_or(13500).clamp(0, 1_000_000);
             let mut v = load_or_init_portal_vault(cfg);
             v["vbucks"] = json!(amount);
             save_portal_vault(&mut v, &actor);
 
-            match client
-                .post(format!("{admin_base}/api/projectr/admin/locker/set_vbucks"))
-                .json(&json!({ "amount": amount }))
-                .send()
-                .await
+            match with_admin_secret(
+                client
+                    .post(format!("{admin_base}/api/projectr/admin/locker/set_vbucks"))
+                    .json(&json!({ "amount": amount })),
+            )
+            .send()
+            .await
             {
-                Ok(r) if r.status().is_success() => (
-                    "V-Bucks Updated".to_string(),
+                Ok(r) if r.status().is_success() => SlashCommandReply::simple(
+                    "V-Bucks Updated",
                     format!("Offline balance set to **{amount} V-Bucks**."),
                     COLOR_GREEN,
                 ),
-                _ => (
-                    "V-Bucks Saved to Vault".to_string(),
+                _ => SlashCommandReply::simple(
+                    "V-Bucks Saved to Vault",
                     format!("Balance set to **{amount} V-Bucks** without needing the game launched."),
                     COLOR_GREEN,
                 ),
@@ -1222,93 +1818,24 @@ async fn execute_slash_command(
             }
             save_portal_vault(&mut v, &actor);
 
-            match client
-                .post(format!(
-                    "{admin_base}/api/projectr/admin/locker/progressive_level"
-                ))
-                .json(&json!({ "template_id": tid, "level": level }))
-                .send()
-                .await
+            match with_admin_secret(
+                client
+                    .post(format!("{admin_base}/api/projectr/admin/locker/progressive_level"))
+                    .json(&json!({ "template_id": tid, "level": level })),
+            )
+            .send()
+            .await
             {
-                Ok(r) if r.status().is_success() => (
+                Ok(r) if r.status().is_success() => SlashCommandReply::simple(
                     format!("{label} Updated"),
                     format!("Set **{label}** to **{pct}%** (Level `{level}`)."),
                     COLOR_GREEN,
                 ),
-                _ => (
+                _ => SlashCommandReply::simple(
                     format!("{label} Saved to Vault"),
                     format!("Set **{label}** to **{pct}%** (Level `{level}`) without needing the game launched."),
                     COLOR_GREEN,
                 ),
-            }
-        }
-        "shop" => {
-            let rotate = opt_bool(options, "rotate").unwrap_or(false);
-            let resp = if rotate {
-                client
-                    .post(format!("{http_base}/api/projectr/shop/rotate"))
-                    .json(&json!({}))
-                    .send()
-                    .await
-            } else {
-                client
-                    .get(format!("{http_base}/fortnite/api/storefront/v2/catalog"))
-                    .send()
-                    .await
-            };
-            match resp {
-                Ok(r) if r.status().is_success() => {
-                    let s: Value = r.json().await.unwrap_or_default();
-                    let mut lines = Vec::new();
-                    for section in ["featured", "daily", "curated_bundles"] {
-                        if let Some(arr) = s[section].as_array() {
-                            for item in arr.iter().take(4) {
-                                let title = item["title"].as_str().unwrap_or("Item");
-                                let price = item["price_vbucks"].as_i64().unwrap_or(0);
-                                lines.push(format!("• **{title}** — `{price} V-Bucks`"));
-                            }
-                        }
-                    }
-                    let summary = s["curator_summary"].as_str().unwrap_or("ProjectR-ShopAI Catalog");
-                    (
-                        if rotate {
-                            "ProjectR-ShopAI Rotated".to_string()
-                        } else {
-                            "ProjectR-ShopAI 24h Item Shop".to_string()
-                        },
-                        format!("{summary}\n\n{}", lines.join("\n")),
-                        COLOR_GOLD,
-                    )
-                }
-                _ => {
-                    let mut v = load_or_init_portal_vault(cfg);
-                    if rotate {
-                        if let Some(arr) = v["shopOffers"].as_array_mut() {
-                            if !arr.is_empty() {
-                                arr.rotate_left(1);
-                            }
-                        }
-                        save_portal_vault(&mut v, &actor);
-                    }
-                    let mut lines = Vec::new();
-                    if let Some(arr) = v["shopOffers"].as_array() {
-                        for item in arr.iter().take(8) {
-                            let title = item["title"].as_str().unwrap_or("Item");
-                            let section = item["section"].as_str().unwrap_or("Featured");
-                            let price = item["priceVbucks"].as_i64().unwrap_or(0);
-                            lines.push(format!("• **{title}** ({section}) — `{price} V-Bucks`"));
-                        }
-                    }
-                    (
-                        if rotate {
-                            "ProjectR-ShopAI Rotated (Vault)".to_string()
-                        } else {
-                            "ProjectR-ShopAI 24h Item Shop (Vault)".to_string()
-                        },
-                        lines.join("\n"),
-                        COLOR_GOLD,
-                    )
-                }
             }
         }
         "stw" => match client
@@ -1328,7 +1855,7 @@ async fn execute_slash_command(
                         lines.push(format!("• **{zone}**: {name} (`+{vb} V-Bucks`)"));
                     }
                 }
-                (
+                SlashCommandReply::simple(
                     format!("Save the World — Power Level {pl}"),
                     format!("Twine Peaks & 144 Schematics Unlocked:\n\n{}", lines.join("\n")),
                     COLOR_GOLD,
@@ -1337,9 +1864,9 @@ async fn execute_slash_command(
             _ => {
                 let v = load_or_init_portal_vault(cfg);
                 let pl = v["stwPowerLevel"].as_u64().unwrap_or(145);
-                (
+                SlashCommandReply::simple(
                     format!("Save the World — Power Level {pl}"),
-                    "Twine Peaks & 144 Schematics Unlocked:\n\n• **Stonewood**: Fight the Storm (PL 5) (`+50 V-Bucks`)\n• **Plankerton**: Ride the Lightning (PL 34) (`+75 V-Bucks`)\n• **Canny Valley**: Deliver the Bomb (PL 70) (`+100 V-Bucks`)\n• **Twine Peaks**: Category 4 Storm (PL 145) (`+200 V-Bucks`)\n• **Twine Peaks**: Mythic Storm King (PL 140) (`+250 V-Bucks`)".to_string(),
+                    "Twine Peaks & 144 Schematics Unlocked:\n\n• **Stonewood**: Fight the Storm (PL 5) (`+50 V-Bucks`)\n• **Plankerton**: Ride the Lightning (PL 34) (`+75 V-Bucks`)\n• **Canny Valley**: Deliver the Bomb (PL 70) (`+100 V-Bucks`)\n• **Twine Peaks**: Category 4 Storm (PL 145) (`+200 V-Bucks`)\n• **Twine Peaks**: Mythic Storm King (PL 140) (`+250 V-Bucks`)",
                     COLOR_GOLD,
                 )
             }
@@ -1355,8 +1882,8 @@ async fn execute_slash_command(
                 let isolated = s["offline_isolated"].as_bool().unwrap_or(true);
                 let events = s["total_events"].as_u64().unwrap_or(0);
                 let last = s["last_event"]["message"].as_str().unwrap_or("Nominal");
-                (
-                    ver.to_string(),
+                SlashCommandReply::simple(
+                    ver,
                     format!(
                         "**Loopback Isolation:** `{isolated}`\n**Telemetry Events:** `{events}`\n**Latest:** {last}"
                     ),
@@ -1365,8 +1892,8 @@ async fn execute_slash_command(
             }
             _ => {
                 let v = load_or_init_portal_vault(cfg);
-                (
-                    "ProjectR-Shield Isolation Status".to_string(),
+                SlashCommandReply::simple(
+                    "ProjectR-Shield Isolation Status",
                     format!(
                         "**Loopback Isolation:** `true` (`127.0.0.1:3553`)\n**Target Device:** `{}`\n**Vault Sync:** Active without launching Fortnite",
                         v["targetDevice"].as_str().unwrap_or("windows_desktop")
@@ -1378,17 +1905,17 @@ async fn execute_slash_command(
         "platform" => {
             let dev_raw = opt_str(options, "device").unwrap_or("windows_desktop");
             let Some(device) = TargetDevicePlatform::parse(dev_raw) else {
-                return (
-                    "Unsupported Platform".to_string(),
+                return SlashCommandReply::simple(
+                    "Unsupported Platform",
                     format!("Unknown target device `{dev_raw}`."),
                     COLOR_RED,
                 );
             };
             let host_ip = opt_str(options, "host_ip").map(|s| s.trim()).unwrap_or("");
             if !host_ip.is_empty() && !is_private_lan_ipv4(host_ip) {
-                return (
-                    "Invalid LAN Host IP".to_string(),
-                    "Use a private LAN IPv4 address (192.168.x.x, 10.x.x.x, 172.16.x.x, or 127.0.0.1).".to_string(),
+                return SlashCommandReply::simple(
+                    "Invalid LAN Host IP",
+                    "Use a private LAN IPv4 address (192.168.x.x, 10.x.x.x, 172.16.x.x, or 127.0.0.1).",
                     COLOR_RED,
                 );
             }
@@ -1424,7 +1951,7 @@ async fn execute_slash_command(
             } else {
                 ""
             };
-            (
+            SlashCommandReply::simple(
                 format!("Target Device: {}", device.label()),
                 format!(
                     "**Delivery:** {}\n**Bridge Host:** `{effective_ip}:{}`{extra}\n\n```ini\n{ini_preview}```",
@@ -1445,7 +1972,7 @@ async fn execute_slash_command(
             let emote_id = equipped["emote"].as_str().unwrap_or("none");
             let wrap_id = equipped["wrap"].as_str().unwrap_or("none");
             let preset_count = v["presets"].as_array().map(|a| a.len()).unwrap_or(0);
-            (
+            SlashCommandReply::simple(
                 format!("BR Locker Presets — {name}"),
                 format!(
                     "**Saved Presets:** `{preset_count}`\n**Outfit:** `{char_id}`\n**Back Bling:** `{back_id}`\n**Pickaxe:** `{pick_id}`\n**Glider:** `{glider_id}`\n**Emote:** `{emote_id}`\n**Wrap:** `{wrap_id}`"
@@ -1468,7 +1995,7 @@ async fn execute_slash_command(
                     let bv: Value = r.json().await.unwrap_or_default();
                     let b_vbucks = bv["vbucks"].as_i64().unwrap_or(0);
                     let b_items = bv["owned_item_count"].as_u64().unwrap_or(granted as u64);
-                    (
+                    SlashCommandReply::simple(
                         format!("STW Backpack & Storage (PL {pl})"),
                         format!(
                             "**Source:** Live Backend Vault\n**Twine Peaks:** `{}`\n**Completed Missions:** `{stw_missions}`\n**Vault Items:** `{b_items}` | **V-Bucks:** `{b_vbucks}`",
@@ -1477,7 +2004,7 @@ async fn execute_slash_command(
                         COLOR_GREEN,
                     )
                 }
-                _ => (
+                _ => SlashCommandReply::simple(
                     format!("STW Backpack & Storage (PL {pl})"),
                     format!(
                         "**Source:** Offline `portal_vault.json`\n**Twine Peaks:** `{}`\n**Completed Missions:** `{stw_missions}`\n**Tracked Vault Items:** `{granted}`",
@@ -1500,19 +2027,19 @@ async fn execute_slash_command(
                     let msg = body["message"]
                         .as_str()
                         .unwrap_or("Claimed pending STW rewards.");
-                    (
-                        "Save the World Rewards Claimed".to_string(),
-                        msg.to_string(),
+                    SlashCommandReply::simple(
+                        "Save the World Rewards Claimed",
+                        msg,
                         COLOR_GREEN,
                     )
                 }
-                Ok(r) => (
-                    "Claim Request Not Completed".to_string(),
+                Ok(r) => SlashCommandReply::simple(
+                    "Claim Request Not Completed",
                     format!("Backend returned HTTP `{}` for `/api/projectr/stw/claim` (type `{claim_type}`).", r.status()),
                     COLOR_RED,
                 ),
-                Err(_) => (
-                    "Backend Offline".to_string(),
+                Err(_) => SlashCommandReply::simple(
+                    "Backend Offline",
                     format!("Start `ProjectR-Backend` to claim Save the World rewards (`type`: `{claim_type}`). No vault items were modified."),
                     COLOR_GOLD,
                 ),
@@ -1529,7 +2056,7 @@ async fn execute_slash_command(
                     let s: Value = r.json().await.unwrap_or_default();
                     let pl = s["powerLevel"].as_u64().unwrap_or(145);
                     let count = s["missions"].as_array().map(|a| a.len()).unwrap_or(0);
-                    (
+                    SlashCommandReply::simple(
                         format!("Save the World Shop ({action}) — PL {pl}"),
                         format!("Connected to live backend (`{count}` active STW missions). Use the portal Shop view or backend storefront API to purchase specific offers."),
                         COLOR_GOLD,
@@ -1539,7 +2066,7 @@ async fn execute_slash_command(
                     let v = load_or_init_portal_vault(cfg);
                     let vbucks = v["vbucks"].as_i64().unwrap_or(0);
                     let offers = v["shopOffers"].as_array().map(|a| a.len()).unwrap_or(0);
-                    (
+                    SlashCommandReply::simple(
                         format!("Save the World Shop ({action}) — Offline"),
                         format!("Backend is offline. Cached vault balance: `{vbucks} V-Bucks` | Cached offers: `{offers}`."),
                         COLOR_GOLD,
@@ -1566,7 +2093,7 @@ async fn execute_slash_command(
                             lines.push(format!("• **{zone}**: {name} (`+{vb} V-Bucks`)"));
                         }
                     }
-                    (
+                    SlashCommandReply::simple(
                         format!("Save the World Quest Log (PL {pl})"),
                         if lines.is_empty() {
                             "No active quests returned by backend.".to_string()
@@ -1581,7 +2108,7 @@ async fn execute_slash_command(
                     let pl = v["stwPowerLevel"].as_i64().unwrap_or(145);
                     let done = v["stats"]["stwMissionsCompleted"].as_i64().unwrap_or(0);
                     let twine = v["stwTwinePeaksUnlocked"].as_bool().unwrap_or(false);
-                    (
+                    SlashCommandReply::simple(
                         format!("Save the World Quest Log (PL {pl}) — Offline"),
                         format!(
                             "**Completed Missions:** `{done}`\n**Twine Peaks:** `{}`\nStart `ProjectR-Backend` for live quest objectives.",
@@ -1592,8 +2119,8 @@ async fn execute_slash_command(
                 }
             }
         }
-        other => (
-            "Unknown Command".to_string(),
+        other => SlashCommandReply::simple(
+            "Unknown Command",
             format!("Unrecognized command `{other}`."),
             COLOR_RED,
         ),
@@ -1891,6 +2418,8 @@ async fn run_discord_gateway_loop(
                                     let index = locker_image::load_or_fetch_metadata_index(&rest_client).await;
                                     let source = opt_str(&options, "source").unwrap_or("account");
                                     let target = opt_str(&options, "target").unwrap_or("");
+                                    let user_override = opt_str(&options, "user").map(str::trim).filter(|s| !s.is_empty());
+                                    let season_opt = opt_str(&options, "season").map(str::trim).filter(|s| !s.is_empty());
                                     let theme_raw = opt_str(&options, "theme").unwrap_or("ak47");
                                     let patch_url = format!(
                                         "{DISCORD_API_BASE}/webhooks/{app_id}/{token_str}/messages/@original"
@@ -1899,7 +2428,9 @@ async fn run_discord_gateway_loop(
                                     if theme_raw == "ak47_square" || source == "equipped" {
                                         let v = load_or_init_portal_vault(&cfg_clone);
                                         let slots = extract_equipped_loadout_slots(&v);
-                                        let dname = v["displayName"].as_str().unwrap_or("ProjectRPlayer");
+                                        let dname = user_override
+                                            .or_else(|| v["displayName"].as_str())
+                                            .unwrap_or("ProjectRPlayer");
                                         let lvl = v["battlePassLevel"].as_u64().unwrap_or(1) as u32;
                                         match locker_image::render_ak47_square_card(
                                             &rest_client,
@@ -1920,7 +2451,7 @@ async fn run_discord_gateway_loop(
                                                         ),
                                                         "color": 0xF5C542,
                                                         "image": { "url": format!("attachment://{}", out.filename) },
-                                                        "footer": { "text": "Generated by Project R • AK47 1080×1080" }
+                                                        "footer": { "text": "Generated by Project R • AK47 1080×1080 Official PNGs" }
                                                     }],
                                                     "attachments": [{ "id": 0, "filename": out.filename }]
                                                 });
@@ -1991,7 +2522,10 @@ async fn run_discord_gateway_loop(
                                         };
 
                                     match loaded {
-                                        Ok((dname, lvl, mut entries)) => {
+                                        Ok((mut dname, lvl, mut entries)) => {
+                                            if let Some(u) = user_override {
+                                                dname = u.to_string();
+                                            }
                                             if exclusives_only {
                                                 entries.retain(|e| e.meta.exclusive);
                                             } else {
@@ -2017,6 +2551,7 @@ async fn run_discord_gateway_loop(
                                                 entries,
                                                 theme,
                                                 sort,
+                                                season_opt,
                                             )
                                             .await
                                             {
@@ -2025,12 +2560,12 @@ async fn run_discord_gateway_loop(
                                                         "embeds": [{
                                                             "title": format!("{} — Locker Check", out.display_name),
                                                             "description": format!(
-                                                                "**Locker Value:** `{} V-Bucks` | **Items:** `{}` | **Exclusives:** `{}`",
+                                                                "**Locker Value:** `{} V-Bucks` | **Items Shown:** `{}` | **Exclusives:** `{}`",
                                                                 out.total_value_vbucks, out.total_items, out.exclusives_count
                                                             ),
                                                             "color": 0xF5C542,
                                                             "image": { "url": format!("attachment://{}", out.filename) },
-                                                            "footer": { "text": "Generated by Project R • AK47 × Fortnite.gg" }
+                                                            "footer": { "text": "Generated by Project R • Official Fortnite PNGs" }
                                                         }],
                                                         "attachments": [{ "id": 0, "filename": out.filename }]
                                                     });
@@ -2061,7 +2596,7 @@ async fn run_discord_gateway_loop(
                                     return;
                                 }
 
-                                let (title, desc, color) = execute_slash_command(
+                                let reply = execute_slash_command(
                                     &rest_client,
                                     &cfg_clone,
                                     cmd_name,
@@ -2070,16 +2605,21 @@ async fn run_discord_gateway_loop(
                                 )
                                 .await;
 
+                                let mut embed = json!({
+                                    "title": reply.title,
+                                    "description": reply.description,
+                                    "color": reply.color
+                                });
+                                if let Some(png_url) = reply.thumbnail_png.filter(|u| locker_image::is_allowed_png_url(u)) {
+                                    embed["thumbnail"] = json!({ "url": png_url });
+                                }
+
                                 let _ = rest_client
                                     .post(&cb_url)
                                     .json(&json!({
                                         "type": 4,
                                         "data": {
-                                            "embeds": [{
-                                                "title": title,
-                                                "description": desc,
-                                                "color": color
-                                            }]
+                                            "embeds": [embed]
                                         }
                                     }))
                                     .send()

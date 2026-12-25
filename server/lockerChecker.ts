@@ -2,6 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
 import { getVault, type LockerItem } from './vaultStore.ts';
+import {
+  clearFortniteAssetCache,
+  fortniteGgPngUrl,
+  getFortniteGgItemsMap,
+  getFortniteGgNumericId,
+  LEGACY_ID_ALIASES,
+} from './fortniteAssets.ts';
 
 export type LockerSource = 'account' | 'fortnite_gg' | 'athena_json';
 export type LockerTheme = 'ak47' | 'fortnite_gg';
@@ -66,6 +73,7 @@ export interface LockerRenderRequest {
   athenaJson?: unknown;
   theme?: LockerTheme;
   category?: LockerCategoryFilter;
+  season?: string;
   sort?: LockerSortMode;
   exclusivesOnly?: boolean;
   displayNameOverride?: string;
@@ -97,11 +105,12 @@ export interface LockerSummary {
   width: number;
   height: number;
   bytes: number;
-  mimeType: 'image/png' | 'image/webp';
+  mimeType: 'image/png';
   filename: string;
   elapsedMs: number;
   cacheHits: number;
   cacheMisses: number;
+  seasonFilter?: string;
   warnings: string[];
 }
 
@@ -116,35 +125,144 @@ const META_CACHE_FILE = path.join(CACHE_DIR, 'metadata_index.json');
 const ATHENA_EXPORT_FILE = path.resolve('ProjectR_Data', 'athena.json');
 const MAX_DISCORD_BYTES = 7.8 * 1024 * 1024;
 const INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const META_SCHEMA_VERSION = 3;
+const META_SCHEMA_VERSION = 6;
 
-const EXCLUSIVE_RULES: Array<{ match: RegExp; reason: string }> = [
-  { match: /^cid_028_.*renegade|^character_.*renegade.*raider|renegade raider/i, reason: 'OG S1' },
-  { match: /^cid_017_athena_commando_m$|aerial assault trooper/i, reason: 'OG S1' },
-  { match: /pickaxe_lockjaw|raider'?s revenge/i, reason: 'OG S1' },
-  { match: /glider_id_001_shark|mako/i, reason: 'OG S1' },
-  { match: /^cid_035_.*medieval|black knight/i, reason: 'OG S2' },
-  { match: /^bid_004_blackknight|black shield/i, reason: 'OG S2' },
-  { match: /^cid_029_.*halloween|ghoul trooper/i, reason: 'OG S1' },
-  { match: /^cid_030_.*halloween|skull trooper/i, reason: 'OG S1' },
-  { match: /galaxy|cid_175_.*celestial/i, reason: 'EXCLUSIVE' },
-  { match: /ikonik|cid_313_.*kpop/i, reason: 'EXCLUSIVE' },
-  { match: /wonder|cid_434_.*stealth/i, reason: 'EXCLUSIVE' },
-  { match: /honor guard|cid_342_.*streetracer/i, reason: 'EXCLUSIVE' },
-  { match: /wildcat|cid_909_.*cat/i, reason: 'EXCLUSIVE' },
-  { match: /double helix|cid_231_.*white/i, reason: 'EXCLUSIVE' },
-  { match: /eon|cid_201_.*vertex/i, reason: 'EXCLUSIVE' },
-  { match: /stealth reflex|cid_386_/i, reason: 'EXCLUSIVE' },
-  { match: /royale bomber|cid_138_/i, reason: 'EXCLUSIVE' },
-  { match: /psycho bandit|cid_479_.*borderlands/i, reason: 'RARE' },
-  { match: /travis scott|cid_703_.*cyclone/i, reason: 'ICON OG' },
-  { match: /minty|pickaxe_id_311_/i, reason: 'EXCLUSIVE' },
-  { match: /glow|cid_516_.*fates/i, reason: 'EXCLUSIVE' },
-  { match: /neo versa|cid_441_/i, reason: 'EXCLUSIVE' },
-  { match: /dark vertex|cid_405_/i, reason: 'EXCLUSIVE' },
-  { match: /midas.*gold|cid_690_.*midas_gold|bananaagent_gold/i, reason: 'GOLDEN' },
-  { match: /floss|eid_floss/i, reason: 'OG S2' },
-  { match: /take the l|eid_takethel/i, reason: 'OG S3' },
+export interface ExclusiveStyleRule {
+  id: string;
+  tags: string[];
+  reason: string;
+}
+
+/**
+ * Exact verified exclusive/OG cosmetic bare IDs (checked against fortnite-api.com & Fortnite.gg).
+ * Zero broad substring regexes so regular shop items or unstyled returning skins are never
+ * falsely marked Exclusive.
+ */
+const EXCLUSIVE_BY_ID: Record<string, string> = {
+  // Hardware / Console / Mobile / Retail / Promotional exclusives (never sold in Item Shop)
+  cid_175_athena_commando_m_celestial: 'EXCLUSIVE', // Galaxy (Samsung Note 9 / Tab S4)
+  bid_138_celestial: 'EXCLUSIVE', // Galactic Disc
+  pickaxe_id_116_celestial: 'EXCLUSIVE', // Stellar Axe
+  glider_id_090_celestial: 'EXCLUSIVE', // Discovery
+  cid_313_athena_commando_m_kpopfashion: 'EXCLUSIVE', // IKONIK (Samsung S10)
+  eid_kpopdance03: 'EXCLUSIVE', // Scenario (IKONIK bundle)
+  cid_479_athena_commando_f_davinci: 'EXCLUSIVE', // Glow (Samsung Galaxy)
+  eid_davinci: 'EXCLUSIVE', // Levitate (Glow bundle)
+  cid_434_athena_commando_f_stealthhonor: 'EXCLUSIVE', // Wonder (Honor 20)
+  cid_342_athena_commando_m_streetracermetallic: 'EXCLUSIVE', // Honor Guard (Honor View 20)
+  cid_757_athena_commando_f_wildcat: 'EXCLUSIVE', // Wildcat (Nintendo Switch)
+  bid_604_wildcat: 'EXCLUSIVE', // Sleek Strike (Nintendo Switch)
+  cid_183_athena_commando_m_modernmilitaryred: 'EXCLUSIVE', // Double Helix (Nintendo Switch)
+  bid_143_modernmilitaryred: 'EXCLUSIVE', // Telemetry
+  pickaxe_id_120_modernmilitaryred: 'EXCLUSIVE', // Pinpoint
+  glider_id_093_modernmilitaryred: 'EXCLUSIVE', // Rotor
+  cid_174_athena_commando_f_carbidewhite: 'EXCLUSIVE', // Eon (Xbox One S)
+  pickaxe_id_106_carbidewhite: 'EXCLUSIVE', // Resonator
+  glider_id_078_carbidewhite: 'EXCLUSIVE', // Aurora
+  cid_371_athena_commando_m_speedymidnight: 'EXCLUSIVE', // Dark Vertex (Xbox One S)
+  pickaxe_id_207_speedymidnight: 'EXCLUSIVE', // Dark Razor
+  glider_id_151_speedymidnight: 'EXCLUSIVE', // Dark Forerunner
+  cid_516_athena_commando_m_blackwidowrogue: 'EXCLUSIVE', // Rogue Spider Knight (Xbox One S)
+  bid_356_blackwidowrogue: 'EXCLUSIVE', // Rogue Spider Shield
+  cid_386_athena_commando_m_streetopsstealth: 'EXCLUSIVE', // Stealth Reflex (NVIDIA GeForce)
+  bid_234_streetopsstealth: 'EXCLUSIVE', // Stealth Response Unit
+  pickaxe_id_175_streetopsstealth: 'EXCLUSIVE', // Stealth Angular Axe
+  glider_id_131_streetopsstealth: 'EXCLUSIVE', // Stealth Pivot
+  cid_113_athena_commando_m_blueace: 'EXCLUSIVE', // Royale Bomber (PS4 bundle)
+  cid_441_athena_commando_f_cyberscavengerblue: 'EXCLUSIVE', // Neo Versa (PS4 bundle)
+  cid_052_athena_commando_f_psblue: 'EXCLUSIVE', // Blue Team Leader (PS Plus)
+  cid_138_athena_commando_m_psburnout: 'EXCLUSIVE', // Blue Striker (PS Plus)
+  cid_360_athena_commando_m_techopsblue: 'EXCLUSIVE', // Carbon Commando (PS Plus)
+  cid_296_athena_commando_m_math: 'EXCLUSIVE', // Prodigy (PS Plus)
+  cid_657_athena_commando_f_techopsblue: 'EXCLUSIVE', // Trilogy (PS Plus)
+  cid_711_athena_commando_m_longshorts: 'EXCLUSIVE', // Point Patroller (PS Plus)
+  cid_926_athena_commando_f_streetfashiondiamond: 'EXCLUSIVE', // Cloud Striker (PS Plus)
+  cid_783_athena_commando_m_aquajacket: 'EXCLUSIVE', // Surf Strider (Intel bundle)
+  cid_850_athena_commando_f_skullbritecube: 'EXCLUSIVE', // Dark Skully (Xbox Series S)
+  cid_660_athena_commando_f_bandageninjablue: 'EXCLUSIVE', // Indigo Kuno (PS Cup)
+  cid_851_athena_commando_m_bittenhead: 'EXCLUSIVE', // Tart Tycoon (#FreeFortnite)
+  cid_478_athena_commando_f_worldcup: 'EXCLUSIVE', // World Warrior (2019 World Cup)
+  wrap_102_worldcup2019: 'EXCLUSIVE', // World Cup 2019 Wrap
+  eid_trophycelebration: 'EXCLUSIVE', // Kiss The Cup (2019 World Cup)
+  pickaxe_id_294_candycane: 'EXCLUSIVE', // Merry Mint Axe (GameStop/retail promo)
+  eid_wir: 'EXCLUSIVE', // Hot Marat (Ralph Breaks the Internet S6 promo)
+
+  // Twitch Prime Pack 1 & Pack 2
+  cid_085_athena_commando_m_twitch: 'TWITCH PRIME', // Sub Commander
+  cid_089_athena_commando_m_retrogrey: 'TWITCH PRIME', // Havoc
+  cid_114_athena_commando_f_tacticalwoodland: 'TWITCH PRIME', // Trailblazer
+  pickaxe_id_039_tacticalblack: 'TWITCH PRIME', // Instigator
+  glider_id_018_twitch: 'TWITCH PRIME', // Slipstream
+  eid_hiphop01: 'TWITCH PRIME', // Freestylin'
+
+  // Save the World Founders & Pickaxe tiers
+  cid_095_athena_commando_m_founder: 'FOUNDER', // Warpaint
+  cid_096_athena_commando_f_founder: 'FOUNDER', // Rose Team Leader
+  bid_032_foundermale: 'FOUNDER', // Pursuit
+  bid_033_founderfemale: 'FOUNDER', // Skirmish
+  founderglider: 'FOUNDER', // Founder's Glider
+  founderumbrella: 'FOUNDER', // Founder's Umbrella
+  umbrella_founders: 'FOUNDER', // Legacy Founder's Umbrella alias
+  pickaxe_id_153_roseleader: 'FOUNDER', // Rose Glow
+
+  // Non-returning Chapter 1 Season 1 rewards & Battle Pass exclusives (S2 - SX)
+  glider_warthog: 'OG S1', // Mako (Season 1 level 25 glider)
+  umbrella_snowflake: 'OG S2', // Snowflake (Season 2 win umbrella)
+  cid_032_athena_commando_m_medieval: 'OG S2', // Blue Squire
+  cid_033_athena_commando_f_medieval: 'OG S2', // Royale Knight
+  cid_035_athena_commando_m_medieval: 'OG S2', // Black Knight
+  cid_039_athena_commando_f_disco: 'OG S2', // Sparkle Specialist
+  bid_004_blackknight: 'OG S2', // Black Shield
+  eid_floss: 'OG S2', // Floss
+  eid_worm: 'OG S2', // The Worm
+  cid_082_athena_commando_m_scavenger: 'OG S3', // Rust Lord
+  cid_084_athena_commando_m_assassin: 'OG S3', // The Reaper
+  eid_bestmates: 'OG S3', // Best Mates
+  eid_takethel: 'OG S3', // Take The L
+  umbrella_assassin_suit: 'LIMITED',
+  umbrella_assassinsuit: 'LIMITED', // One Shot (Wick's Bounty)
+  cid_115_athena_commando_m_carbideblue: 'OG S4', // Carbide
+  cid_116_athena_commando_m_carbideblack: 'OG S4', // Omega
+  eid_goodvibes: 'OG S4', // Orange Justice
+  cid_161_athena_commando_m_drift: 'OG S5', // Drift
+  cid_165_athena_commando_m_darkviking: 'OG S5', // Ragnarok
+  cid_230_athena_commando_f_cowgirl: 'OG S6', // Calamity
+  cid_238_athena_commando_m_werewolf: 'OG S6', // Dire
+  cid_286_athena_commando_f_neoncat: 'OG S7', // Lynx
+  cid_288_athena_commando_m_iceking: 'OG S7', // The Ice King
+  cid_349_athena_commando_m_pirateprogressive: 'OG S8', // Blackheart
+  cid_352_athena_commando_f_shiny: 'OG S8', // Luxe
+  cid_416_athena_commando_f_assassinuit: 'OG S9', // Rox
+  cid_420_athena_commando_m_cyberfu: 'OG S9', // Vendetta
+  cid_484_athena_commando_f_drift: 'OG SX', // Catalyst
+  cid_486_athena_commando_m_blackknight: 'OG SX', // Ultima Knight
+};
+
+/**
+ * Edit-style / Variant-gated exclusives (items that may have returned to shop or BP,
+ * whose specific variant tag represents a permanent exclusive or OG owner reward).
+ */
+const EXCLUSIVE_STYLE_RULES: ExclusiveStyleRule[] = [
+  { id: 'cid_030_athena_commando_m_halloween', tags: ['clothingcolor.mat1'], reason: 'PURPLE GLOW (OG 2017)' },
+  { id: 'cid_029_athena_commando_f_halloween', tags: ['material.mat3'], reason: 'PINK GHOUL (OG 2017)' },
+  { id: 'bid_105_ghostportal', tags: ['particle.particle1'], reason: 'PURPLE PORTAL (OG 2017)' },
+  { id: 'cid_028_athena_commando_f', tags: ['material.mat3'], reason: 'BLACK & GOLD (OG S1)' },
+  { id: 'cid_017_athena_commando_m', tags: ['parts.stage2'], reason: 'BLACK & GOLD (OG S1)' },
+  { id: 'pickaxe_lockjaw', tags: ['particle.particle2'], reason: 'BLACK & GOLD (OG S1)' },
+  { id: 'cid_547_athena_commando_f_meteorwoman', tags: ['material.mat3'], reason: 'REALITY WARRIOR (OG SX)' },
+  { id: 'cid_315_athena_commando_m_teriyakifish', tags: ['parts.stage3'], reason: 'WORLD CUP 2019 STYLE' },
+  { id: 'cid_116_athena_commando_m_carbideblack', tags: ['emissive.emissive1', 'emissive.emissive2', 'emissive.emissive3', 'progressive.stage5'], reason: 'OMEGA LIGHTS (OG S4)' },
+  { id: 'cid_115_athena_commando_m_carbideblue', tags: ['emissive.emissive1', 'emissive.emissive2', 'emissive.emissive3', 'progressive.stage5'], reason: 'CARBIDE LIGHTS (OG S4)' },
+  { id: 'cid_701_athena_commando_m_bananaagent', tags: ['progressive.stage4', 'solidgold_level350'], reason: 'GOLDEN PEELY LV350' },
+  { id: 'cid_694_athena_commando_m_catburglar', tags: ['progressive.stage4', 'solidgold_level350'], reason: 'GOLDEN MIDAS LV140' },
+  { id: 'cid_692_athena_commando_m_henchmantough', tags: ['progressive.stage4'], reason: 'GOLDEN BRUTUS LV180' },
+  { id: 'cid_691_athena_commando_f_tntina', tags: ['progressive.stage4'], reason: 'GOLDEN TNTINA LV260' },
+  { id: 'cid_690_athena_commando_f_photographer', tags: ['progressive.stage4'], reason: 'GOLDEN SKYE LV300' },
+  { id: 'cid_693_athena_commando_m_buffcat', tags: ['progressive.stage4'], reason: 'GOLDEN MEOWSCLES LV220' },
+  { id: 'cid_566_athena_commando_m_crazyeight', tags: ['progressive.stage4', '100_scratched'], reason: 'CORRUPTED SCRATCH LV350' },
+  { id: 'cid_971_athena_commando_m_jupiter_s0z6m', tags: ['material.mat2'], reason: 'MATTE BLACK (XBOX SERIES)' },
+  { id: 'cid_a_295_athena_commando_m_rustybolt_fehj0', tags: ['material.mat2'], reason: 'MATTE BLACK (XBOX SERIES)' },
+  { id: 'cid_964_athena_commando_m_historian_869bc', tags: ['parts.stage2'], reason: 'ARMORED KRATOS (PS5)' },
 ];
 
 const RARITY_DEFAULT_PRICE: Record<string, number> = {
@@ -260,12 +378,154 @@ function inferPriceVbucks(
   return 500;
 }
 
-function detectExclusive(id: string, name: string): { exclusive: boolean; reason: string | null } {
-  const hay = `${id} ${name}`;
-  for (const rule of EXCLUSIVE_RULES) {
-    if (rule.match.test(hay)) return { exclusive: true, reason: rule.reason };
+export function detectExclusive(
+  id: string,
+  _name = '',
+  variantTags: string[] = [],
+): { exclusive: boolean; reason: string | null } {
+  const cleanId = id.trim().toLowerCase();
+  const bareRaw = cleanId.includes(':') ? cleanId.split(':')[1] : cleanId;
+  const bare = LEGACY_ID_ALIASES[bareRaw] || bareRaw;
+  const normalizedTags = variantTags.map((t) => t.trim().toLowerCase()).filter(Boolean);
+
+  // Check exclusive edit styles first (e.g., Purple Glow Skull, Pink Ghoul, OG Black & Gold Renegade,
+  // World Cup Fishstick, Omega Lights, Golden Peely, Corrupted 8-Ball, Reality Warrior Paradigm, Matte Black Chief)
+  for (const rule of EXCLUSIVE_STYLE_RULES) {
+    if (rule.id === bare || rule.id === bareRaw) {
+      const matched = normalizedTags.some((tag) =>
+        rule.tags.some((req) => tag.includes(req)),
+      );
+      if (matched) {
+        return { exclusive: true, reason: rule.reason };
+      }
+    }
   }
+
+  const reason = EXCLUSIVE_BY_ID[bare] || EXCLUSIVE_BY_ID[bareRaw];
+  if (reason) return { exclusive: true, reason };
   return { exclusive: false, reason: null };
+}
+
+export function isInternalEmoteSubAsset(id: string, backendType = '', hasIcon = true): boolean {
+  if (backendType.toLowerCase() !== 'athenadance') return false;
+  if (hasIcon) return false;
+  return /(_follower|_joiner|_offset|_owner|_sync_)/i.test(id);
+}
+
+const CHAPTER_SEASON_RANGES: Record<string, [number, number]> = {
+  ch1: [1, 10],
+  ch2: [11, 18],
+  ch3: [19, 22],
+  ch4: [23, 27],
+  ch5: [28, 32],
+  ch6: [33, 38],
+  ch7: [39, 43],
+  ch8: [44, 99],
+};
+
+export function normalizeSeasonFilter(raw?: string): string {
+  const clean = (raw || 'all').trim().toLowerCase().replace(/\s+/g, '');
+  if (!clean || clean === 'all' || clean === 'any') return 'all';
+  if (clean === 'og' || clean === 'ch4og' || clean === 's_og') return '27';
+  if (clean === 'remix' || clean === 'ch2remix') return '32';
+  if (clean === 'sx' || clean === 's10' || clean === 'ch1s10' || clean === 'ch1sx') return '10';
+  if (/^ch[1-8]$/.test(clean)) return clean;
+  const mS = clean.match(/^s(\d{1,2})$/);
+  if (mS) return String(Number.parseInt(mS[1], 10));
+  if (/^\d{1,2}$/.test(clean)) return String(Number.parseInt(clean, 10));
+  return 'all';
+}
+
+export function formatSeasonFilterLabel(raw?: string): string {
+  const norm = normalizeSeasonFilter(raw);
+  if (norm === 'all') return 'All Seasons';
+  if (/^ch([1-8])$/.test(norm)) return `Chapter ${norm.slice(2)}`;
+  if (norm === '27') return 'Ch4 Season OG (S27)';
+  if (norm === '32') return 'Ch2 Remix (S32)';
+  if (norm === '10') return 'Ch1 Season X (S10)';
+  return `Season ${norm}`;
+}
+
+export function matchesSeasonFilter(meta: CosmeticMetadata, filter?: string): boolean {
+  const norm = normalizeSeasonFilter(filter);
+  if (norm === 'all') return true;
+  const range = CHAPTER_SEASON_RANGES[norm];
+  if (range) {
+    return meta.seasonNum >= range[0] && meta.seasonNum <= range[1];
+  }
+  const targetNum = Number.parseInt(norm, 10);
+  if (Number.isFinite(targetNum)) {
+    return meta.seasonNum === targetNum;
+  }
+  return true;
+}
+
+export function isInternalIconlessAsset(
+  id: string,
+  name = '',
+  backendType = '',
+  hasIcon = true,
+): boolean {
+  if (isInternalEmoteSubAsset(id, backendType, hasIcon)) return true;
+  if (hasIcon) return false;
+  const lower = id.trim().toLowerCase();
+  const nameLower = name.trim().toLowerCase();
+  if (/^(cid_npc_|cid_vip_|cid_stwhero|bid_empty|bid_stwhero|bannertoken_tbd_|defaultdualwieldpickaxe|carskin_default|carskin_hict1)/.test(lower)) {
+    return true;
+  }
+  if (nameLower === 'blank' || nameLower === 'empty backpack' || nameLower === 'default decal') {
+    return true;
+  }
+  if (backendType.toLowerCase() === 'athenapet' && lower.startsWith('petid_')) {
+    return true;
+  }
+  return false;
+}
+
+function upgradeFullApiIconUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null;
+  if (/\.(webp|jpg|jpeg|svg)(\?|$)/i.test(rawUrl)) return null;
+  if (rawUrl.includes('fortnite.gg/img/items/')) {
+    // Only keep valid numeric Fortnite.gg PNG URLs
+    return /fortnite\.gg\/img\/items\/\d+\/icon\.png/i.test(rawUrl) ? rawUrl : null;
+  }
+  if (rawUrl.includes('fortnite-api.com/images/cosmetics/')) {
+    return rawUrl
+      .replace(/\/smallicon\.png$/i, '/icon.png')
+      .replace(/\/small\.png$/i, '/large.png');
+  }
+  return /\.png(\?|$)/i.test(rawUrl) ? rawUrl : null;
+}
+
+function applyFortniteGgIconUrls(meta: CosmeticMetadata): void {
+  const numId = getFortniteGgNumericId(meta.id);
+  const ggUrl = numId ? fortniteGgPngUrl(numId) : null;
+  const existingPrimary = upgradeFullApiIconUrl(meta.iconUrl);
+  const existingFallback = upgradeFullApiIconUrl(meta.fallbackIconUrl);
+  const apiUrl =
+    (existingPrimary && !existingPrimary.includes('fortnite.gg') ? existingPrimary : null) ||
+    (existingFallback && !existingFallback.includes('fortnite.gg') ? existingFallback : null);
+
+  if (ggUrl) {
+    meta.iconUrl = ggUrl;
+    meta.fallbackIconUrl = apiUrl;
+  } else {
+    meta.iconUrl = apiUrl;
+    meta.fallbackIconUrl = null;
+  }
+}
+
+function reclassifyIndexEntries(index: CompactMetaIndex): void {
+  if (!index?.itemsById) return;
+  for (const m of Object.values(index.itemsById)) {
+    const excl = detectExclusive(m.id, m.name);
+    m.exclusive = excl.exclusive;
+    m.ogReason = excl.reason;
+    applyFortniteGgIconUrls(m);
+    if (m.isReleased && isInternalIconlessAsset(m.id, m.name, m.backendType, Boolean(m.iconUrl))) {
+      m.isReleased = false;
+    }
+  }
 }
 
 function escapeXml(raw: string): string {
@@ -397,6 +657,11 @@ function isCosmeticReleased(
   if (/\b(unreleased|placeholder|do not ship|debug)\b/i.test(`${name} ${desc}`)) return false;
   if (/^(npc_|test_|dev_)/i.test(id)) return false;
 
+  const hasIcon = Boolean(raw.images?.smallIcon || raw.images?.icon || raw.images?.featured);
+  if (section === 'br' && isInternalEmoteSubAsset(id, raw.type?.backendValue || '', hasIcon)) {
+    return false;
+  }
+
   // Accept items with either an introduction chapter/season text OR a real added timestamp.
   // Earlier logic required introduction.text unconditionally, which wrongly excluded 1,200+
   // released BR cosmetics plus every Jam Track, Instrument, Car, LEGO Kit, and Bean.
@@ -406,14 +671,78 @@ function isCosmeticReleased(
   return hasAdded || hasIntro || section !== 'lego' ? true : Boolean(raw.cosmeticId);
 }
 
+const SEASON_DATE_RANGES: Array<[string, number]> = [
+  ['2026-06-01', 41],
+  ['2026-03-19', 40],
+  ['2025-11-30', 39],
+  ['2025-11-02', 38],
+  ['2025-08-07', 37],
+  ['2025-06-07', 36],
+  ['2025-05-02', 35],
+  ['2025-02-21', 34],
+  ['2024-12-01', 33],
+  ['2024-11-02', 32],
+  ['2024-08-16', 31],
+  ['2024-05-24', 30],
+  ['2024-03-08', 29],
+  ['2023-12-03', 28],
+  ['2023-11-03', 27],
+  ['2023-08-25', 26],
+  ['2023-06-09', 25],
+  ['2023-03-10', 24],
+  ['2022-12-04', 23],
+  ['2022-09-18', 22],
+  ['2022-06-05', 21],
+  ['2022-03-20', 20],
+  ['2021-12-05', 19],
+  ['2021-09-13', 18],
+  ['2021-06-08', 17],
+  ['2021-03-16', 16],
+  ['2020-12-02', 15],
+  ['2020-08-27', 14],
+  ['2020-06-17', 13],
+  ['2020-02-20', 12],
+  ['2019-10-15', 11],
+  ['2019-08-01', 10],
+  ['2019-05-09', 9],
+  ['2019-02-28', 8],
+  ['2018-12-06', 7],
+  ['2018-09-27', 6],
+  ['2018-07-12', 5],
+  ['2018-05-01', 4],
+  ['2018-02-22', 3],
+  ['2017-12-14', 2],
+];
+
 function seasonFromAddedDate(added?: string): number {
   if (!added) return 1;
-  const year = Number.parseInt(added.slice(0, 4), 10);
-  if (!Number.isFinite(year)) return 1;
-  if (year >= 2026) return 38;
-  if (year === 2025) return 33;
-  if (year === 2024) return 28;
+  const datePart = added.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return 1;
+  for (const [start, num] of SEASON_DATE_RANGES) {
+    if (datePart >= start) return num;
+  }
   return 1;
+}
+
+function resolveIntroSeasonNum(
+  intro?: FortniteApiItem['introduction'],
+  added?: string,
+): number {
+  if (typeof intro?.backendValue === 'number' && intro.backendValue > 0) {
+    return intro.backendValue;
+  }
+  const ch = Number.parseInt(intro?.chapter || '', 10);
+  const rawS = (intro?.season || '').trim().toUpperCase();
+  if (rawS === 'X') return 10;
+  if (rawS === 'OG') return ch === 4 ? 27 : 27;
+  if (rawS === 'REMIX') return 32;
+  const sNum = Number.parseInt(rawS, 10);
+  if (Number.isFinite(ch) && ch >= 1 && ch <= 8 && Number.isFinite(sNum) && sNum >= 1) {
+    const base = CHAPTER_SEASON_RANGES[`ch${ch}`]?.[0];
+    if (base) return base + sNum - 1;
+  }
+  if (Number.isFinite(sNum) && sNum >= 1) return sNum;
+  return seasonFromAddedDate(added);
 }
 
 export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMetaIndex> {
@@ -428,11 +757,12 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
       const parsed = JSON.parse(fs.readFileSync(META_CACHE_FILE, 'utf8')) as CompactMetaIndex;
       const sample = parsed?.itemsById ? Object.values(parsed.itemsById)[0] : undefined;
       if (
-        parsed?.schemaVersion === META_SCHEMA_VERSION &&
         parsed?.itemsById &&
         Object.keys(parsed.itemsById).length > 100 &&
         typeof sample?.isReleased === 'boolean'
       ) {
+        reclassifyIndexEntries(parsed);
+        parsed.schemaVersion = META_SCHEMA_VERSION;
         metaIndexMem = parsed;
         if (Date.now() - stat.mtimeMs < INDEX_MAX_AGE_MS) {
           return parsed;
@@ -445,15 +775,25 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
 
   if (metaLoadPromise && !forceRefresh) return metaLoadPromise;
 
+  if (forceRefresh) {
+    failedIconCache.clear();
+    clearFortniteAssetCache();
+  }
+
   metaLoadPromise = (async () => {
+    await getFortniteGgItemsMap(forceRefresh);
     const itemsById: Record<string, CosmeticMetadata> = {};
     const itemsByName: Record<string, string> = {};
     const sectionCounts = emptySectionCounts();
-    const sources: string[] = [];
+    const sources: string[] = ['https://fortnite.gg/api/items.json'];
 
     const registerItem = (meta: CosmeticMetadata) => {
       const lowerId = meta.id.toLowerCase();
       if (!lowerId) return;
+      applyFortniteGgIconUrls(meta);
+      if (meta.isReleased && isInternalIconlessAsset(meta.id, meta.name, meta.backendType, Boolean(meta.iconUrl))) {
+        meta.isReleased = false;
+      }
       itemsById[lowerId] = meta;
       const normName = meta.name.toLowerCase().trim();
       if (normName && !(normName in itemsByName)) {
@@ -468,16 +808,15 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
         const category = backendTypeToCategory(backendType, `${backendType}:${raw.id}`);
         const rarityKey = normalizeRarityKey(raw.rarity?.value, raw.series?.value);
         const excl = detectExclusive(raw.id, raw.name);
-        const seasonNum =
-          typeof raw.introduction?.backendValue === 'number'
-            ? raw.introduction.backendValue
-            : Number.parseInt(raw.introduction?.season || '', 10) || seasonFromAddedDate(raw.added);
+        const seasonNum = resolveIntroSeasonNum(raw.introduction, raw.added);
         const maxOpts = (raw.variants || []).reduce(
           (acc, v) => acc + (Array.isArray(v.options) ? v.options.length : 0),
           0,
         );
         const styleCount = maxOpts > 1 ? Math.min(24, maxOpts) : 0;
-        const iconUrl = raw.images?.smallIcon || raw.images?.icon || raw.images?.featured || null;
+        const apiIconUrl = raw.images?.icon || raw.images?.featured || raw.images?.smallIcon || null;
+        const ggNumId = getFortniteGgNumericId(raw.id);
+        const ggUrl = ggNumId ? fortniteGgPngUrl(ggNumId) : null;
 
         registerItem({
           id: raw.id,
@@ -487,8 +826,8 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
           category,
           rarity: rarityKey,
           series: raw.series?.value || null,
-          iconUrl,
-          fallbackIconUrl: `https://fortnite.gg/img/items/${raw.id}/icon.png`,
+          iconUrl: ggUrl || apiIconUrl,
+          fallbackIconUrl: ggUrl ? apiIconUrl : null,
           seasonNum,
           introductionText: raw.introduction?.text || `Season ${seasonNum}`,
           priceVbucks: inferPriceVbucks(category, rarityKey, excl.exclusive),
@@ -528,7 +867,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               category: 'Jam Tracks',
               rarity: 'icon',
               series: 'Festival',
-              iconUrl: raw.albumArt || raw.images?.small || raw.images?.large || null,
+              iconUrl: raw.albumArt || raw.images?.large || raw.images?.small || null,
               fallbackIconUrl: null,
               seasonNum,
               introductionText: raw.added ? `Added ${raw.added.slice(0, 10)}` : `Season ${seasonNum}`,
@@ -554,7 +893,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               category: 'Jam Tracks',
               rarity: rarityKey,
               series: raw.series?.value || 'Festival',
-              iconUrl: raw.images?.small || raw.images?.large || null,
+              iconUrl: raw.images?.large || raw.images?.small || null,
               fallbackIconUrl: null,
               seasonNum,
               introductionText: raw.added ? `Added ${raw.added.slice(0, 10)}` : `Season ${seasonNum}`,
@@ -580,7 +919,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               category: 'Vehicles',
               rarity: rarityKey,
               series: raw.series?.value || null,
-              iconUrl: raw.images?.small || raw.images?.large || null,
+              iconUrl: raw.images?.large || raw.images?.small || null,
               fallbackIconUrl: null,
               seasonNum,
               introductionText: raw.added ? `Added ${raw.added.slice(0, 10)}` : `Season ${seasonNum}`,
@@ -806,7 +1145,9 @@ export function getCosmeticCacheStats(): {
   if (fs.existsSync(META_CACHE_FILE)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(META_CACHE_FILE, 'utf8')) as CompactMetaIndex;
-      if (parsed?.schemaVersion === META_SCHEMA_VERSION && parsed?.itemsById) {
+      if (parsed?.itemsById && Object.keys(parsed.itemsById).length > 0) {
+        reclassifyIndexEntries(parsed);
+        parsed.schemaVersion = META_SCHEMA_VERSION;
         metaIndexMem = parsed;
         return summarizeIndex(parsed);
       }
@@ -849,6 +1190,13 @@ function buildFallbackMeta(templateId: string, vaultItem?: LockerItem): Cosmetic
   const rarityKey = normalizeRarityKey(vaultItem?.rarity || 'rare', vaultItem?.rarity || null);
   const excl = detectExclusive(rawId, prettyName);
   const seasonNum = Number.parseInt(vaultItem?.seasonAdded || '1', 10) || 1;
+  const numId = getFortniteGgNumericId(rawId);
+  const ggUrl = numId ? fortniteGgPngUrl(numId) : null;
+  const aliasId = LEGACY_ID_ALIASES[rawId.toLowerCase()] || rawId.toLowerCase();
+  const isBrType = /^athena|^cosmetic|^emoji|^spray|^banner|^loading|^music/i.test(backendType);
+  const apiFallback = isBrType
+    ? `https://fortnite-api.com/images/cosmetics/br/${aliasId}/icon.png`
+    : null;
   return {
     id: rawId,
     templateId: `${backendType}:${rawId}`,
@@ -857,8 +1205,8 @@ function buildFallbackMeta(templateId: string, vaultItem?: LockerItem): Cosmetic
     category,
     rarity: rarityKey,
     series: null,
-    iconUrl: `https://fortnite-api.com/images/cosmetics/br/${rawId.toLowerCase()}/smallicon.png`,
-    fallbackIconUrl: `https://fortnite.gg/img/items/${rawId}/icon.png`,
+    iconUrl: ggUrl || apiFallback,
+    fallbackIconUrl: ggUrl ? apiFallback : null,
     seasonNum,
     introductionText: `S${seasonNum}`,
     priceVbucks: inferPriceVbucks(category, rarityKey, excl.exclusive),
@@ -877,8 +1225,10 @@ function lookupCosmetic(
   const clean = templateIdOrSlug.trim();
   const idPart = clean.includes(':') ? clean.split(':')[1] : clean;
   const lowerId = idPart.toLowerCase();
+  const aliasId = LEGACY_ID_ALIASES[lowerId];
 
   if (index.itemsById[lowerId]) return index.itemsById[lowerId];
+  if (aliasId && index.itemsById[aliasId]) return index.itemsById[aliasId];
   const byNameId = index.itemsByName[lowerId];
   if (byNameId && index.itemsById[byNameId]) return index.itemsById[byNameId];
 
@@ -984,7 +1334,7 @@ async function importFromFortniteGg(
       vaultEntries.entries.length > 0
         ? vaultEntries.entries
         : Object.values(index.itemsById || {})
-            .slice(0, 300)
+            .filter((m) => m.isReleased)
             .map((m) => ({ meta: m, unlockedStyles: m.styleCount, isExclusiveHighlight: m.exclusive }));
     return {
       displayName,
@@ -1262,11 +1612,24 @@ function importFromAthenaJson(
     let unlockedStyles = 0;
     let hasPurpleSkull = false;
     let hasPinkGhoul = false;
+    const collectedVariantTags: string[] = [];
     for (const v of variants) {
+      const channel = String(v['channel'] || '').toLowerCase();
+      const active = String(v['active'] || '').toLowerCase();
+      if (active) {
+        collectedVariantTags.push(active);
+        if (channel && !active.includes('.')) {
+          collectedVariantTags.push(`${channel}.${active}`);
+        }
+      }
       const owned = Array.isArray(v['owned']) ? v['owned'] : [];
       unlockedStyles += owned.length;
       for (const o of owned) {
         const s = String(o).toLowerCase();
+        collectedVariantTags.push(s);
+        if (channel && !s.includes('.')) {
+          collectedVariantTags.push(`${channel}.${s}`);
+        }
         if (meta.id.toLowerCase().includes('cid_030') && s.includes('clothingcolor.mat1')) {
           hasPurpleSkull = true;
         }
@@ -1276,15 +1639,17 @@ function importFromAthenaJson(
       }
     }
 
-    const isExcl = meta.exclusive || hasPurpleSkull || hasPinkGhoul;
+    const styleCheck = detectExclusive(meta.id, meta.name, collectedVariantTags);
+    const isExcl = meta.exclusive || hasPurpleSkull || hasPinkGhoul || styleCheck.exclusive;
     entries.push({
       meta: {
         ...meta,
-        ogReason: hasPurpleSkull
-          ? 'PURPLE'
+        exclusive: isExcl,
+        ogReason: styleCheck.reason || (hasPurpleSkull
+          ? 'PURPLE GLOW (OG 2017)'
           : hasPinkGhoul
-            ? 'PINK'
-            : meta.ogReason,
+            ? 'PINK GHOUL (OG 2017)'
+            : meta.ogReason),
       },
       unlockedStyles: unlockedStyles || meta.styleCount,
       isExclusiveHighlight: isExcl,
@@ -1331,17 +1696,10 @@ function importFromAccountVault(index: CompactMetaIndex): {
         }
         const key = meta.id.toLowerCase();
         seen.add(key);
-        const hasPurpleSkull = key.includes('cid_030') && key.includes('halloween');
-        const hasPinkGhoul = key.includes('cid_029') && key.includes('halloween');
         entries.push({
-          meta: {
-            ...meta,
-            ogReason: hasPurpleSkull ? 'PURPLE' : hasPinkGhoul ? 'PINK' : meta.ogReason,
-          },
+          meta,
           unlockedStyles: meta.styleCount,
-          isExclusiveHighlight: meta.exclusive || hasPurpleSkull || hasPinkGhoul,
-          hasPurpleSkull,
-          hasPinkGhoul,
+          isExclusiveHighlight: meta.exclusive,
         });
       }
       // Include any extra custom granted items that aren't already in the released index
@@ -1424,7 +1782,18 @@ async function fetchAndCacheIcon(
     return { buffer: null, hit: true };
   }
 
-  const urls = [meta.iconUrl, meta.fallbackIconUrl].filter((u): u is string => Boolean(u));
+  const ggNumId = getFortniteGgNumericId(meta.id);
+  const ggUrl = ggNumId ? fortniteGgPngUrl(ggNumId) : null;
+  const aliasId = LEGACY_ID_ALIASES[meta.id.toLowerCase()] || meta.id.toLowerCase();
+  const candidates = [
+    ggUrl,
+    meta.iconUrl,
+    meta.fallbackIconUrl,
+    meta.iconUrl?.includes('fortnite-api.com') ? meta.iconUrl.replace(/\/icon\.png$/i, '/smallicon.png') : null,
+    meta.fallbackIconUrl?.includes('fortnite-api.com') ? meta.fallbackIconUrl.replace(/\/icon\.png$/i, '/smallicon.png') : null,
+    aliasId !== meta.id.toLowerCase() ? `https://fortnite-api.com/images/cosmetics/br/${aliasId}/icon.png` : null,
+  ].filter((u): u is string => Boolean(u));
+  const urls = [...new Set(candidates)];
   for (const url of urls) {
     try {
       const resp = await fetch(url, {
@@ -1508,79 +1877,92 @@ function sortEntries(entries: ResolvedLockerEntry[], mode: LockerSortMode): Reso
   });
 }
 
-function tileSvg(
+function tileChromeSvg(
   entry: ResolvedLockerEntry,
   x: number,
   y: number,
   size: number,
-  theme: LockerTheme,
   hasIcon: boolean,
+  palette: { bgInner: string; bgOuter: string; bar: string },
 ): string {
-  const palette = entry.isExclusiveHighlight && theme === 'ak47'
-    ? RARITY_PALETTE.exclusive
-    : (RARITY_PALETTE[entry.meta.rarity] || RARITY_PALETTE.common);
-  const gradId = `g_${x}_${y}`;
-  const clipId = `c_${x}_${y}`;
+  const rx = size >= 72 ? 8 : size >= 44 ? 5 : 4;
   const borderColor = entry.isExclusiveHighlight ? '#f5c542' : palette.bar;
-  const borderWidth = entry.isExclusiveHighlight ? 2.5 : 1.25;
-  const nameText = truncateText(entry.meta.name.toUpperCase(), size >= 140 ? 18 : 16);
-  const fontSize = nameText.length > 15 ? 10 : nameText.length > 12 ? 11 : 12;
-  const badgeText = entry.unlockedStyles > 1
-    ? `✦ ${entry.unlockedStyles}`
-    : entry.meta.priceVbucks > 0
-      ? `${entry.meta.priceVbucks} V`
-      : '';
-  const topLeftTag = entry.isExclusiveHighlight ? (entry.meta.ogReason || 'OG') : '';
+  const borderWidth = entry.isExclusiveHighlight ? (size >= 64 ? 2.5 : 1.5) : 1;
 
+  if (size < 44) {
+    const barH = 3;
+    const monoFs = Math.max(10, Math.round(size * 0.34));
+    const fallbackMonogram = hasIcon
+      ? ''
+      : `<text x="${x + size / 2}" y="${y + size / 2 + 2}" text-anchor="middle" fill="rgba(255,255,255,0.32)" font-family="sans-serif" font-size="${monoFs}" font-weight="900">${escapeXml(
+          entry.meta.name.slice(0, 2).toUpperCase(),
+        )}</text>`;
+    return `<g>${fallbackMonogram}<rect x="${x}" y="${y + size - barH}" width="${size}" height="${barH}" fill="${palette.bar}"/>${
+      entry.isExclusiveHighlight
+        ? `<circle cx="${x + 5}" cy="${y + 5}" r="3" fill="#f5c542"/>`
+        : ''
+    }<rect x="${x + 0.5}" y="${y + 0.5}" width="${size - 1}" height="${size - 1}" rx="${rx}" fill="none" stroke="${borderColor}" stroke-opacity="${entry.isExclusiveHighlight ? '0.95' : '0.45'}" stroke-width="${borderWidth}"/></g>`;
+  }
+
+  const compact = size < 84;
+  const scrimH = compact ? Math.max(14, Math.round(size * 0.25)) : 32;
+  const barH = compact ? 3 : 4;
+  const maxChars = size >= 140 ? 18 : size >= 104 ? 15 : size >= 72 ? 12 : 9;
+  const nameText = truncateText(entry.meta.name.toUpperCase(), maxChars);
+  const fontSize = compact
+    ? Math.max(6.5, Math.min(9.5, size * 0.13))
+    : nameText.length > 15
+      ? 10
+      : nameText.length > 12
+        ? 11
+        : 12;
+  const textY = compact ? y + size - barH - 3.5 : y + size - 13;
+
+  const badgeText =
+    size >= 90
+      ? entry.unlockedStyles > 1
+        ? `✦ ${entry.unlockedStyles}`
+        : entry.meta.priceVbucks > 0
+          ? `${entry.meta.priceVbucks} V`
+          : ''
+      : '';
+  const topLeftTag =
+    size >= 84 && entry.isExclusiveHighlight ? entry.meta.ogReason || 'OG' : '';
+
+  const monoFs = Math.max(14, Math.round(size * 0.26));
   const fallbackMonogram = hasIcon
     ? ''
-    : `<text x="${x + size / 2}" y="${y + size / 2 - 4}" text-anchor="middle" fill="rgba(255,255,255,0.22)" font-family="sans-serif" font-size="34" font-weight="900">${escapeXml(
+    : `<text x="${x + size / 2}" y="${y + size / 2 - (compact ? 2 : 4)}" text-anchor="middle" fill="rgba(255,255,255,0.24)" font-family="sans-serif" font-size="${monoFs}" font-weight="900">${escapeXml(
         entry.meta.name.slice(0, 2).toUpperCase(),
       )}</text>`;
 
-  return `
-  <defs>
-    <radialGradient id="${gradId}" cx="50%" cy="42%" r="68%">
-      <stop offset="0%" stop-color="${palette.bgInner}"/>
-      <stop offset="100%" stop-color="${palette.bgOuter}"/>
-    </radialGradient>
-    <clipPath id="${clipId}">
-      <rect x="${x}" y="${y}" width="${size}" height="${size}" rx="8"/>
-    </clipPath>
-  </defs>
-  <g>
-    ${entry.isExclusiveHighlight ? `<rect x="${x - 2}" y="${y - 2}" width="${size + 4}" height="${size + 4}" rx="10" fill="none" stroke="rgba(245,197,66,0.45)" stroke-width="3"/>` : ''}
-    <rect x="${x}" y="${y}" width="${size}" height="${size}" rx="8" fill="url(#${gradId})"/>
-    ${fallbackMonogram}
-    <g clip-path="url(#${clipId})">
-      <rect x="${x}" y="${y + size - 32}" width="${size}" height="32" fill="rgba(9,13,22,0.82)"/>
-      <rect x="${x}" y="${y + size - 4}" width="${size}" height="4" fill="${palette.bar}"/>
-    </g>
-    <text x="${x + size / 2}" y="${y + size - 13}" text-anchor="middle" fill="#f8fafc" font-family="sans-serif" font-size="${fontSize}" font-weight="800" letter-spacing="0.2">${escapeXml(nameText)}</text>
-    ${
-      topLeftTag
-        ? `<rect x="${x + 6}" y="${y + 6}" width="${Math.max(36, topLeftTag.length * 7 + 14)}" height="18" rx="4" fill="#f5c542"/>
-           <text x="${x + 6 + Math.max(36, topLeftTag.length * 7 + 14) / 2}" y="${y + 18}" text-anchor="middle" fill="#0d1117" font-family="sans-serif" font-size="9.5" font-weight="900">★ ${escapeXml(topLeftTag)}</text>`
+  return `<g>${
+    entry.isExclusiveHighlight && !compact
+      ? `<rect x="${x - 2}" y="${y - 2}" width="${size + 4}" height="${size + 4}" rx="${rx + 2}" fill="none" stroke="rgba(245,197,66,0.45)" stroke-width="2.5"/>`
+      : ''
+  }${fallbackMonogram}<rect x="${x}" y="${y + size - scrimH}" width="${size}" height="${scrimH}" rx="2" fill="rgba(9,13,22,0.82)"/><rect x="${x}" y="${y + size - barH}" width="${size}" height="${barH}" fill="${palette.bar}"/><text x="${x + size / 2}" y="${textY}" text-anchor="middle" fill="#f8fafc" font-family="sans-serif" font-size="${fontSize}" font-weight="800" letter-spacing="0.1">${escapeXml(nameText)}</text>${
+    topLeftTag
+      ? `<rect x="${x + 5}" y="${y + 5}" width="${Math.max(34, Math.min(size - 12, topLeftTag.length * 6.5 + 14))}" height="16" rx="4" fill="#f5c542"/><text x="${x + 5 + Math.max(34, Math.min(size - 12, topLeftTag.length * 6.5 + 14)) / 2}" y="${y + 16}" text-anchor="middle" fill="#0d1117" font-family="sans-serif" font-size="8.5" font-weight="900">★ ${escapeXml(truncateText(topLeftTag, 11))}</text>`
+      : entry.isExclusiveHighlight
+        ? `<circle cx="${x + 7}" cy="${y + 7}" r="4" fill="#f5c542"/>`
         : ''
-    }
-    ${
-      badgeText
-        ? `<rect x="${x + size - Math.max(40, badgeText.length * 6.4 + 10) - 6}" y="${y + 6}" width="${Math.max(40, badgeText.length * 6.4 + 10)}" height="18" rx="4" fill="rgba(13,17,23,0.86)" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
-           <text x="${x + size - Math.max(40, badgeText.length * 6.4 + 10) / 2 - 6}" y="${y + 18}" text-anchor="middle" fill="${entry.unlockedStyles > 1 ? '#38bdf8' : '#fcd34d'}" font-family="sans-serif" font-size="9.5" font-weight="800">${escapeXml(badgeText)}</text>`
-        : ''
-    }
-    <rect x="${x + 0.5}" y="${y + 0.5}" width="${size - 1}" height="${size - 1}" rx="8" fill="none" stroke="${borderColor}" stroke-opacity="${entry.isExclusiveHighlight ? '0.95' : '0.45'}" stroke-width="${borderWidth}"/>
-  </g>`;
+  }${
+    badgeText
+      ? `<rect x="${x + size - Math.max(38, badgeText.length * 6.2 + 10) - 5}" y="${y + 5}" width="${Math.max(38, badgeText.length * 6.2 + 10)}" height="16" rx="4" fill="rgba(13,17,23,0.86)" stroke="rgba(255,255,255,0.16)" stroke-width="1"/><text x="${x + size - Math.max(38, badgeText.length * 6.2 + 10) / 2 - 5}" y="${y + 16}" text-anchor="middle" fill="${entry.unlockedStyles > 1 ? '#38bdf8' : '#fcd34d'}" font-family="sans-serif" font-size="9" font-weight="800">${escapeXml(badgeText)}</text>`
+      : ''
+  }<rect x="${x + 0.5}" y="${y + 0.5}" width="${size - 1}" height="${size - 1}" rx="${rx}" fill="none" stroke="${borderColor}" stroke-opacity="${entry.isExclusiveHighlight ? '0.95' : '0.45'}" stroke-width="${borderWidth}"/></g>`;
 }
 
 export async function renderLockerCollage(req: LockerRenderRequest): Promise<LockerRenderResult> {
   const startedAt = Date.now();
   const theme: LockerTheme = req.theme === 'fortnite_gg' ? 'fortnite_gg' : 'ak47';
   const categoryFilter: LockerCategoryFilter = req.category || 'all';
+  const seasonFilter = normalizeSeasonFilter(req.season);
+  const seasonLabel = formatSeasonFilterLabel(seasonFilter);
   const sortMode: LockerSortMode = req.sort || 'rarity';
   const exclusivesOnly = Boolean(req.exclusivesOnly || categoryFilter === 'exclusives');
   const footerText =
-    req.footerText?.trim() || 'Generated by Project R • AK47 × Fortnite.gg';
+    req.footerText?.trim() || 'Generated by Project R • Fortnite.gg Style • Official Fortnite PNGs';
 
   const index = await getCosmeticIndex(false);
 
@@ -1686,6 +2068,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
 
   const matchesFilter = (e: ResolvedLockerEntry): boolean => {
     if (exclusivesOnly && !e.isExclusiveHighlight) return false;
+    if (!matchesSeasonFilter(e.meta, seasonFilter)) return false;
     switch (categoryFilter) {
       case 'all':
       case 'exclusives':
@@ -1715,12 +2098,36 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
 
   const filtered = allEntries.filter(matchesFilter);
 
-  // Strict AK47 category section order (cap rendered tiles cleanly per section on massive 15k+ Unlock All lockers
-  // so images render fast & stay under Discord's 8MB limit while header counts show 100% of owned items!)
-  const MAX_RENDER_TILES_ALL = 144;
-  const MAX_RENDER_TILES_SINGLE = 120;
+  // Show EVERYTHING matching the selected category/chapter/season — never slice or drop items!
+  // Main categories first (Outfits -> Extras), plus Exclusive & Rare Highlights when exclusives exist.
   const sections: Array<{ title: string; items: ResolvedLockerEntry[]; totalCount: number; accent: string }> = [];
   if (categoryFilter === 'all' && !exclusivesOnly) {
+    const orderedCats: Array<{ cat: CanonicalCategory; accent: string }> = [
+      { cat: 'Outfits', accent: '#38bdf8' },
+      { cat: 'Back Blings', accent: '#a78bfa' },
+      { cat: 'Pickaxes', accent: '#f59e0b' },
+      { cat: 'Gliders', accent: '#34d399' },
+      { cat: 'Emotes', accent: '#f472b6' },
+      { cat: 'Wraps', accent: '#60a5fa' },
+      { cat: 'Kicks', accent: '#fb923c' },
+      { cat: 'Vehicles', accent: '#22d3ee' },
+      { cat: 'Jam Tracks', accent: '#c084fc' },
+      { cat: 'Extras', accent: '#94a3b8' },
+    ];
+    for (const { cat, accent } of orderedCats) {
+      const catItems = sortEntries(
+        filtered.filter((e) => e.meta.category === cat),
+        sortMode,
+      );
+      if (catItems.length > 0) {
+        sections.push({
+          title: seasonFilter !== 'all' ? `${cat} (${seasonLabel})` : cat,
+          items: catItems,
+          totalCount: catItems.length,
+          accent,
+        });
+      }
+    }
     const exclusiveHighlights = sortEntries(
       filtered.filter((e) => e.isExclusiveHighlight),
       sortMode,
@@ -1728,63 +2135,57 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     if (exclusiveHighlights.length > 0) {
       sections.push({
         title: 'Exclusive & Rare Highlights',
-        items: exclusiveHighlights.slice(0, 24),
+        items: exclusiveHighlights,
         totalCount: exclusiveHighlights.length,
         accent: '#f5c542',
       });
     }
-    const orderedCats: Array<{ cat: CanonicalCategory; limit: number; accent: string }> = [
-      { cat: 'Outfits', limit: 36, accent: '#38bdf8' },
-      { cat: 'Back Blings', limit: 18, accent: '#a78bfa' },
-      { cat: 'Pickaxes', limit: 24, accent: '#f59e0b' },
-      { cat: 'Gliders', limit: 12, accent: '#34d399' },
-      { cat: 'Emotes', limit: 18, accent: '#f472b6' },
-      { cat: 'Wraps', limit: 12, accent: '#60a5fa' },
-      { cat: 'Kicks', limit: 12, accent: '#fb923c' },
-      { cat: 'Vehicles', limit: 12, accent: '#22d3ee' },
-      { cat: 'Jam Tracks', limit: 12, accent: '#c084fc' },
-    ];
-    for (const { cat, limit, accent } of orderedCats) {
-      const catItems = sortEntries(
-        filtered.filter((e) => e.meta.category === cat),
-        sortMode,
-      );
-      if (catItems.length > 0) {
-        const cap = filtered.length > MAX_RENDER_TILES_ALL ? limit : catItems.length;
-        sections.push({
-          title: cat,
-          items: catItems.slice(0, cap),
-          totalCount: catItems.length,
-          accent,
-        });
-      }
-    }
   } else {
     const sorted = sortEntries(filtered, sortMode);
-    const cap = sorted.length > MAX_RENDER_TILES_SINGLE ? MAX_RENDER_TILES_SINGLE : sorted.length;
     sections.push({
       title: exclusivesOnly
-        ? 'Exclusive & Rare Highlights'
-        : categoryFilter.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-      items: sorted.slice(0, cap),
+        ? `Exclusive & Rare Highlights${seasonFilter !== 'all' ? ` (${seasonLabel})` : ''}`
+        : `${categoryFilter.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}${seasonFilter !== 'all' ? ` (${seasonLabel})` : ''}`,
+      items: sorted,
       totalCount: sorted.length,
       accent: exclusivesOnly ? '#f5c542' : '#38bdf8',
     });
   }
   const renderedEntries = sections.flatMap((s) => s.items);
 
-  // Cap absurdly huge single-pass renders only if > 2400 total tiles so memory stays safe
-  const TILE_SIZE = theme === 'fortnite_gg' ? 128 : 144;
-  const GAP = 6;
-  const PADDING = 28;
-  const HEADER_H = 128;
-  const FOOTER_H = 54;
-  const SECTION_HEAD_H = 44;
-
+  // Adaptive tile & column sizing so large lockers / full chapters / all-categories render 100% of items cleanly
   const totalTileSlots = sections.reduce((acc, s) => acc + s.items.length, 0);
-  const cols =
-    totalTileSlots > 400 ? 12 : totalTileSlots > 120 ? 10 : totalTileSlots > 32 ? 8 : 6;
-  const canvasW = PADDING * 2 + cols * TILE_SIZE + (cols - 1) * GAP;
+  let TILE_SIZE: number;
+  let cols: number;
+  if (totalTileSlots <= 64) {
+    TILE_SIZE = theme === 'fortnite_gg' ? 128 : 144;
+    cols = totalTileSlots <= 24 ? 6 : 8;
+  } else if (totalTileSlots <= 160) {
+    TILE_SIZE = 104;
+    cols = 10;
+  } else if (totalTileSlots <= 400) {
+    TILE_SIZE = 84;
+    cols = 14;
+  } else if (totalTileSlots <= 1000) {
+    TILE_SIZE = 64;
+    cols = 20;
+  } else if (totalTileSlots <= 2500) {
+    TILE_SIZE = 48;
+    cols = 30;
+  } else if (totalTileSlots <= 6000) {
+    TILE_SIZE = 38;
+    cols = 42;
+  } else {
+    TILE_SIZE = 28;
+    cols = 60;
+  }
+
+  const GAP = TILE_SIZE >= 84 ? 6 : TILE_SIZE >= 48 ? 4 : 3;
+  const PADDING = 28;
+  const FOOTER_H = 54;
+  const SECTION_HEAD_H = TILE_SIZE >= 64 ? 44 : 38;
+
+  const canvasW = Math.max(960, PADDING * 2 + cols * TILE_SIZE + (cols - 1) * GAP);
   const stackHeaderPills = canvasW < 1320;
   const headerBoxH = stackHeaderPills ? 156 : 92;
   const effectiveHeaderH = 18 + headerBoxH + 18;
@@ -1793,15 +2194,15 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
   const sectionLayouts = sections.map((sec) => {
     const rows = Math.max(1, Math.ceil(sec.items.length / cols));
     const y = cursorY;
-    cursorY += SECTION_HEAD_H + rows * TILE_SIZE + (rows - 1) * GAP + 24;
+    cursorY += SECTION_HEAD_H + rows * TILE_SIZE + Math.max(0, rows - 1) * GAP + (TILE_SIZE >= 64 ? 24 : 16);
     return { ...sec, y, rows };
   });
   const canvasH = Math.max(460, cursorY + FOOTER_H);
 
-  // Fetch & cache icons only for rendered tiles (keeps 15,900+ Unlock All renders fast!)
-  const iconRes = await fetchIconsWithConcurrency(renderedEntries, 12);
+  // Fetch & cache PNG icons for all rendered tiles (fast disk hits + parallel network fetches)
+  const iconRes = await fetchIconsWithConcurrency(renderedEntries, totalTileSlots > 400 ? 24 : 12);
 
-  // Build SVG background, header, section labels, and tile chrome
+  // Build SVG background, header, section labels, and shared rarity gradients
   const bgTop = theme === 'fortnite_gg' ? '#101827' : '#0d1117';
   const bgBottom = theme === 'fortnite_gg' ? '#0b0f19' : '#151b26';
   const displayName = truncateText(
@@ -1857,7 +2258,6 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     }
   }
 
-  // Background + subtle grid + header + footer
   const baseSvg = `<svg width="${canvasW}" height="${canvasH}" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <linearGradient id="canvasBg" x1="0" y1="0" x2="0" y2="1">
@@ -1874,114 +2274,158 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     <rect x="${PADDING}" y="18" width="6" height="${headerBoxH}" rx="3" fill="${theme === 'ak47' ? '#f5c542' : '#38bdf8'}"/>
     <text x="${PADDING + 22}" y="54" fill="#f8fafc" font-family="sans-serif" font-size="28" font-weight="900" letter-spacing="0.6">${escapeXml(displayName.toUpperCase())}</text>
     <text x="${PADDING + 22}" y="79" fill="#cbd5e1" font-family="sans-serif" font-size="13" font-weight="700">LVL ${imported.accountLevel}  •  ${totalValueVbucks.toLocaleString()} V-BUCKS VALUE  •  ★ ${battleStars.toLocaleString()} STARS</text>
-    <text x="${PADDING + 22}" y="97" fill="#64748b" font-family="sans-serif" font-size="10.5" font-weight="700">${escapeXml(sourceLabel.toUpperCase())}  •  ${theme === 'ak47' ? 'AK47 (1:1)' : 'FORTNITE.GG GRID'}  •  SORT: ${sortMode.toUpperCase()}</text>
+    <text x="${PADDING + 22}" y="97" fill="#64748b" font-family="sans-serif" font-size="10.5" font-weight="700">${escapeXml(sourceLabel.toUpperCase())}  •  ${theme === 'ak47' ? 'AK47 (1:1)' : 'FORTNITE.GG GRID'}  •  ${escapeXml(seasonLabel.toUpperCase())}  •  TILE ${TILE_SIZE}px  •  SORT: ${sortMode.toUpperCase()}</text>
     ${pillSvgs.join('')}
     ${sectionLayouts
       .map(
         (sec) => `
       <rect x="${PADDING}" y="${sec.y + 8}" width="4" height="22" rx="2" fill="${sec.accent}"/>
       <text x="${PADDING + 14}" y="${sec.y + 25}" fill="#f8fafc" font-family="sans-serif" font-size="19" font-weight="900" letter-spacing="0.6">${escapeXml(sec.title.toUpperCase())}</text>
-      <text x="${PADDING + 14 + sec.title.length * 11.4 + 20}" y="${sec.y + 24}" fill="#94a3b8" font-family="sans-serif" font-size="13" font-weight="700">${
-        sec.items.length < sec.totalCount
-          ? `${sec.items.length} SHOWN / ${sec.totalCount.toLocaleString()} OWNED`
-          : `${sec.totalCount.toLocaleString()} ITEMS`
-      }</text>
+      <text x="${PADDING + 14 + sec.title.length * 11.4 + 20}" y="${sec.y + 24}" fill="#94a3b8" font-family="sans-serif" font-size="13" font-weight="700">${sec.totalCount.toLocaleString()} ITEMS</text>
       <line x1="${PADDING}" y1="${sec.y + 34}" x2="${canvasW - PADDING}" y2="${sec.y + 34}" stroke="rgba(148,163,184,0.16)" stroke-width="1"/>
     `,
       )
       .join('')}
     <line x1="${PADDING}" y1="${canvasH - FOOTER_H + 4}" x2="${canvasW - PADDING}" y2="${canvasH - FOOTER_H + 4}" stroke="rgba(148,163,184,0.18)" stroke-width="1"/>
     <text x="${PADDING}" y="${canvasH - 20}" fill="#94a3b8" font-family="sans-serif" font-size="12" font-weight="700">${escapeXml(footerText)}</text>
-    <text x="${canvasW - PADDING}" y="${canvasH - 20}" text-anchor="end" fill="#64748b" font-family="sans-serif" font-size="11" font-weight="600">${renderedEntries.length} SHOWN / ${allEntries.length.toLocaleString()} OWNED${unreleasedExcluded > 0 ? ` (${unreleasedExcluded.toLocaleString()} UNRELEASED EXCLUDED)` : ''} • ${canvasW}×${canvasH}px</text>
+    <text x="${canvasW - PADDING}" y="${canvasH - 20}" text-anchor="end" fill="#64748b" font-family="sans-serif" font-size="11" font-weight="600">${renderedEntries.length.toLocaleString()} SHOWN / ${allEntries.length.toLocaleString()} OWNED${unreleasedExcluded > 0 ? ` (${unreleasedExcluded.toLocaleString()} UNRELEASED EXCLUDED)` : ''} • ${canvasW}×${canvasH}px</text>
   </svg>`;
 
-  // Layer 1: Base canvas + sections + header
-  // Layer 2: Tile gradient backgrounds (SVG)
-  // Layer 3: Official cosmetic PNG icons
-  // Layer 4: Tile nameplates, exclusive borders, star badges, price tags (SVG)
-  const tileBgChunks: string[] = [];
-  const iconComposites: OverlayOptions[] = [];
-  const tileOverlayChunks: string[] = [];
+  // Pre-build shared rarity gradients & resized PNG icon cache (deduplicated per cosmetic ID!)
+  const sharedPaletteDefs = Object.entries(RARITY_PALETTE)
+    .map(
+      ([k, p]) =>
+        `<radialGradient id="rg_${k}" cx="50%" cy="42%" r="68%"><stop offset="0%" stop-color="${p.bgInner}"/><stop offset="100%" stop-color="${p.bgOuter}"/></radialGradient>`,
+    )
+    .join('');
 
-  for (const sec of sectionLayouts) {
-    sec.items.forEach((entry, idx) => {
-      const col = idx % cols;
-      const row = Math.floor(idx / cols);
-      const x = PADDING + col * (TILE_SIZE + GAP);
-      const y = sec.y + SECTION_HEAD_H + row * (TILE_SIZE + GAP);
-      const palette = entry.isExclusiveHighlight && theme === 'ak47'
-        ? RARITY_PALETTE.exclusive
-        : (RARITY_PALETTE[entry.meta.rarity] || RARITY_PALETTE.common);
-      const gid = `bg_${sec.y}_${idx}`;
-      tileBgChunks.push(
-        `<defs><radialGradient id="${gid}" cx="50%" cy="40%" r="70%"><stop offset="0%" stop-color="${palette.bgInner}"/><stop offset="100%" stop-color="${palette.bgOuter}"/></radialGradient></defs>` +
-          `<rect x="${x}" y="${y}" width="${TILE_SIZE}" height="${TILE_SIZE}" rx="8" fill="url(#${gid})"/>`,
-      );
-
-      const iconBuf = iconRes.map.get(entry.meta.id.toLowerCase());
-      if (iconBuf) {
-        iconComposites.push({
-          input: iconBuf,
-          left: x,
-          top: y,
-        });
-      }
-
-      tileOverlayChunks.push(
-        tileSvg(entry, x, y, TILE_SIZE, theme, Boolean(iconBuf)).replace(
-          /<rect x="\d+" y="\d+" width="\d+" height="\d+" rx="8" fill="url\(#g_[^"]+\)"\/>/,
-          '',
-        ),
-      );
-    });
+  const iconDrawSize = Math.max(20, TILE_SIZE >= 84 ? TILE_SIZE - 30 : TILE_SIZE >= 44 ? TILE_SIZE - 16 : TILE_SIZE - 6);
+  const iconTopOffset = TILE_SIZE >= 44 ? 2 : 1;
+  const resizedIconMap = new Map<string, Buffer>();
+  const uniqueIcons = new Map<string, Buffer>();
+  for (const e of renderedEntries) {
+    const key = e.meta.id.toLowerCase();
+    const rawBuf = iconRes.map.get(key);
+    if (rawBuf && !uniqueIcons.has(key)) uniqueIcons.set(key, rawBuf);
+  }
+  const uniquePairs = [...uniqueIcons.entries()];
+  for (let i = 0; i < uniquePairs.length; i += 64) {
+    const batch = uniquePairs.slice(i, i + 64);
+    await Promise.all(
+      batch.map(async ([key, rawBuf]) => {
+        const resized = await sharp(rawBuf)
+          .resize(iconDrawSize, iconDrawSize, {
+            fit: 'contain',
+            background: { r: 0, g: 0, b: 0, alpha: 0 },
+          })
+          .png()
+          .toBuffer();
+        resizedIconMap.set(key, resized);
+      }),
+    );
   }
 
-  // Fit icons cleanly inside the upper visual window above the 32px nameplate
-  const iconDrawSize = TILE_SIZE - 26;
-  const sizedIcons: OverlayOptions[] = await Promise.all(
-    iconComposites.map(async (c) => ({
-      input: await sharp(c.input as Buffer)
-        .resize(iconDrawSize, iconDrawSize, {
-          fit: 'contain',
-          background: { r: 0, g: 0, b: 0, alpha: 0 },
-        })
-        .png()
-        .toBuffer(),
-      left: (c.left || 0) + Math.floor((TILE_SIZE - iconDrawSize) / 2),
-      top: (c.top || 0) + 4,
-    })),
-  );
-
-  const tileBgSvg = `<svg width="${canvasW}" height="${canvasH}" xmlns="http://www.w3.org/2000/svg">${tileBgChunks.join('')}</svg>`;
-  const tileFgSvg = `<svg width="${canvasW}" height="${canvasH}" xmlns="http://www.w3.org/2000/svg">${tileOverlayChunks.join('')}</svg>`;
-
-  const pipeline = sharp({
+  let canvasRaw = await sharp({
     create: {
       width: canvasW,
       height: canvasH,
       channels: 4,
       background: { r: 13, g: 17, b: 23, alpha: 1 },
     },
-  }).composite([
-    { input: Buffer.from(baseSvg), top: 0, left: 0 },
-    { input: Buffer.from(tileBgSvg), top: 0, left: 0 },
-    ...sizedIcons,
-    { input: Buffer.from(tileFgSvg), top: 0, left: 0 },
-  ]);
+    limitInputPixels: false,
+  })
+    .composite([{ input: Buffer.from(baseSvg), top: 0, left: 0 }])
+    .raw()
+    .toBuffer();
 
-  let outBuf = await pipeline.clone().png({ compressionLevel: 7 }).toBuffer();
-  let mimeType: 'image/png' | 'image/webp' = 'image/png';
-  let ext = 'png';
+  // Render each section in horizontal row-bands so giant full-vault / all-season grids stay fast & well within librsvg/libvips bounds
+  const rx = TILE_SIZE >= 72 ? 8 : TILE_SIZE >= 44 ? 5 : 4;
+  const maxBandRows = Math.max(1, Math.floor(600 / cols));
 
+  for (const sec of sectionLayouts) {
+    const totalRows = sec.rows;
+    for (let startRow = 0; startRow < totalRows; startRow += maxBandRows) {
+      const endRow = Math.min(totalRows, startRow + maxBandRows);
+      const bandTop = sec.y + SECTION_HEAD_H + startRow * (TILE_SIZE + GAP);
+      const bandBottom = sec.y + SECTION_HEAD_H + endRow * (TILE_SIZE + GAP) - GAP + 4;
+      const bandH = Math.max(TILE_SIZE + 8, bandBottom - bandTop + 4);
+
+      const bgTiles: string[] = [];
+      const fgTiles: string[] = [];
+      const iconOverlays: OverlayOptions[] = [];
+
+      const startIdx = startRow * cols;
+      const endIdx = Math.min(sec.items.length, endRow * cols);
+      for (let idx = startIdx; idx < endIdx; idx++) {
+        const entry = sec.items[idx];
+        const col = idx % cols;
+        const row = Math.floor(idx / cols) - startRow;
+        const localX = PADDING + col * (TILE_SIZE + GAP);
+        const localY = 2 + row * (TILE_SIZE + GAP);
+
+        const palKey =
+          entry.isExclusiveHighlight && theme === 'ak47'
+            ? 'exclusive'
+            : RARITY_PALETTE[entry.meta.rarity]
+              ? entry.meta.rarity
+              : 'common';
+        const palette = RARITY_PALETTE[palKey] || RARITY_PALETTE.common;
+        bgTiles.push(
+          `<rect x="${localX}" y="${localY}" width="${TILE_SIZE}" height="${TILE_SIZE}" rx="${rx}" fill="url(#rg_${palKey})"/>`,
+        );
+
+        const resizedIcon = resizedIconMap.get(entry.meta.id.toLowerCase());
+        if (resizedIcon) {
+          iconOverlays.push({
+            input: resizedIcon,
+            left: localX + Math.floor((TILE_SIZE - iconDrawSize) / 2),
+            top: bandTop - 2 + localY + iconTopOffset,
+          });
+        }
+
+        fgTiles.push(tileChromeSvg(entry, localX, localY, TILE_SIZE, Boolean(resizedIcon), palette));
+      }
+
+      const bandBgSvg = `<svg width="${canvasW}" height="${bandH}" xmlns="http://www.w3.org/2000/svg"><defs>${sharedPaletteDefs}</defs>${bgTiles.join('')}</svg>`;
+      const bandFgSvg = `<svg width="${canvasW}" height="${bandH}" xmlns="http://www.w3.org/2000/svg">${fgTiles.join('')}</svg>`;
+
+      const bandOverlays: OverlayOptions[] = [
+        { input: Buffer.from(bandBgSvg), top: bandTop - 2, left: 0 },
+        ...iconOverlays,
+        { input: Buffer.from(bandFgSvg), top: bandTop - 2, left: 0 },
+      ];
+      for (let i = 0; i < bandOverlays.length; i += 250) {
+        canvasRaw = await sharp(canvasRaw, {
+          raw: { width: canvasW, height: canvasH, channels: 4 },
+          limitInputPixels: false,
+        })
+          .composite(bandOverlays.slice(i, i + 250))
+          .raw()
+          .toBuffer();
+      }
+    }
+  }
+
+  let outBuf = await sharp(canvasRaw, {
+    raw: { width: canvasW, height: canvasH, channels: 4 },
+    limitInputPixels: false,
+  })
+    .png({ compressionLevel: 8, palette: true })
+    .toBuffer();
+  const mimeType: 'image/png' = 'image/png';
+  const ext = 'png';
+
+  // Strictly PNG-only: if over Discord limit, downscale width proportionally while remaining PNG (never WebP)
   if (outBuf.length > MAX_DISCORD_BYTES) {
-    outBuf = await pipeline.clone().webp({ quality: 84, effort: 4 }).toBuffer();
-    mimeType = 'image/webp';
-    ext = 'webp';
+    outBuf = await sharp(outBuf, { limitInputPixels: false })
+      .resize(Math.min(canvasW, 1280), undefined, { withoutEnlargement: true })
+      .png({ compressionLevel: 9, palette: true })
+      .toBuffer();
   }
   if (outBuf.length > MAX_DISCORD_BYTES) {
-    outBuf = await sharp(outBuf)
-      .resize(Math.min(canvasW, 1400), undefined, { withoutEnlargement: true })
-      .webp({ quality: 72, effort: 4 })
+    outBuf = await sharp(outBuf, { limitInputPixels: false })
+      .resize(Math.min(canvasW, 960), undefined, { withoutEnlargement: true })
+      .png({ compressionLevel: 9, palette: true })
       .toBuffer();
   }
 
@@ -2004,6 +2448,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     elapsedMs: Date.now() - startedAt,
     cacheHits: iconRes.hits,
     cacheMisses: iconRes.misses,
+    seasonFilter: seasonLabel,
     warnings: imported.warnings,
   };
 

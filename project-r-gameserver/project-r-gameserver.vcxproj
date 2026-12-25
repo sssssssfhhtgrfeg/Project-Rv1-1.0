@@ -93,6 +93,8 @@
     <ClInclude Include="src\creative\CreativePhoneHandler.hpp" />
     <ClInclude Include="src\creative\CreativeDeviceEngine.hpp" />
     <ClInclude Include="src\creative\CreativeMinigameController.hpp" />
+    <ClInclude Include="src\commands\McpLoadoutApplier.hpp" />
+    <ClInclude Include="src\commands\ChatCommandRouter.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="dllmain.cpp" />
@@ -106,6 +108,8 @@
     <ClCompile Include="src\creative\CreativePhoneHandler.cpp" />
     <ClCompile Include="src\creative\CreativeDeviceEngine.cpp" />
     <ClCompile Include="src\creative\CreativeMinigameController.cpp" />
+    <ClCompile Include="src\commands\McpLoadoutApplier.cpp" />
+    <ClCompile Include="src\commands\ChatCommandRouter.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

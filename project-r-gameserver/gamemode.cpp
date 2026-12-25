@@ -1,4 +1,6 @@
 #include "ue5_reflection.hpp"
+#include "src/commands/ChatCommandRouter.hpp"
+#include "src/commands/McpLoadoutApplier.hpp"
 #include "src/creative/CreativeMinigameController.hpp"
 #include "src/creative/CreativeVolumeManager.hpp"
 #include <winsock2.h>
@@ -402,10 +404,35 @@ void GameModeManager::EnsurePlayersPossessedAndLoadoutApplied(const ProjectR::UE
         const uint8_t team_id = static_cast<uint8_t>(AssignTeamForPlayer(0));
         (void)ref.WritePropertyBytes(ps, "TeamIndex", &team_id, sizeof(uint8_t));
 
+        const auto active_loadout =
+            ProjectR::Commands::McpLoadoutApplier::Instance().GetActiveLoadout(ActiveAccountId());
         ProjectR::UE5::LoadoutSlotRequest loadout;
-        loadout.character_id = "CID_690_Athena_Commando_M_Midas_Gold";
-        loadout.pickaxe_id = "DefaultPickaxe";
-        loadout.glider_id = "DefaultGlider";
+        loadout.character_id =
+            ProjectR::Commands::McpLoadoutApplier::ExtractBareTemplateId(active_loadout.character_id);
+        loadout.backpack_id =
+            ProjectR::Commands::McpLoadoutApplier::ExtractBareTemplateId(active_loadout.backpack_id);
+        loadout.pickaxe_id =
+            ProjectR::Commands::McpLoadoutApplier::ExtractBareTemplateId(active_loadout.pickaxe_id);
+        loadout.glider_id =
+            ProjectR::Commands::McpLoadoutApplier::ExtractBareTemplateId(active_loadout.glider_id);
+        loadout.contrail_id =
+            ProjectR::Commands::McpLoadoutApplier::ExtractBareTemplateId(active_loadout.contrail_id);
+        loadout.wrap_id =
+            ProjectR::Commands::McpLoadoutApplier::ExtractBareTemplateId(active_loadout.wrap_id);
+        loadout.kicks_id =
+            ProjectR::Commands::McpLoadoutApplier::ExtractBareTemplateId(active_loadout.kicks_id);
+        loadout.sidekick_id =
+            ProjectR::Commands::McpLoadoutApplier::ExtractBareTemplateId(active_loadout.sidekick_id);
+        for (const auto& e : active_loadout.emotes) {
+            if (!e.empty()) {
+                loadout.emotes.push_back(ProjectR::Commands::McpLoadoutApplier::ExtractBareTemplateId(e));
+            }
+        }
+        for (const auto& jt : active_loadout.jam_tracks) {
+            if (!jt.empty()) {
+                loadout.jam_tracks.push_back(ProjectR::Commands::McpLoadoutApplier::ExtractBareTemplateId(jt));
+            }
+        }
         (void)ProjectR::UE5::McpLoadoutApplier::ApplyToPlayerState(ps, loadout, caps);
 
         if (pawn) {
@@ -565,6 +592,23 @@ void GameModeManager::TickLoop() {
                     TriggerMatchEnd(true, 1, true);
                 } else if (cmd.rfind("MATCH_END_LOSS", 0) == 0) {
                     TriggerMatchEnd(false, 0, false);
+                } else if (cmd.rfind("CHAT ", 0) == 0 || cmd.rfind("CMD ", 0) == 0) {
+                    const size_t space = cmd.find(' ');
+                    const std::string line = (space != std::string::npos) ? cmd.substr(space + 1) : "";
+                    ProjectR::Commands::SessionContext sctx;
+                    sctx.account_id = ActiveAccountId();
+                    sctx.build_version = CurrentBuildVersion();
+                    sctx.is_stw_mode = (CurrentMode() == GamePlaylistMode::SaveTheWorld);
+                    char mode_buf[32]{};
+                    const DWORD mode_len = GetEnvironmentVariableA("PROJECTR_MODE", mode_buf, 32);
+                    const std::string mode_str = (mode_len > 0 && mode_len < 32) ? std::string(mode_buf, mode_len) : "offline";
+                    sctx.is_public_multiplayer = (mode_str == "online" || mode_str == "public");
+                    sctx.is_admin = false;
+                    sctx.allow_sandbox_cheats = !sctx.is_public_multiplayer;
+                    const auto reply = ProjectR::Commands::ChatCommandRouter::Instance().Execute(sctx, line);
+                    const std::string wire = (reply.ok ? "OK:" : "ERR:") + reply.reply;
+                    sendto(g_udp_socket, wire.c_str(), static_cast<int>(wire.size()), 0,
+                           reinterpret_cast<sockaddr*>(&sender), sender_len);
                 } else if (cmd.rfind("STATUS", 0) == 0) {
                     std::ostringstream status;
                     status << "PHASE=" << g_phase.load()

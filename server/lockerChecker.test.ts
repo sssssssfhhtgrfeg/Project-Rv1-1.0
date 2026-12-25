@@ -1,0 +1,288 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  detectExclusive,
+  formatSeasonFilterLabel,
+  isInternalEmoteSubAsset,
+  isInternalIconlessAsset,
+  matchesSeasonFilter,
+  normalizeSeasonFilter,
+  type CosmeticMetadata,
+} from './lockerChecker.ts';
+import { getFortniteGgPngForId, resolveCosmeticPngUrl } from './fortniteAssets.ts';
+import { buildShopRotation } from './vaultStore.ts';
+
+function fakeMeta(seasonNum: number): CosmeticMetadata {
+  return {
+    id: 'CID_Test',
+    templateId: 'AthenaCharacter:CID_Test',
+    name: 'Test',
+    backendType: 'AthenaCharacter',
+    category: 'Outfits',
+    rarity: 'epic',
+    series: null,
+    iconUrl: 'https://fortnite.gg/img/items/899/icon.png',
+    fallbackIconUrl: null,
+    seasonNum,
+    introductionText: `Season ${seasonNum}`,
+    priceVbucks: 1500,
+    styleCount: 0,
+    exclusive: false,
+    ogReason: null,
+    isReleased: true,
+  };
+}
+
+test('detectExclusive accepts verified intrinsic exclusives across all categories', () => {
+  const realIds = [
+    'CID_175_Athena_Commando_M_Celestial',
+    'BID_138_Celestial',
+    'Pickaxe_ID_116_Celestial',
+    'CID_313_Athena_Commando_M_KpopFashion',
+    'CID_479_Athena_Commando_F_Davinci',
+    'CID_085_Athena_Commando_M_Twitch',
+    'CID_089_Athena_Commando_M_RetroGrey',
+    'CID_114_Athena_Commando_F_TacticalWoodland',
+    'CID_095_Athena_Commando_M_Founder',
+    'CID_096_Athena_Commando_F_Founder',
+    'FounderUmbrella',
+    'EID_Floss',
+    'EID_TakeTheL',
+    'EID_KPopDance03',
+    'Wrap_102_WorldCup2019',
+  ];
+  for (const id of realIds) {
+    assert.equal(detectExclusive(id).exclusive, true, `Expected exclusive for ${id}`);
+  }
+});
+
+test('detectExclusive detects exclusive edit styles without flagging unstyled base items', () => {
+  assert.equal(detectExclusive('CID_030_Athena_Commando_M_Halloween').exclusive, false);
+  assert.equal(
+    detectExclusive('CID_030_Athena_Commando_M_Halloween', 'Skull Trooper', ['ClothingColor.Mat1']).reason,
+    'PURPLE GLOW (OG 2017)',
+  );
+  assert.equal(detectExclusive('CID_029_Athena_Commando_F_Halloween').exclusive, false);
+  assert.equal(
+    detectExclusive('CID_029_Athena_Commando_F_Halloween', 'Ghoul Trooper', ['Material.Mat3']).reason,
+    'PINK GHOUL (OG 2017)',
+  );
+  assert.equal(detectExclusive('CID_028_Athena_Commando_F').exclusive, false);
+  assert.equal(
+    detectExclusive('CID_028_Athena_Commando_F', 'Renegade Raider', ['Material.Mat3']).reason,
+    'BLACK & GOLD (OG S1)',
+  );
+  assert.equal(
+    detectExclusive('CID_017_Athena_Commando_M', 'Aerial Assault Trooper', ['Parts.Stage2']).reason,
+    'BLACK & GOLD (OG S1)',
+  );
+  assert.equal(
+    detectExclusive('Pickaxe_Lockjaw', "Raider's Revenge", ['Particle.Particle2']).reason,
+    'BLACK & GOLD (OG S1)',
+  );
+  assert.equal(
+    detectExclusive('CID_547_Athena_Commando_F_Meteorwoman', 'The Paradigm', ['Material.Mat3']).reason,
+    'REALITY WARRIOR (OG SX)',
+  );
+  assert.equal(detectExclusive('CID_315_Athena_Commando_M_TeriyakiFish').exclusive, false);
+  assert.equal(
+    detectExclusive('CID_315_Athena_Commando_M_TeriyakiFish', 'Fishstick', ['Parts.Stage3']).reason,
+    'WORLD CUP 2019 STYLE',
+  );
+  assert.equal(
+    detectExclusive('CID_701_Athena_Commando_M_BananaAgent', 'Agent Peely', ['Progressive.Stage4']).reason,
+    'GOLDEN PEELY LV350',
+  );
+  assert.equal(
+    detectExclusive('CID_971_Athena_Commando_M_Jupiter_S0Z6M', 'Master Chief', ['Material.Mat2']).reason,
+    'MATTE BLACK (XBOX SERIES)',
+  );
+});
+
+test('detectExclusive rejects former false positives and returning shop skins', () => {
+  const nonExclusives: Array<[string, string]> = [
+    ['Backpack_AquaPeony', 'Peony'],
+    ['Backpack_BoneMarrow', 'Bone Marrow'],
+    ['EID_NeonDream', 'Neon Dream'],
+    ['EID_GlowstickDance', 'Glowsticks'],
+    ['EID_OneArmFloss', 'No Sweat'],
+    ['EID_WindmillFloss', 'Windmill Floss'],
+    ['Character_FlossYawn', 'Snow Miku'],
+    ['Character_CanineCronutDig', 'CHROMAKOPIAN'],
+    ['Emoji_Skulltrooper', 'Skull Trooper Emoji'],
+    ['CID_028_Athena_Commando_F', 'Renegade Raider'],
+  ];
+  for (const [id, name] of nonExclusives) {
+    assert.equal(detectExclusive(id, name).exclusive, false, `Unexpected exclusive for ${id} (${name})`);
+  }
+});
+
+test('internal iconless emote sub-assets and placeholders are filtered out', () => {
+  assert.equal(isInternalEmoteSubAsset('EID_Clamor_Follower_Offset', 'AthenaDance', false), true);
+  assert.equal(isInternalEmoteSubAsset('EID_GrizzlyDemise_Joiner', 'AthenaDance', false), true);
+  assert.equal(isInternalEmoteSubAsset('EID_Clamor_Follower_Offset', 'AthenaDance', true), false);
+  assert.equal(isInternalEmoteSubAsset('EID_Floss', 'AthenaDance', false), false);
+  assert.equal(isInternalIconlessAsset('CID_NPC_Athena_Commando_M_Kyle', 'Marauder Heavy', 'AthenaCharacter', false), true);
+  assert.equal(isInternalIconlessAsset('CarSkin_HicT1Frosted', 'Blank', 'VehicleCosmetics_Skin', false), true);
+  assert.equal(isInternalIconlessAsset('CID_028_Athena_Commando_F', 'Renegade Raider', 'AthenaCharacter', true), false);
+});
+
+test('season filter normalizes chapters, OG, Remix, and Season X accurately', () => {
+  assert.equal(normalizeSeasonFilter('all'), 'all');
+  assert.equal(normalizeSeasonFilter('OG'), '27');
+  assert.equal(normalizeSeasonFilter('remix'), '32');
+  assert.equal(normalizeSeasonFilter('sx'), '10');
+  assert.equal(normalizeSeasonFilter('s12'), '12');
+  assert.equal(normalizeSeasonFilter('ch1'), 'ch1');
+  assert.equal(normalizeSeasonFilter('44'), '44');
+  assert.equal(formatSeasonFilterLabel('27'), 'Ch4 Season OG (S27)');
+  assert.equal(formatSeasonFilterLabel('ch2'), 'Chapter 2');
+  assert.equal(matchesSeasonFilter(fakeMeta(1), 'ch1'), true);
+  assert.equal(matchesSeasonFilter(fakeMeta(12), 'ch1'), false);
+  assert.equal(matchesSeasonFilter(fakeMeta(27), 'og'), true);
+  assert.equal(matchesSeasonFilter(fakeMeta(32), 'remix'), true);
+  assert.equal(matchesSeasonFilter(fakeMeta(44), 'ch8'), true);
+});
+
+test('Fortnite.gg API PNG resolver maps real numeric IDs and legacy aliases', () => {
+  assert.equal(getFortniteGgPngForId('CID_028_Athena_Commando_F'), 'https://fortnite.gg/img/items/899/icon.png');
+  assert.equal(getFortniteGgPngForId('AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider'), 'https://fortnite.gg/img/items/899/icon.png');
+  assert.equal(getFortniteGgPngForId('AthenaCharacter:CID_690_Athena_Commando_M_Midas_Gold'), 'https://fortnite.gg/img/items/261/icon.png');
+  assert.equal(resolveCosmeticPngUrl('AthenaDance:EID_Griddy', 'Get Griddy'), 'https://fortnite.gg/img/items/4674/icon.png');
+  assert.equal(resolveCosmeticPngUrl('AthenaPickaxe:Pickaxe_ID_178_StarWand', 'Star Wand'), 'https://fortnite.gg/img/items/2642/icon.png');
+});
+
+test('curated shop rotation returns 12 unique verified Fortnite.gg PNG offers and rotates', () => {
+  const r1 = buildShopRotation(1);
+  const r2 = buildShopRotation(2);
+  assert.equal(r1.shopOffers.length, 12);
+  assert.equal(new Set(r1.shopOffers.map((o) => o.templateId.toLowerCase())).size, 12);
+  for (const offer of r1.shopOffers) {
+    assert.match(offer.iconUrl || '', /^https:\/\/fortnite\.gg\/img\/items\/\d+\/icon\.png$/);
+  }
+  const ids1 = r1.shopOffers.map((o) => o.templateId).join(',');
+  const ids2 = r2.shopOffers.map((o) => o.templateId).join(',');
+  assert.notEqual(ids1, ids2);
+});
+
+test('resolveCosmeticPngUrl never returns .webp or .jpg URLs', () => {
+  const url = resolveCosmeticPngUrl('AthenaCharacter:CID_035_Athena_Commando_M_Medieval', 'Black Knight');
+  assert.match(url, /\.png$/i);
+  assert.equal(/\.webp/i.test(url), false);
+});
+
+test('renderLockerCollage renders all >180 items without truncation for category="all" and filters by chapter/season', async () => {
+  const { getCosmeticIndex, renderLockerCollage } = await import('./lockerChecker.ts');
+
+  const originalFetch = globalThis.fetch;
+  const mockPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const brItems = [
+    ...Array.from({ length: 110 }, (_, idx) => ({
+      id: `CID_TestSkin_${String(idx + 1).padStart(3, '0')}`,
+      name: `Test Skin ${idx + 1}`,
+      type: { backendValue: 'AthenaCharacter' },
+      rarity: { value: 'epic' },
+      introduction: {
+        chapter: idx < 50 ? '1' : '4',
+        season: idx < 50 ? '2' : 'OG',
+        backendValue: idx < 50 ? 2 : 27,
+        text: idx < 50 ? 'Introduced in Chapter 1, Season 2.' : 'Introduced in Chapter 4, Season OG.',
+      },
+      images: { icon: 'https://fortnite-api.com/images/cosmetics/br/CID_035_Athena_Commando_M_Medieval/icon.png' },
+    })),
+    ...Array.from({ length: 45 }, (_, idx) => ({
+      id: `BID_TestPack_${String(idx + 1).padStart(3, '0')}`,
+      name: `Test Pack ${idx + 1}`,
+      type: { backendValue: 'AthenaBackpack' },
+      rarity: { value: 'rare' },
+      introduction: { chapter: '1', season: '3', backendValue: 3, text: 'Introduced in Chapter 1, Season 3.' },
+      images: { icon: 'https://fortnite-api.com/images/cosmetics/br/BID_004_BlackKnight/icon.png' },
+    })),
+    ...Array.from({ length: 35 }, (_, idx) => ({
+      id: `EID_TestEmote_${String(idx + 1).padStart(3, '0')}`,
+      name: `Test Emote ${idx + 1}`,
+      type: { backendValue: 'AthenaDance' },
+      rarity: { value: 'rare' },
+      introduction: { chapter: '4', season: 'OG', backendValue: 27, text: 'Introduced in Chapter 4, Season OG.' },
+      images: { icon: 'https://fortnite-api.com/images/cosmetics/br/EID_Floss/icon.png' },
+    })),
+  ];
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('fortnite.gg/api/items.json')) {
+      return new Response(JSON.stringify({ '899': { id: 'CID_028_Athena_Commando_F' } }), { status: 200 });
+    }
+    if (url.includes('fortnite-api.com/v2/cosmetics')) {
+      return new Response(JSON.stringify({ data: { br: brItems } }), { status: 200 });
+    }
+    return new Response(mockPng, { status: 200, headers: { 'Content-Type': 'image/png' } });
+  }) as typeof fetch;
+
+  try {
+    const idx = await getCosmeticIndex(false);
+    const ch1Items = Object.values(idx.itemsById)
+      .filter((m) => m.isReleased && m.seasonNum >= 1 && m.seasonNum <= 10)
+      .slice(0, 95);
+    const ogItems = Object.values(idx.itemsById)
+      .filter((m) => m.isReleased && m.seasonNum === 27)
+      .slice(0, 60);
+    const ch2Items = Object.values(idx.itemsById)
+      .filter((m) => m.isReleased && m.seasonNum >= 11 && m.seasonNum <= 18)
+      .slice(0, 35);
+
+    const selected = [...ch1Items, ...ogItems, ...ch2Items];
+    assert.equal(selected.length, 190);
+    const items: Record<string, { templateId: string; attributes: Record<string, unknown> }> = {};
+    for (const meta of selected) {
+      items[meta.id] = { templateId: meta.templateId, attributes: {} };
+    }
+
+    const athenaProfile = {
+      displayName: 'FullGridTester',
+      accountLevel: 350,
+      items,
+    };
+
+    const allRes = await renderLockerCollage({
+      source: 'athena_json',
+      athenaJson: athenaProfile,
+      category: 'all',
+      theme: 'fortnite_gg',
+    });
+    assert.equal(allRes.summary.totalItems, 190);
+    assert.equal(allRes.summary.displayedItems, 190 + allRes.summary.counts.exclusives);
+    assert.equal(allRes.summary.mimeType, 'image/png');
+    assert.equal(
+      allRes.buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+      true,
+    );
+
+    const ch1Res = await renderLockerCollage({
+      source: 'athena_json',
+      athenaJson: athenaProfile,
+      category: 'all',
+      season: 'ch1',
+      theme: 'fortnite_gg',
+    });
+    const ch1Exclusives = ch1Items.filter((m) => m.exclusive).length;
+    assert.equal(ch1Res.summary.totalItems, 190);
+    assert.equal(ch1Res.summary.displayedItems, ch1Items.length + ch1Exclusives);
+
+    const ogRes = await renderLockerCollage({
+      source: 'athena_json',
+      athenaJson: athenaProfile,
+      category: 'all',
+      season: 'og',
+      theme: 'fortnite_gg',
+    });
+    const ogExclusives = ogItems.filter((m) => m.exclusive).length;
+    assert.equal(ogRes.summary.displayedItems, ogItems.length + ogExclusives);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+

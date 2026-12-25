@@ -1432,8 +1432,14 @@ pub struct LockerV4Slots {
     pub item_wrap: Vec<Option<LockerV4SlotEntry>>,
     pub music_pack: Option<LockerV4SlotEntry>,
     pub loading_screen: Option<LockerV4SlotEntry>,
+    #[serde(default)]
+    pub shoes: Option<LockerV4SlotEntry>,
     pub vehicle_body: Option<LockerV4SlotEntry>,
+    #[serde(default)]
+    pub car_skin: Option<LockerV4SlotEntry>,
     pub vehicle_wheel: Option<LockerV4SlotEntry>,
+    #[serde(default)]
+    pub car_trail: Option<LockerV4SlotEntry>,
     pub vehicle_boost: Option<LockerV4SlotEntry>,
     pub instrument_guitar: Option<LockerV4SlotEntry>,
     pub instrument_bass: Option<LockerV4SlotEntry>,
@@ -1479,13 +1485,16 @@ impl Default for LockerV4Slots {
             item_wrap: vec![None; 7],
             music_pack: None,
             loading_screen: None,
+            shoes: None,
             vehicle_body: Some(LockerV4SlotEntry {
                 item_id: "VehicleCosmetics_Body:CarBody_Octane_Classic".to_string(),
                 template_id: "VehicleCosmetics_Body:CarBody_Octane_Classic".to_string(),
                 variants: vec![],
                 lego_style_id: None,
             }),
+            car_skin: None,
             vehicle_wheel: None,
+            car_trail: None,
             vehicle_boost: None,
             instrument_guitar: Some(LockerV4SlotEntry {
                 item_id: "SparksGuitar:Sparks_Guitar_Classic".to_string(),
@@ -1718,6 +1727,95 @@ pub struct LauncherRemoteRequest {
     pub target_device: Option<TargetDevicePlatform>,
     pub lan_host_ip: Option<String>,
     pub requested_by: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssetVariantInfo {
+    pub channel: String,
+    pub tag: String,
+    pub name: String,
+    pub png_path: Option<String>,
+    pub source_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssetManifestEntry {
+    pub template_id: String,
+    pub bare_id: String,
+    pub category: String,
+    pub name: String,
+    pub rarity_backend: String,
+    pub series_backend: Option<String>,
+    pub chapter: Option<String>,
+    pub season: Option<String>,
+    pub gg_id: Option<String>,
+    pub source_png_url: Option<String>,
+    pub local_png_path: String,
+    pub sha256: String,
+    pub clean_released: bool,
+    pub exclusive: bool,
+    pub variants: Vec<AssetVariantInfo>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CosmeticPreset {
+    pub account_id: String,
+    pub name: String,
+    pub character: Option<String>,
+    pub backpack: Option<String>,
+    pub pickaxe: Option<String>,
+    pub glider: Option<String>,
+    pub contrail: Option<String>,
+    pub wrap: Option<String>,
+    pub kicks: Option<String>,
+    pub emotes: Vec<String>,
+    pub banner_icon: Option<String>,
+    pub banner_color: Option<String>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StwFounderTier {
+    Standard,
+    Deluxe,
+    SuperDeluxe,
+    Limited,
+    Ultimate,
+}
+
+impl StwFounderTier {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "standard" => Some(Self::Standard),
+            "deluxe" => Some(Self::Deluxe),
+            "super_deluxe" | "superdeluxe" | "super-deluxe" => Some(Self::SuperDeluxe),
+            "limited" => Some(Self::Limited),
+            "ultimate" => Some(Self::Ultimate),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Deluxe => "deluxe",
+            Self::SuperDeluxe => "super_deluxe",
+            Self::Limited => "limited",
+            Self::Ultimate => "ultimate",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard Founder's Pack",
+            Self::Deluxe => "Deluxe Founder's Pack",
+            Self::SuperDeluxe => "Super Deluxe Founder's Pack",
+            Self::Limited => "Limited Edition Founder's Pack",
+            Self::Ultimate => "Ultimate Edition Founder's Pack",
+        }
+    }
 }
 
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {

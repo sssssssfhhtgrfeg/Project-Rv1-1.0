@@ -24,12 +24,15 @@ if(WIN32)
         src/creative/CreativeDeviceEngine.cpp
         src/creative/CreativeMinigameController.cpp
         src/dataminer/DataminerReflectionEngine.cpp
+        src/commands/McpLoadoutApplier.cpp
+        src/commands/ChatCommandRouter.cpp
     )
 
     target_include_directories(ProjectR_GS PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/src/creative
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dataminer
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/commands
     )
 
     target_compile_definitions(ProjectR_GS PRIVATE
@@ -76,3 +79,14 @@ target_include_directories(dataminer_reflection_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/dataminer
 )
 add_test(NAME dataminer_reflection_test COMMAND dataminer_reflection_test)
+
+add_executable(chat_command_router_test
+    tests/chat_command_router_test.cpp
+    src/commands/McpLoadoutApplier.cpp
+    src/commands/ChatCommandRouter.cpp
+)
+target_include_directories(chat_command_router_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/commands
+)
+add_test(NAME chat_command_router_test COMMAND chat_command_router_test)

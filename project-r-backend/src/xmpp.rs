@@ -16,6 +16,41 @@ pub struct XmppSessionToken {
     pub expires_at: i64,
 }
 
+pub fn build_profile_updated_stanza(
+    account_id: &str,
+    profile_id: &str,
+    profile_revision: u64,
+    reason: &str,
+) -> String {
+    let mut writer = Writer::new(Cursor::new(Vec::new()));
+    let to_jid = format!("{account_id}@projectr.local");
+    let mut msg = BytesStart::new("message");
+    msg.push_attribute(("from", "xmpp-admin@projectr.local"));
+    msg.push_attribute(("to", to_jid.as_str()));
+    msg.push_attribute(("type", "chat"));
+    let _ = writer.write_event(Event::Start(msg));
+
+    let _ = writer.write_event(Event::Start(BytesStart::new("body")));
+    let payload = serde_json::json!({
+        "type": "com.epicgames.mcp.profile_updated",
+        "profileId": profile_id,
+        "profileRevision": profile_revision,
+        "payload": {
+            "profileId": profile_id,
+            "profileRevision": profile_revision,
+            "reason": reason,
+            "refreshProfile": true
+        },
+        "timestamp": chrono::Utc::now().to_rfc3339()
+    })
+    .to_string();
+    let _ = writer.write_event(Event::Text(BytesText::new(&payload)));
+    let _ = writer.write_event(Event::End(BytesEnd::new("body")));
+    let _ = writer.write_event(Event::End(BytesEnd::new("message")));
+
+    String::from_utf8(writer.into_inner().into_inner()).unwrap_or_default()
+}
+
 pub fn build_profile_refresh_stanza(account_id: &str, reason: &str) -> String {
     let mut writer = Writer::new(Cursor::new(Vec::new()));
     let to_jid = format!("{account_id}@projectr.local");

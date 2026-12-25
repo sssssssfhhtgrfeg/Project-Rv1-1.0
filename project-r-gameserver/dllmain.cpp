@@ -1,8 +1,10 @@
 #include "ue5_reflection.hpp"
+#include "src/commands/ChatCommandRouter.hpp"
 #include "src/creative/CreativeMinigameController.hpp"
 #include "src/creative/CreativeVolumeManager.hpp"
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 namespace {
@@ -123,6 +125,31 @@ __declspec(dllexport) bool ProjectR_GS_Creative_EndMinigame(uint32_t volume_id) 
 
 __declspec(dllexport) uint32_t ProjectR_GS_Creative_GetVolumeMemory(uint32_t volume_id) {
     return ProjectR::Creative::CreativeVolumeManager::Instance().GetVolumeMemoryUsage(volume_id);
+}
+
+__declspec(dllexport) bool ProjectR_GS_HandleChatCommand(const char* account_id,
+                                                        const char* command_line,
+                                                        bool is_public_multiplayer,
+                                                        bool is_admin,
+                                                        bool allow_sandbox_cheats,
+                                                        char* out_reply_buf,
+                                                        uint32_t out_reply_cap) {
+    if (!command_line) return false;
+    ProjectR::Commands::SessionContext ctx;
+    ctx.account_id = (account_id && *account_id) ? account_id : "ProjectR_OfflineUser";
+    ctx.build_version = ProjectR::Server::GameModeManager::Instance().CurrentBuildVersion();
+    ctx.is_public_multiplayer = is_public_multiplayer;
+    ctx.is_admin = is_admin;
+    ctx.allow_sandbox_cheats = allow_sandbox_cheats;
+    ctx.is_stw_mode =
+        (ProjectR::Server::GameModeManager::Instance().CurrentMode() == ProjectR::Server::GamePlaylistMode::SaveTheWorld);
+    const auto res = ProjectR::Commands::ChatCommandRouter::Instance().Execute(ctx, command_line);
+    if (out_reply_buf && out_reply_cap > 0) {
+        const size_t copy_len = std::min<size_t>(res.reply.size(), static_cast<size_t>(out_reply_cap - 1));
+        std::memcpy(out_reply_buf, res.reply.data(), copy_len);
+        out_reply_buf[copy_len] = '\0';
+    }
+    return res.ok;
 }
 
 } // extern "C"
