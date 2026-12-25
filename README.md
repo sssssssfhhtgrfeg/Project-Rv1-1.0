@@ -9,11 +9,6 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-React_Portal-3178c6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Platforms](https://img.shields.io/badge/Platforms-Win%20%7C%20Mac%20%7C%20Linux%20%7C%20Chromebook%20%7C%20Consoles-10b981?style=for-the-badge)
 
-### 🔗 Sites & Portals (Zero-Backend Static Hosting)
-- **Online Site:** [sssssssfhhtgrfeg.github.io/Project-Rv1-1.0](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/) *(Links straight to Offline Site)*
-- **Offline Standalone Site:** [sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/) *(Also works straight from disk via `public/offline/index.html`, links straight back to Online Site)*
-- **GitHub Repository & Releases:** [github.com/sssssssfhhtgrfeg/Project-Rv1-1.0](https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0)
-- **No Backend Required for Either Site:** Both sites are pure static builds deployed via GitHub Pages (`.github/workflows/deploy_pages.yml`). You never need to run a web server off your backend just to open them.
 
 > [!TIP]
 > **New in `V3.0.0` (The Dataminer & Showcase Suite):** Complete Unreal Engine container indexing (`OT1` to `v44.10+`), live AES keyring hot-reloading (`config/aes_keyring.json`), adaptive `.pak`/`.utoc` asset diffing with Markdown/CSV export, calendar event trigger engine (`/fortnite/api/calendar/v1/timeline`), C++20 SEH-safe reflection spawner (`!give`, `!skin`, `!emote`, `!event`, `!freeze`, `!freecam`, `!god`), cross-platform Python patch watcher (`scripts/watch_new_season.py`), and dedicated **Dataminer Studio** web portal tab!
@@ -45,10 +40,7 @@
 
 ## 🚀 Quickstart (V3.0.0)
 
-1. **Open Either Static Site (No Backend Needed)**:
-   - **Online Site:** [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/)
-   - **Offline Site:** [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/) (or double-click `public/offline/index.html` locally)
-   - Both sites include direct links to switch back and forth.
+
 2. **Copy Safe Config Templates for Gameplay**:
    ```powershell
    Copy-Item ProjectR.example.toml ProjectR.toml
@@ -59,5 +51,3 @@
    ```powershell
    python3 scripts/watch_new_season.py --paks-dir "C:\Path\To\Fortnite\Content\Paks"
    ```
-4. **Auto-Deploy Both Static Sites (GitHub Pages)**:
-   In GitHub repository **Settings → Pages → Build and deployment**, select **GitHub Actions**. `.github/workflows/deploy_pages.yml` automatically publishes both `/` (Online Site) and `/offline/` (Offline Standalone Site).
