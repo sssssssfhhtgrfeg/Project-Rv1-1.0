@@ -2518,6 +2518,161 @@ export default function App() {
                     </form>
                   </div>
 
+                  {/* Curated Unreal Ranked & OG Presets (Preset 1 & Preset 2) */}
+                  <div className="rounded-lg border border-amber-500/30 bg-gradient-to-r from-amber-950/20 via-zinc-900 to-purple-950/20 p-3.5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-amber-400" />
+                        <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+                          Curated Loadout Presets (Unreal Ranked Across All Playlists)
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono text-zinc-400">
+                        Zero Return Items • Ranked Unreal S1–S44 • Lobby &amp; In-Match Sync
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {/* Preset 1 */}
+                      <div
+                        className={`p-3 rounded-md border transition-all ${
+                          vault?.equipped?.character === 'AthenaCharacter:CID_017_Athena_Commando_M'
+                            ? 'border-amber-400/80 bg-amber-500/10 shadow-[0_0_15px_rgba(245,158,11,0.15)] ring-1 ring-amber-400/50'
+                            : 'border-zinc-800 bg-black/60 hover:border-zinc-700'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-amber-300">Preset 1</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 font-semibold uppercase">
+                                #1 Rarest Black, Gold &amp; Cosmic (Unreal)
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-zinc-300 mt-1 line-clamp-2">
+                              Aerial Assault Trooper (OG Black &amp; Gold), Galactic Disc, Raider&apos;s Revenge (OG), Aerial Assault One, Air Jordan 1 &apos;Black Toe&apos;, Afterparty wrap, Louis sidekick, Fin Mythic Sprite.
+                            </p>
+                          </div>
+                          {vault?.equipped?.character === 'AthenaCharacter:CID_017_Athena_Commando_M' ? (
+                            <span className="px-2 py-1 rounded bg-amber-400 text-black text-[10px] font-bold uppercase tracking-wider shrink-0 flex items-center gap-1">
+                              <Check className="w-3 h-3" /> Active
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={vaultBusy}
+                              onClick={() =>
+                                void mutateVault(
+                                  '/api/vault/preset/load',
+                                  { presetId: 'preset_1' },
+                                  'Applied Preset 1: #1 Rarest Black, Gold & Cosmic Prestige (Unreal Ranked).',
+                                )
+                              }
+                              className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-bold uppercase tracking-wider shrink-0 disabled:opacity-50 transition-colors"
+                            >
+                              Load Preset 1
+                            </button>
+                          )}
+                        </div>
+                        <div className="mt-2.5 pt-2 border-t border-zinc-800/80 flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-mono text-zinc-400">
+                          <span>Rank: <strong className="text-purple-300">Unreal #1</strong></span>
+                          <span>Sprite: <strong className="text-amber-200">Fin (Mastered)</strong></span>
+                          <span>Sidekick: <strong className="text-zinc-200">Louis</strong></span>
+                          <span>Shoes: <strong className="text-zinc-200">AJ1 Black Toe</strong></span>
+                        </div>
+                      </div>
+
+                      {/* Preset 2 */}
+                      <div
+                        className={`p-3 rounded-md border transition-all ${
+                          vault?.equipped?.character === 'AthenaCharacter:CID_175_Athena_Commando_M_Celestial'
+                            ? 'border-purple-400/80 bg-purple-500/10 shadow-[0_0_15px_rgba(168,85,247,0.15)] ring-1 ring-purple-400/50'
+                            : 'border-zinc-800 bg-black/60 hover:border-zinc-700'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-purple-300">Preset 2</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-500/40 text-purple-200 font-semibold uppercase">
+                                OG Galaxy &amp; Midas Prestige (Unreal)
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-zinc-300 mt-1 line-clamp-2">
+                              Galaxy (2018), Stealth Response Unit, Stellar Axe, Discovery glider, Celestial contrail, Radiant Blue wrap, Scenario emote, Air Jordan 1 Chicago, AutoMeow, Zee Mythic Sprite.
+                            </p>
+                          </div>
+                          {vault?.equipped?.character === 'AthenaCharacter:CID_175_Athena_Commando_M_Celestial' ? (
+                            <span className="px-2 py-1 rounded bg-purple-400 text-black text-[10px] font-bold uppercase tracking-wider shrink-0 flex items-center gap-1">
+                              <Check className="w-3 h-3" /> Active
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={vaultBusy}
+                              onClick={() =>
+                                void mutateVault(
+                                  '/api/vault/preset/load',
+                                  { presetId: 'preset_2' },
+                                  'Applied Preset 2: OG Galaxy & Midas Prestige (Unreal Ranked).',
+                                )
+                              }
+                              className="px-2.5 py-1 rounded bg-purple-500 hover:bg-purple-400 text-black text-[11px] font-bold uppercase tracking-wider shrink-0 disabled:opacity-50 transition-colors"
+                            >
+                              Load Preset 2
+                            </button>
+                          )}
+                        </div>
+                        <div className="mt-2.5 pt-2 border-t border-zinc-800/80 flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-mono text-zinc-400">
+                          <span>Rank: <strong className="text-purple-300">Unreal #1</strong></span>
+                          <span>Sprite: <strong className="text-purple-200">Zee (Mastered)</strong></span>
+                          <span>Sidekick: <strong className="text-zinc-200">AutoMeow</strong></span>
+                          <span>Shoes: <strong className="text-zinc-200">AJ1 Chicago</strong></span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="text-[11px] text-zinc-400">More Presets:</span>
+                      <button
+                        type="button"
+                        disabled={vaultBusy}
+                        onClick={() =>
+                          void mutateVault(
+                            '/api/vault/preset/load',
+                            { presetId: 'preset_3' },
+                            'Applied Preset 3: Renegade Raider & Black Shield (OG S1/S2).',
+                          )
+                        }
+                        className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+                          vault?.equipped?.character === 'AthenaCharacter:CID_028_Athena_Commando_F'
+                            ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                            : 'border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300'
+                        }`}
+                      >
+                        Preset 3: Renegade Raider &amp; Black Shield (OG)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={vaultBusy}
+                        onClick={() =>
+                          void mutateVault(
+                            '/api/vault/preset/load',
+                            { presetId: 'preset_4' },
+                            'Applied Preset 4: STW Ultimate Founder Prestige.',
+                          )
+                        }
+                        className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+                          vault?.equipped?.character === 'AthenaCharacter:CID_095_Athena_Commando_M_Founder'
+                            ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                            : 'border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300'
+                        }`}
+                      >
+                        Preset 4: STW Ultimate Founder Prestige
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Equipped Loadout Slots */}
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
                     {equippedSlotSummary.map((slot) => (

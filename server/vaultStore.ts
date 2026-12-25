@@ -934,6 +934,260 @@ export function equipVaultItem(
   }, actor);
 }
 
+export interface CuratedLockerPreset {
+  id: string;
+  name: string;
+  description: string;
+  tag: string;
+  rankedTier: string;
+  loadout: EquippedLoadout;
+  emotes?: string[];
+  bannerIcon?: string;
+  bannerColor?: string;
+  sprites?: Record<string, SpriteMasteryStatus>;
+}
+
+export const CURATED_PRESETS: Record<string, CuratedLockerPreset> = {
+  preset_1: {
+    id: 'preset_1',
+    name: 'Preset 1: #1 Rarest Black, Gold & Cosmic Prestige (Unreal)',
+    description: "Aerial Assault Trooper (OG Black & Gold), Galactic Disc, Raider's Revenge (OG Black & Gold), Aerial Assault One, Artifact contrail, Air Jordan 1 'Black Toe', Afterparty wrap, Louis sidekick, Fin Mythic Sprite, Unreal Ranked all modes.",
+    tag: 'UNREAL #1 • 2014–2026 RARITY',
+    rankedTier: 'Unreal #1 (Top Leaderboard)',
+    loadout: {
+      character: 'AthenaCharacter:CID_017_Athena_Commando_M',
+      backpack: 'AthenaBackpack:BID_093_Celestial',
+      pickaxe: 'AthenaPickaxe:Pickaxe_Lockjaw',
+      glider: 'AthenaGlider:Glider_ID_001',
+      emote: 'AthenaDance:EID_Floss',
+      wrap: 'AthenaItemWrap:Wrap_253_NeonParty',
+      shoes: 'CosmeticShoes:Shoes_AirJordan1_BlackToe',
+      vehicle: 'AthenaBackpack:BID_619_Turbo',
+      companion: 'CosmeticCompanion:Companion_Louis',
+      instrument: 'SparksGuitar:Sparks_AgarBelly_Guitar',
+      jamTrack: 'SparksSong:sid_placeholder_649',
+      sprite: 'sprite_fin',
+    },
+    emotes: [
+      'AthenaDance:EID_Floss',
+      'AthenaDance:EID_KPopDance03',
+      'AthenaToy:Toy_GolfBall_Gold',
+      'AthenaSpray:Spray_ChalkOutline',
+      'AthenaEmoji:Emoji_F',
+      'AthenaToy:Toy_FlyingDisc_Gold',
+    ],
+    bannerIcon: 'HomebaseBannerIcon:OT11Banner',
+    bannerColor: 'HomebaseBannerColor:DefaultColor17',
+    sprites: {
+      sprite_fin: 'fully_mastered',
+      sprite_air: 'fully_mastered',
+      sprite_water: 'fully_mastered',
+      sprite_earth: 'fully_mastered',
+      sprite_fire: 'fully_mastered',
+    },
+  },
+  preset_2: {
+    id: 'preset_2',
+    name: 'Preset 2: OG Galaxy & Midas Prestige (Unreal)',
+    description: 'Galaxy (2018), Stealth Response Unit, Stellar Axe, Discovery glider, Celestial contrail, Radiant Blue wrap, Scenario emote, Air Jordan 1 Chicago, Galaxy Grim Sprite, Zee Mythic Sprite.',
+    tag: 'UNREAL #1 • COSMIC GALAXY',
+    rankedTier: 'Unreal #1 (Top Leaderboard)',
+    loadout: {
+      character: 'AthenaCharacter:CID_175_Athena_Commando_M_Celestial',
+      backpack: 'AthenaBackpack:BID_141_StreetOpsStealth',
+      pickaxe: 'AthenaPickaxe:Pickaxe_ID_116_Celestial',
+      glider: 'AthenaGlider:Glider_ID_090_Celestial',
+      emote: 'AthenaDance:EID_KPopDance03',
+      wrap: 'AthenaItemWrap:Wrap_121_TechOpsBlue',
+      shoes: 'CosmeticShoes:Shoes_AirJordan1_Chicago',
+      vehicle: 'AthenaBackpack:BID_619_Turbo',
+      companion: 'CosmeticCompanion:Companion_AutoMeow',
+      instrument: 'SparksGuitar:Sparks_AgarBelly_Guitar',
+      jamTrack: 'SparksSong:sid_placeholder_649',
+      sprite: 'sprite_zee',
+    },
+    emotes: [
+      'AthenaDance:EID_KPopDance03',
+      'AthenaDance:EID_TakeTheL',
+      'AthenaToy:Toy_GolfBall_Gold',
+      'AthenaSpray:Spray_ChalkOutline',
+      'AthenaEmoji:Emoji_GG',
+      'AthenaToy:Toy_FlyingDisc_Gold',
+    ],
+    bannerIcon: 'HomebaseBannerIcon:Banner_Founder_Ultimate',
+    bannerColor: 'HomebaseBannerColor:DefaultColor21',
+    sprites: {
+      sprite_zee: 'fully_mastered',
+      sprite_air: 'fully_mastered',
+      sprite_water: 'fully_mastered',
+      sprite_earth: 'fully_mastered',
+      sprite_fire: 'fully_mastered',
+    },
+  },
+  preset_3: {
+    id: 'preset_3',
+    name: 'Preset 3: Renegade Raider & Black Shield (OG S1/S2)',
+    description: "Renegade Raider with OG Black & Gold style, Black Shield back bling, Raider's Revenge pickaxe, Mako glider, The Worm emote, Midas Memory wrap.",
+    tag: 'OG SEASON 1 & 2 LEGEND',
+    rankedTier: 'Unreal #1 (Top Leaderboard)',
+    loadout: {
+      character: 'AthenaCharacter:CID_028_Athena_Commando_F',
+      backpack: 'AthenaBackpack:BID_004_BlackKnight',
+      pickaxe: 'AthenaPickaxe:Pickaxe_Lockjaw',
+      glider: 'AthenaGlider:Glider_Warthog',
+      emote: 'AthenaDance:EID_Worm',
+      wrap: 'AthenaItemWrap:Wrap_201_CatBurglar',
+      shoes: 'CosmeticShoes:Shoes_AtlasBrightAttire',
+      vehicle: 'AthenaBackpack:BID_619_Turbo',
+      companion: 'CosmeticCompanion:Companion_Louis',
+      instrument: 'SparksGuitar:Sparks_AgarBelly_Guitar',
+      jamTrack: 'SparksSong:sid_placeholder_649',
+      sprite: 'sprite_air',
+    },
+    sprites: {
+      sprite_air: 'fully_mastered',
+    },
+  },
+  preset_4: {
+    id: 'preset_4',
+    name: 'Preset 4: Save the World Ultimate Founder Prestige',
+    description: "Warpaint, Pursuit back bling, Rose Glow pickaxe, Founder's Umbrella, Ride The Pony emote.",
+    tag: 'STW ULTIMATE FOUNDER',
+    rankedTier: 'Unreal #1 (Top Leaderboard)',
+    loadout: {
+      character: 'AthenaCharacter:CID_095_Athena_Commando_M_Founder',
+      backpack: 'AthenaBackpack:BID_032_FounderMale',
+      pickaxe: 'AthenaPickaxe:Pickaxe_ID_153_RoseLeader',
+      glider: 'AthenaGlider:Glider_Founder_Umbrella',
+      emote: 'AthenaDance:EID_RideThePony_Athena',
+      wrap: 'AthenaItemWrap:Wrap_201_CatBurglar',
+      shoes: 'CosmeticShoes:Shoes_AtlasBrightAttire',
+      vehicle: 'AthenaBackpack:BID_619_Turbo',
+      companion: 'CosmeticCompanion:Companion_Louis',
+      instrument: 'SparksGuitar:Sparks_AgarBelly_Guitar',
+      jamTrack: 'SparksSong:sid_placeholder_649',
+      sprite: 'sprite_air',
+    },
+    sprites: {
+      sprite_air: 'fully_mastered',
+    },
+  },
+};
+
+export function applyCuratedPreset(
+  presetKey: string,
+  actor = 'Web Portal',
+): { ok: boolean; preset?: CuratedLockerPreset; vault: PortalVaultState; error?: string } {
+  const normKey = presetKey.toLowerCase().replace(/[^a-z0-9]/g, '');
+  let targetPreset: CuratedLockerPreset | undefined;
+  if (normKey === '1' || normKey === 'preset1') {
+    targetPreset = CURATED_PRESETS['preset_1'];
+  } else if (normKey === '2' || normKey === 'preset2') {
+    targetPreset = CURATED_PRESETS['preset_2'];
+  } else if (normKey === '3' || normKey === 'preset3') {
+    targetPreset = CURATED_PRESETS['preset_3'];
+  } else if (normKey === '4' || normKey === 'preset4') {
+    targetPreset = CURATED_PRESETS['preset_4'];
+  } else {
+    targetPreset =
+      CURATED_PRESETS[presetKey] ||
+      Object.values(CURATED_PRESETS).find(
+        (p) => p.id === presetKey || p.name.toLowerCase().includes(presetKey.toLowerCase()),
+      );
+  }
+
+  if (!targetPreset) {
+    return {
+      ok: false,
+      error: `Preset "${presetKey}" not found. Available: preset_1, preset_2, preset_3, preset_4`,
+      vault: getVault(),
+    };
+  }
+
+  const updated = updateVault((v) => {
+    v.equipped = { ...v.equipped, ...targetPreset!.loadout };
+    if (targetPreset!.sprites) {
+      if (!v.spriteProgress) v.spriteProgress = {};
+      Object.assign(v.spriteProgress, targetPreset!.sprites);
+    }
+    const itemsToEnsure: Array<{
+      tid: string;
+      name: string;
+      category: LockerItem['category'];
+      rarity: LockerItem['rarity'];
+    }> = [
+      {
+        tid: targetPreset!.loadout.character,
+        name: targetPreset!.loadout.character.split(':')[1] || 'Character',
+        category: 'Outfit',
+        rarity: 'Legendary',
+      },
+      {
+        tid: targetPreset!.loadout.backpack,
+        name: targetPreset!.loadout.backpack.split(':')[1] || 'Backpack',
+        category: 'Back Bling',
+        rarity: 'Legendary',
+      },
+      {
+        tid: targetPreset!.loadout.pickaxe,
+        name: targetPreset!.loadout.pickaxe.split(':')[1] || 'Pickaxe',
+        category: 'Pickaxe',
+        rarity: 'Epic',
+      },
+      {
+        tid: targetPreset!.loadout.glider,
+        name: targetPreset!.loadout.glider.split(':')[1] || 'Glider',
+        category: 'Glider',
+        rarity: 'Rare',
+      },
+      {
+        tid: targetPreset!.loadout.emote,
+        name: targetPreset!.loadout.emote.split(':')[1] || 'Emote',
+        category: 'Emote',
+        rarity: 'Rare',
+      },
+      {
+        tid: targetPreset!.loadout.wrap,
+        name: targetPreset!.loadout.wrap.split(':')[1] || 'Wrap',
+        category: 'Wrap',
+        rarity: 'Rare',
+      },
+      {
+        tid: targetPreset!.loadout.shoes,
+        name: targetPreset!.loadout.shoes.split(':')[1] || 'Shoes',
+        category: 'Kicks',
+        rarity: 'Epic',
+      },
+      {
+        tid: targetPreset!.loadout.companion || '',
+        name: (targetPreset!.loadout.companion || '').split(':')[1] || 'Sidekick',
+        category: 'Sidekick',
+        rarity: 'Epic',
+      },
+    ];
+    for (const item of itemsToEnsure) {
+      if (!item.tid) continue;
+      const canonical = canonicalizeTemplateId(item.tid);
+      if (
+        !v.grantedItems.some(
+          (g) => canonicalizeTemplateId(g.templateId).toLowerCase() === canonical.toLowerCase(),
+        )
+      ) {
+        v.grantedItems.unshift({
+          templateId: canonical,
+          name: item.name,
+          category: item.category,
+          rarity: item.rarity,
+          seasonAdded: v.buildVersion,
+          grantedAt: new Date().toISOString(),
+        });
+      }
+    }
+  }, actor);
+
+  return { ok: true, preset: targetPreset, vault: updated };
+}
+
 export function setVaultSpriteProgress(
   spriteIds: string[],
   status: SpriteMasteryStatus,

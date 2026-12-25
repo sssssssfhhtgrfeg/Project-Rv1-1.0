@@ -139,7 +139,7 @@ const META_CACHE_FILE = path.join(CACHE_DIR, 'metadata_index.json');
 const ATHENA_EXPORT_FILE = path.resolve('ProjectR_Data', 'athena.json');
 const MAX_DISCORD_BYTES = 7.8 * 1024 * 1024;
 const INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const META_SCHEMA_VERSION = 8;
+const META_SCHEMA_VERSION = 9;
 
 export interface ExclusiveStyleRule {
   id: string;
@@ -644,6 +644,139 @@ export function isSpriteRelatedCosmetic(meta: Pick<CosmeticMetadata, 'id' | 'nam
   );
 }
 
+export function isUnreleasedBlacklisted(
+  id: string,
+  name = '',
+  desc = '',
+  backendType = '',
+  rarity = '',
+): boolean {
+  const idLower = (id || '').trim().toLowerCase();
+  const nameLower = (name || '').trim().toLowerCase();
+  const btLower = (backendType || '').trim().toLowerCase();
+  const isOutfit = btLower === 'athenacharacter' || idLower.startsWith('cid_') || idLower.startsWith('character_');
+
+  // Explicitly protect legitimate released items that contain trigger words
+  if (nameLower.includes('212th battalion trooper')) return false;
+  if (idLower === 'character_grandscheme_yellow' || idLower === 'jido_character_grandscheme_yellow') return false;
+  if (idLower === 'bid_078_streetracercobrafemale') return false; // Ballistic back bling (Season 5)
+  if (idLower === 'trails_id_047_ammobelt') return false; // Ballistics contrail (Season 8)
+  if (idLower === 'wrap_grandschemec') return false; // Wolf Pack Battalion wrap (Star Wars)
+  if (idLower === 'eid_copiouscranes') return false; // Origami Battalion emote
+  if (idLower === 'cid_a_408_athena_commando_m_rebirthfresh_c') return false; // Heavy Hitter Hector (Ch3S2 Item Shop)
+  if (nameLower.includes('heavy hitter hector')) return false;
+  if (nameLower.includes('heavy hooks') || nameLower.includes('heavy heart') || nameLower.includes('heavy hook')) return false;
+  if (nameLower.includes('heavy metal omega') || nameLower.includes('heavy bag') || nameLower.includes('heavy harvester')) return false;
+  if (idLower === 'sid_placeholder_561') return false; // Heavy - The Marias Jam Track
+  if (idLower === 'eid_mannequin') return false; // Let's Go Back emote
+
+  // 1. Random placeholder items across all categories (dice/question mark randomizers)
+  if (
+    nameLower === 'random' ||
+    /^random\s*(\(|$)/i.test(nameLower) ||
+    idLower === 'cid_random' ||
+    /^(cid|mimosa|shoes|glider|pickaxe|wrap|trails|sparks|musicpack|lsid).*_random$/i.test(idLower)
+  ) {
+    return true;
+  }
+
+  // 2. Default recruit outfits (Uncommon / Common recruits, mannequins, default placeholders)
+  if (
+    nameLower === 'recruit' ||
+    nameLower === 'default' ||
+    nameLower === 'default outfit' ||
+    /^recruit\s*(\(|$)/i.test(nameLower) ||
+    /^default\s*(\(|$)/i.test(nameLower)
+  ) {
+    return true;
+  }
+  if (/^cid_(00[1-8]|55[6-9]|56[0-3]|87[3-9]|88[0-2])_/i.test(idLower)) {
+    return true;
+  }
+  if (
+    idLower === 'cid_defaultoutfit' ||
+    idLower.startsWith('cid_creative_mannequin_') ||
+    idLower.startsWith('cid_mannequin_') ||
+    idLower.includes('rebirthdefault') ||
+    idLower.includes('commando_f_default') ||
+    idLower.includes('commando_m_default') ||
+    idLower.startsWith('cid_recruit_')
+  ) {
+    return true;
+  }
+
+  // 3. Unreleased default prime skins (Ballistics Tech, Battalion Leader, Battalion Brawler, Recon Raider primes)
+  if (
+    nameLower === 'ballistics tech' ||
+    nameLower === 'battalion leader' ||
+    nameLower === 'battalion brawler' ||
+    /^ballistics tech\s*(\(|$)/i.test(nameLower) ||
+    /^battalion leader\s*(\(|$)/i.test(nameLower) ||
+    /^battalion brawler\s*(\(|$)/i.test(nameLower)
+  ) {
+    return true;
+  }
+  if (isOutfit && (nameLower.includes('battalion') || nameLower.includes('ballistic'))) {
+    return true;
+  }
+  if (
+    /^cid_a_2(7[2-9]|8[0-5])_athena_commando_/i.test(idLower) ||
+    /^character_primeredux(_[a-z])?$/i.test(idLower) ||
+    idLower === 'character_f_placeholder_f' ||
+    idLower === 'character_f_placeholder_g' ||
+    idLower === 'character_m_placeholder' ||
+    idLower === 'character_habitatsecurity' ||
+    idLower === 'character_waterfallcharm_f' ||
+    idLower === 'character_waterfallcharm_g'
+  ) {
+    return true;
+  }
+
+  // 4. Chapter 6 NPC boss 'Heavy' (Heavy Elite Legionnaire, Heavy Grunt Wastelander, and NPC bosses)
+  if (
+    (isOutfit && (nameLower === 'heavy' || /^heavy\s*(\(|$)/i.test(nameLower))) ||
+    nameLower.includes('heavy elite legionnaire') ||
+    nameLower.includes('heavy grunt wastelander') ||
+    idLower.includes('echonyx') ||
+    idLower.includes('furynyx') ||
+    idLower.includes('_apparition_heavy') ||
+    idLower.includes('_marauderheavy') ||
+    idLower === 'character_solidmist_boss'
+  ) {
+    return true;
+  }
+
+  // 5. NPC-only, test, dev, blank assets
+  if (
+    idLower.startsWith('cid_npc_') ||
+    idLower.startsWith('bid_npc_') ||
+    idLower.startsWith('character_npc_') ||
+    (isOutfit && (idLower.endsWith('_npc') || idLower.endsWith('_boss')))
+  ) {
+    return true;
+  }
+  if (
+    nameLower === 'npc' ||
+    nameLower === 'tbd' ||
+    nameLower === 'null' ||
+    nameLower === 'blank' ||
+    nameLower === 'default decal' ||
+    nameLower === 'test'
+  ) {
+    return true;
+  }
+
+  // 6. Linked LEGO / Fall Guys styles of blacklisted base outfits
+  if (idLower.startsWith('jido_') || idLower.startsWith('bean_')) {
+    const baseId = idLower.replace(/^(jido_|bean_)/, '');
+    if (isUnreleasedBlacklisted(baseId, '', '', 'athenacharacter', '')) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function reclassifyIndexEntries(index: CompactMetaIndex): void {
   if (!index?.itemsById) return;
   for (const m of Object.values(index.itemsById)) {
@@ -652,20 +785,27 @@ function reclassifyIndexEntries(index: CompactMetaIndex): void {
     m.exclusive = excl.exclusive;
     m.ogReason = excl.reason;
     applyFortniteGgIconUrls(m);
-    if (m.isReleased && isInternalIconlessAsset(m.id, m.name, m.backendType, Boolean(m.iconUrl))) {
+    if (
+      m.isReleased &&
+      (isUnreleasedBlacklisted(m.id, m.name, '', m.backendType, m.rarity) ||
+        isInternalIconlessAsset(m.id, m.name, m.backendType, Boolean(m.iconUrl)))
+    ) {
       m.isReleased = false;
     }
   }
-  // Propagate Exclusive / OG flags to linked LEGO Styles (JIDO_*) and Fall Guys Beans (Bean_*)
+  // Propagate Exclusive / OG flags and unreleased state to linked LEGO Styles (JIDO_*) and Fall Guys Beans (Bean_*)
   for (const m of Object.values(index.itemsById)) {
-    if (m.exclusive) continue;
     const bt = m.backendType.toLowerCase();
     if (bt === 'junooutfitstyle' || bt === 'beanoutfit') {
       const bare = m.id.replace(/^(jido_|bean_)/i, '').toLowerCase();
       const linked = index.itemsById[bare];
-      if (linked?.exclusive) {
-        m.exclusive = true;
-        m.ogReason = linked.ogReason;
+      if (linked) {
+        if (!linked.isReleased) {
+          m.isReleased = false;
+        } else if (linked.exclusive && !m.exclusive) {
+          m.exclusive = true;
+          m.ogReason = linked.ogReason;
+        }
       }
     }
   }
@@ -808,6 +948,9 @@ function isCosmeticReleased(
   }
   if (desc === 'tbd' || desc === 'placeholder' || desc === 'test') return false;
   if (/\b(unreleased|placeholder|do not ship|debug)\b/i.test(`${name} ${desc}`)) return false;
+  if (isUnreleasedBlacklisted(id, name, desc, raw.type?.backendValue || '', raw.rarity?.value || '')) {
+    return false;
+  }
   if (/^(npc_|test_|dev_)/i.test(id)) return false;
 
   const hasIcon = Boolean(raw.images?.smallIcon || raw.images?.icon || raw.images?.featured);
@@ -917,6 +1060,11 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
         reclassifyIndexEntries(parsed);
         parsed.schemaVersion = META_SCHEMA_VERSION;
         metaIndexMem = parsed;
+        try {
+          fs.writeFileSync(META_CACHE_FILE, JSON.stringify(parsed));
+        } catch {
+          // Ignore cache write failure
+        }
         if (Date.now() - stat.mtimeMs < INDEX_MAX_AGE_MS) {
           return parsed;
         }
@@ -1317,6 +1465,11 @@ export function getCosmeticCacheStats(): {
         reclassifyIndexEntries(parsed);
         parsed.schemaVersion = META_SCHEMA_VERSION;
         metaIndexMem = parsed;
+        try {
+          fs.writeFileSync(META_CACHE_FILE, JSON.stringify(parsed));
+        } catch {
+          // Ignore cache write failure
+        }
         return summarizeIndex(parsed);
       }
     } catch {

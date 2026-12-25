@@ -21,7 +21,9 @@ import {
   setSessionIdentity,
 } from './server/oauthHelpers.ts';
 import {
+  CURATED_PRESETS,
   STW_MISSIONS,
+  applyCuratedPreset,
   applyUnlockAllMax,
   buyVaultShopOffer,
   equipVaultItem,
@@ -650,6 +652,150 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
       },
     ],
   },
+  {
+    name: 'preset',
+    description: 'Load curated Unreal #1 & OG locker presets (Preset 1: Black/Gold & Cosmic, Preset 2: OG Galaxy)',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/preset id:preset_1',
+    options: [
+      {
+        name: 'id',
+        description: 'Preset ID or number (preset_1, preset_2, preset_3, preset_4)',
+        type: 3,
+        required: true,
+        choices: [
+          { name: 'Preset 1: #1 Rarest Black, Gold & Cosmic (Unreal)', value: 'preset_1' },
+          { name: 'Preset 2: OG Galaxy & Midas Prestige (Unreal)', value: 'preset_2' },
+          { name: 'Preset 3: Renegade Raider & Black Shield (OG S1/S2)', value: 'preset_3' },
+          { name: 'Preset 4: STW Ultimate Founder Prestige', value: 'preset_4' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'equip',
+    description: 'Equip an item to your active locker loadout (character, backpack, pickaxe, glider, wrap, etc.)',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/equip slot:character template_id:AthenaCharacter:CID_017_Athena_Commando_M',
+    options: [
+      {
+        name: 'slot',
+        description: 'Locker loadout slot to equip',
+        type: 3,
+        required: true,
+        choices: [
+          { name: 'Outfit / Character', value: 'character' },
+          { name: 'Back Bling', value: 'backpack' },
+          { name: 'Pickaxe', value: 'pickaxe' },
+          { name: 'Glider', value: 'glider' },
+          { name: 'Emote / Dance', value: 'emote' },
+          { name: 'Item Wrap', value: 'wrap' },
+          { name: 'Kicks / Shoes', value: 'shoes' },
+          { name: 'Companion / Sidekick', value: 'companion' },
+          { name: 'Sprite', value: 'sprite' },
+        ],
+      },
+      {
+        name: 'template_id',
+        description: 'Cosmetic template ID (e.g. AthenaCharacter:CID_017_Athena_Commando_M)',
+        type: 3,
+        required: true,
+      },
+    ],
+  },
+  {
+    name: 'grant-all-clean',
+    description: 'Grant all released clean cosmetics to locker without dev/test/unreleased items',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/grant-all-clean',
+  },
+  {
+    name: 'stw-profile',
+    description: 'Show Save the World Commander profile (PL 145, Ultimate Founder, F.O.R.T. stats 3240, Superchargers)',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/stw-profile',
+  },
+  {
+    name: 'stw-grant',
+    description: 'Grant a Save the World schematic, hero, or survivor with max 144 level and godroll perks',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/stw-grant item_name:Nocturno type:schematic',
+    options: [
+      {
+        name: 'item_name',
+        description: 'Name of the STW item (e.g. Nocturno, Grave Digger, Mythic Storm King)',
+        type: 3,
+        required: true,
+      },
+      {
+        name: 'type',
+        description: 'STW item type',
+        type: 3,
+        required: false,
+        choices: [
+          { name: 'Weapon Schematic', value: 'schematic' },
+          { name: 'Hero', value: 'hero' },
+          { name: 'Survivor', value: 'survivor' },
+          { name: 'Lead Survivor', value: 'lead_survivor' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'stw-founder',
+    description: 'Grant Founder status tier (Standard, Deluxe, Super Deluxe, Limited, Ultimate Founder)',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/stw-founder tier:ultimate',
+    options: [
+      {
+        name: 'tier',
+        description: 'Founder tier to grant',
+        type: 3,
+        required: true,
+        choices: [
+          { name: 'Ultimate Founder', value: 'ultimate' },
+          { name: 'Limited Edition Founder', value: 'limited' },
+          { name: 'Super Deluxe Founder', value: 'super_deluxe' },
+          { name: 'Deluxe Founder', value: 'deluxe' },
+          { name: 'Standard Founder', value: 'standard' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'stw-pickaxes',
+    description: 'Unlock all 7 Save the World Campaign Upgrade Pickaxes for Battle Royale locker',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/stw-pickaxes',
+  },
+  {
+    name: 'stw-banners',
+    description: 'Unlock all Save the World Founder, Mythic Storm King, and Frostnite 128 Endurance banners',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/stw-banners',
+  },
+  {
+    name: 'stw-autosquad',
+    description: 'Auto-configure and optimize all 8 Survivor Squads with matching mythic leads and trap durability for PL 145',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/stw-autosquad',
+  },
+  {
+    name: 'stw-claim-daily',
+    description: 'Claim STW Daily Login Founder V-Bucks reward and all active daily quests',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/stw-claim-daily',
+  },
 ];
 
 function readProjectRTomlClientId(): string {
@@ -913,6 +1059,35 @@ app.get('/api/vault', (_req, res) => {
     gatewayStatus: getBotGatewayStatus(),
     cacheStats: getCosmeticCacheStats(),
     ...spriteData,
+  });
+});
+
+app.get('/api/vault/presets', (_req, res) => {
+  res.json({
+    presets: Object.values(CURATED_PRESETS),
+  });
+});
+
+app.post('/api/vault/preset/load', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (!hasExactJsonKeys(req.body, ['presetId']) || typeof req.body.presetId !== 'string') {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const result = applyCuratedPreset(req.body.presetId, 'Web Portal');
+  if (!result.ok || !result.preset) {
+    res.status(400).json({ error: result.error || 'Failed to apply preset.' });
+    return;
+  }
+  void syncVaultAthenaFile().catch(() => {});
+  res.json({
+    ok: true,
+    preset: result.preset,
+    vault: enrichVaultWithIcons(result.vault),
+    ...buildSpritePayload(result.vault),
   });
 });
 

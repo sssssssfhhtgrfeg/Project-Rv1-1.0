@@ -6,6 +6,7 @@ import {
   getChapterSpritesCatalog,
   isInternalEmoteSubAsset,
   isInternalIconlessAsset,
+  isUnreleasedBlacklisted,
   matchesSeasonFilter,
   normalizeSeasonFilter,
   queryCosmeticCatalog,
@@ -309,4 +310,59 @@ test('renderLockerCollage renders all >180 items without truncation for category
     globalThis.fetch = originalFetch;
   }
 });
+
+test('isUnreleasedBlacklisted cuts unreleased recruits, random, battalion/ballistic defaults, and Ch6 Heavy boss while preserving released items', () => {
+  // 1. Unreleased Recruits (should be blacklisted)
+  assert.equal(isUnreleasedBlacklisted('CID_001_Athena_Commando_F_Default', 'Recruit', '', 'AthenaCharacter', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('CID_556_Athena_Commando_F_RebirthDefaultA', 'Recruit', '', 'AthenaCharacter', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('CID_873_Athena_Commando_M_RebirthDefaultE', 'Recruit', '', 'AthenaCharacter', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('CID_DefaultOutfit', 'Default', '', 'AthenaCharacter', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('CID_Creative_Mannequin_M_Default', 'Recruit', '', 'AthenaCharacter', 'common'), true);
+
+  // 2. Unreleased "Random" skin and items (should be blacklisted)
+  assert.equal(isUnreleasedBlacklisted('CID_Random', 'Random', '', 'AthenaCharacter', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('Mimosa_Random', 'Random', '', 'CosmeticCompanion', 'uncommon'), true);
+  assert.equal(isUnreleasedBlacklisted('Shoes_Random', 'Random', '', 'CosmeticShoes', 'uncommon'), true);
+  assert.equal(isUnreleasedBlacklisted('Glider_Random', 'Random', '', 'AthenaGlider', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('Sparks_Keytar_random', 'Random', '', 'SparksKeyboard', 'uncommon'), true);
+
+  // 3. Unreleased default prime skins like Ballistics Tech, Battalion Leader, Battalion Brawler (should be blacklisted)
+  assert.equal(isUnreleasedBlacklisted('CID_A_277_Athena_Commando_F_Prime_F', 'Ballistics Tech', '', 'AthenaCharacter', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('CID_A_278_Athena_Commando_F_Prime_G', 'Battalion Leader', '', 'AthenaCharacter', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('CID_A_279_Athena_Commando_M_Prime', 'Battalion Brawler', '', 'AthenaCharacter', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('Character_PrimeRedux', 'Battalion Brawler', '', 'AthenaCharacter', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('JIDO_CID_A_277_Athena_Commando_F_Prime_F', 'Ballistics Tech (LEGO)', '', 'JunoOutfitStyle', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('Bean_PrimeBlkB', 'Battalion Leader (Bean)', '', 'BeanOutfit', 'common'), true);
+
+  // 4. Chapter 6 NPC boss "Heavy" (Heavy Elite Legionnaire, Heavy Grunt Wastelander) (should be blacklisted)
+  assert.equal(isUnreleasedBlacklisted('Character_EchoNyx', 'Heavy Elite Legionnaire', '', 'AthenaCharacter', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('Character_FuryNyx', 'Heavy Grunt Wastelander', '', 'AthenaCharacter', 'epic'), true);
+  assert.equal(isUnreleasedBlacklisted('JIDO_Character_EchoNyx', 'Heavy Elite Legionnaire (LEGO)', '', 'JunoOutfitStyle', 'common'), true);
+  assert.equal(isUnreleasedBlacklisted('CID_NPC_Athena_Commando_M_Apparition_Heavy', 'Doombot Agent', '', 'AthenaCharacter', 'epic'), true);
+
+  // 5. Officially released items (MUST NOT BE BLACKLISTED)
+  // Heavy Hitter Hector (released Ch3S2 item shop skin)
+  assert.equal(isUnreleasedBlacklisted('CID_A_408_Athena_Commando_M_RebirthFresh_C', 'Heavy Hitter Hector', '', 'AthenaCharacter', 'uncommon'), false);
+  // 212th Battalion Trooper (released Star Wars skin)
+  assert.equal(isUnreleasedBlacklisted('Character_GrandScheme_Yellow', '212th Battalion Trooper', '', 'AthenaCharacter', 'starwars'), false);
+  // Ballistic Back Bling (Season 5)
+  assert.equal(isUnreleasedBlacklisted('BID_078_StreetRacerCobraFemale', 'Ballistic', '', 'AthenaBackpack', 'epic'), false);
+  // Ballistics Contrail (Season 8)
+  assert.equal(isUnreleasedBlacklisted('Trails_ID_047_AmmoBelt', 'Ballistics', '', 'AthenaSkyDiveContrail', 'rare'), false);
+  // Origami Battalion Emote
+  assert.equal(isUnreleasedBlacklisted('EID_CopiousCranes', 'Origami Battalion', '', 'AthenaDance', 'uncommon'), false);
+  // Wolf Pack Battalion Wrap
+  assert.equal(isUnreleasedBlacklisted('Wrap_GrandSchemeC', 'Wolf Pack Battalion', '', 'AthenaItemWrap', 'starwars'), false);
+  // Heavy Hooks / Heavy Heart / Heavy Hook Pickaxes
+  assert.equal(isUnreleasedBlacklisted('Pickaxe_ID_286_FishermanFemale1H', 'Heavy Hooks', '', 'AthenaPickaxe', 'rare'), false);
+  assert.equal(isUnreleasedBlacklisted('Pickaxe_ID_358_CuteDuoMale', 'Heavy Heart', '', 'AthenaPickaxe', 'rare'), false);
+  // Heavy Metal Omega spray
+  assert.equal(isUnreleasedBlacklisted('Spray_CarbideWeld', 'Heavy Metal Omega', '', 'AthenaSpray', 'uncommon'), false);
+  // Heavy — The Marías Jam Track
+  assert.equal(isUnreleasedBlacklisted('sid_placeholder_561', 'Heavy — The Marías', '', 'SparksSong', 'icon'), false);
+  // Standard released uncommon skins (Bullseye, Nog Ops, Scorpion)
+  assert.equal(isUnreleasedBlacklisted('CID_259_Athena_Commando_F_StreetOps', 'Bullseye', '', 'AthenaCharacter', 'uncommon'), false);
+  assert.equal(isUnreleasedBlacklisted('CID_046_Athena_Commando_F_HolidaySweater', 'Nog Ops', '', 'AthenaCharacter', 'uncommon'), false);
+});
+
 

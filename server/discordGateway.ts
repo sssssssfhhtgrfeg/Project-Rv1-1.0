@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import {
+  CURATED_PRESETS,
   STW_MISSIONS,
+  applyCuratedPreset,
   applyUnlockAllMax,
+  equipVaultItem,
   getVault,
   grantVaultItem,
   isPrivateLanIpv4,
@@ -11,6 +14,7 @@ import {
   revokeVaultItem,
   rotateVaultShop,
   updateVault,
+  type EquippedLoadout,
 } from './vaultStore.ts';
 import {
   getCosmeticCacheStats,
@@ -159,7 +163,16 @@ export function isMutatingAdminCommand(
     commandName === 'peely' ||
     commandName === 'launcher' ||
     commandName === 'platform' ||
-    commandName === 'owner'
+    commandName === 'owner' ||
+    commandName === 'preset' ||
+    commandName === 'equip' ||
+    commandName === 'grant-all-clean' ||
+    commandName === 'stw-grant' ||
+    commandName === 'stw-founder' ||
+    commandName === 'stw-pickaxes' ||
+    commandName === 'stw-banners' ||
+    commandName === 'stw-autosquad' ||
+    commandName === 'stw-claim-daily'
   ) {
     return true;
   }
