@@ -8,17 +8,34 @@ import {
   isSupportedBuildVersion,
   normalizeDeviceId,
   resolveVaultPath,
+  revokeVaultItem,
   rotateVaultShop,
   updateVault,
 } from './vaultStore.ts';
 import {
   getCosmeticCacheStats,
   renderLockerCollage,
+  syncVaultAthenaFile,
   type LockerCategoryFilter,
   type LockerSortMode,
   type LockerSource,
   type LockerTheme,
 } from './lockerChecker.ts';
+import {
+  getHardwareProfile,
+  loadKeyring,
+  loadTimelineOverrides,
+  saveTimelineOverrides,
+} from './dataminerRoutes.ts';
+import { isOwnerDiscordUser } from './devConsole.ts';
+import {
+  FORTNITE_PNGS,
+  getChapterPngUrl,
+  getEventPngUrl,
+  getPlatformPngUrl,
+  getSeasonPngUrl,
+  resolveCosmeticPngUrl,
+} from './fortniteAssets.ts';
 
 const DISCORD_GATEWAY_URL = 'wss://gateway.discord.gg/?v=10&encoding=json';
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
@@ -112,6 +129,18 @@ export function mapChapterToBuildVersion(chapter: number): string | null {
   }
 }
 
+export function isOwnerOnlyCommand(commandName: string): boolean {
+  return commandName === 'owner';
+}
+
+export function isStrictOwnerDiscordUser(
+  interaction: DiscordInteractionAuthShape,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const userId = String(interaction.member?.user?.id || interaction.user?.id || '').trim();
+  return isOwnerDiscordUser(userId, env).authorized;
+}
+
 export function isMutatingAdminCommand(
   commandName: string,
   options: InteractionOption[],
@@ -120,11 +149,16 @@ export function isMutatingAdminCommand(
     commandName === 'season' ||
     commandName === 'chapter' ||
     commandName === 'grant' ||
+    commandName === 'revoke' ||
+    commandName === 'shop-rotate' ||
+    commandName === 'event' ||
+    commandName === 'playlist' ||
     commandName === 'lockout' ||
     commandName === 'vbucks' ||
     commandName === 'peely' ||
     commandName === 'launcher' ||
-    commandName === 'platform'
+    commandName === 'platform' ||
+    commandName === 'owner'
   ) {
     return true;
   }
@@ -172,30 +206,50 @@ export function isAuthorizedDiscordAdmin(
   return !ownerId && !devIdsRaw;
 }
 
+export interface DiscordEmbedPayload {
+  title: string;
+  description: string;
+  color: number;
+  thumbnail?: { url: string };
+  image?: { url: string };
+  footer?: { text: string };
+}
+
+export interface CommandReplyResult extends DiscordEmbedPayload {
+  ephemeral?: boolean;
+  extraEmbeds?: DiscordEmbedPayload[];
+}
+
 export function runCommandAgainstVault(
   commandName: string,
   options: InteractionOption[],
   invoker: string,
-): { title: string; description: string; color: number } {
+): CommandReplyResult {
   const COLOR_GOLD = 0xf59e0b;
   const COLOR_GREEN = 0x16a34a;
   const COLOR_RED = 0xdc2626;
   const actor = `Discord (@${invoker})`;
+  const footer = { text: 'Project R V3.0.0 • Official Fortnite PNGs (No AI)' };
 
   switch (commandName) {
     case 'status': {
       const v = getVault();
+      const thumb = resolveCosmeticPngUrl(v.equipped.character, undefined, FORTNITE_PNGS.theScientist);
       return {
-        title: `Project R Cloud & Vault — ${formatBuildLabel(v.buildVersion)}`,
+        title: `Project R V3.0.0 — Cloud & Vault (${formatBuildLabel(v.buildVersion)})`,
         description: [
           `**Mode:** \`${v.progressionMode}\` (${formatLockerCountLabel(v)})`,
           `**V-Bucks:** \`${v.vbucks.toLocaleString()}\` | **BP Level:** \`${v.battlePassLevel.toLocaleString()}\` (\`${v.xp.toLocaleString()} XP\`)`,
-          `**Refunds:** \`${v.returnTickets}/3\` | **STW:** \`PL ${v.stwPowerLevel}\``,
+          `**Refunds:** \`${v.returnTickets}/3\` | **STW:** \`PL ${v.stwPowerLevel}\` (Twine: \`${v.stwTwinePeaksUnlocked ? 'Unlocked' : 'Locked'}\`)`,
+          `**Vault Isolation:** \`offline_vault.redb\` / \`online_vault.redb\` (\`redb 2.1\` schema v3 + \`.redb.bak\`)`,
           `**Target Device:** \`${v.targetDevice}\` (LAN Host: \`${v.lanHostIp}\`)`,
-          `**Playlist / Bots:** \`${v.playlistId}\` (\`${v.botCount}\` AI bots)`,
-          `**Game Launch Required:** \`No\` — edits sync live to Portal & Game Vault`,
+          `**Playlist / Bots:** \`${v.playlistId}\` (\`${v.botCount}\` merged C++20 BT AI bots)`,
+          `**Creative 1.0:** \`v7.00–v44.10+\` Hub (16 portals), \`WID_CreativeTool\`, 25 devices & 12-digit codes`,
+          `**Voice Relay:** Local HTTP + \`/ws/voice\` (HMAC room tokens)`,
         ].join('\n'),
         color: COLOR_GREEN,
+        thumbnail: { url: thumb },
+        footer,
       };
     }
 
@@ -204,6 +258,7 @@ export function runCommandAgainstVault(
       const setWins = optNum(options, 'wins');
       const setElims = optNum(options, 'eliminations');
       const setLevel = optNum(options, 'level');
+      const outfitPng = resolveCosmeticPngUrl(v.equipped.character, undefined, FORTNITE_PNGS.midas);
       if (setWins !== undefined || setElims !== undefined || setLevel !== undefined) {
         const updated = updateVault((draft) => {
           if (setWins !== undefined) draft.stats.wins = Math.max(0, Math.min(100000, Math.trunc(setWins)));
@@ -222,6 +277,8 @@ export function runCommandAgainstVault(
             `**Locker:** ${formatLockerCountLabel(updated)} | **STW Power Level:** \`PL ${updated.stwPowerLevel}\``,
           ].join('\n'),
           color: COLOR_GREEN,
+          thumbnail: { url: outfitPng },
+          footer,
         };
       }
       return {
@@ -234,8 +291,12 @@ export function runCommandAgainstVault(
           `**Solid Gold Peely:** \`${v.solidGoldPeelyPercent}%\` | **Scratched 8-Ball:** \`${v.scratched8BallPercent}%\``,
           `**Equipped Outfit:** \`${v.equipped.character}\``,
           `**STW Power Level:** \`PL ${v.stwPowerLevel}\` (Twine Peaks: \`${v.stwTwinePeaksUnlocked ? 'Unlocked' : 'Locked'}\`)`,
+          `**Creative Minutes:** \`${v.stats.creativeMinutes.toLocaleString()}\``,
         ].join('\n'),
         color: COLOR_GOLD,
+        thumbnail: { url: outfitPng },
+        image: { url: outfitPng },
+        footer,
       };
     }
 
@@ -244,17 +305,23 @@ export function runCommandAgainstVault(
       if (!isSupportedBuildVersion(version)) {
         return {
           title: 'Unsupported Build Version',
-          description: `Version \`${version}\` is outside supported range \`OT1 – 44.10\`.`,
+          description: `Version \`${version}\` is outside supported \`eras.toml\` range \`OT1 – 44.10+\`.`,
           color: COLOR_RED,
+          thumbnail: { url: FORTNITE_PNGS.jonesy },
+          footer,
         };
       }
       const updated = updateVault((v) => {
         v.buildVersion = version;
       }, actor);
+      const seasonPng = getSeasonPngUrl(updated.buildVersion);
       return {
         title: `Switched Active Season to ${formatBuildLabel(updated.buildVersion)}`,
-        description: 'Updated without needing the game launched. View live in the **Locker & Stats** web dashboard.',
+        description: `Synced cleanly across \`eras.toml\` (\`OT1–v44.10+\`). Creative 1.0 unlocks on \`v7.00+\`, with \`.pak\`/\`.utoc\` asset scanning ready.`,
         color: COLOR_GREEN,
+        thumbnail: { url: seasonPng },
+        image: { url: seasonPng },
+        footer,
       };
     }
 
@@ -266,15 +333,21 @@ export function runCommandAgainstVault(
           title: 'Unsupported Chapter',
           description: `Chapter \`${rawChapter}\` is outside supported range \`1 – 8\`.`,
           color: COLOR_RED,
+          thumbnail: { url: FORTNITE_PNGS.jonesy },
+          footer,
         };
       }
       const updated = updateVault((v) => {
         v.buildVersion = version;
       }, actor);
+      const chapPng = getChapterPngUrl(rawChapter);
       return {
         title: `Switched to Chapter ${Math.trunc(rawChapter)} (${formatBuildLabel(updated.buildVersion)})`,
-        description: 'Updated without needing the game launched. View live in the **Locker & Stats** web dashboard.',
+        description: `Active era updated in the vault without needing the game launched. Full \`eras.toml\` capability matrix applied.`,
         color: COLOR_GREEN,
+        thumbnail: { url: chapPng },
+        image: { url: chapPng },
+        footer,
       };
     }
 
@@ -290,9 +363,11 @@ export function runCommandAgainstVault(
         title: minutes === 0 ? 'Item Shop Lockout Cleared' : `Item Shop Locked for ${minutes}m`,
         description:
           minutes === 0
-            ? 'Shop purchases are unlocked again in the vault.'
+            ? 'Item Shop purchases are unlocked again in the vault.'
             : `Shop purchases paused until unix \`${lockoutUntil}\`.`,
         color: COLOR_GREEN,
+        thumbnail: { url: minutes === 0 ? FORTNITE_PNGS.vbucks : FORTNITE_PNGS.omega },
+        footer,
       };
     }
 
@@ -301,14 +376,18 @@ export function runCommandAgainstVault(
       if (action === 'status') {
         const v = getVault();
         return {
-          title: 'ProjectR-Launcher Queue Status',
+          title: 'ProjectR-Launcher V3.0.0 — Queue & Features',
           description: [
-            `**Version:** \`${formatBuildLabel(v.buildVersion)}\``,
-            `**Target Device:** \`${v.targetDevice}\``,
-            `**Playlist:** \`${v.playlistId}\` | **AI Bots:** \`${v.botCount}\``,
+            `**Version:** \`${formatBuildLabel(v.buildVersion)}\` | **Target Device:** \`${v.targetDevice}\``,
+            `**Playlist:** \`${v.playlistId}\` | **Merged BT AI Bots:** \`${v.botCount}\``,
             `**Queued Action:** \`${v.launcherPendingAction || 'none'}\``,
+            `**Diagnostics:** TCP/UDP preflight (\`3551\`/\`3552\`/\`3553\`/\`7777\`), FNV-1a DLL check & crash bundling`,
+            `**Updates:** Opt-in **Check for Updates** verified via \`SHA256SUMS.txt\` (no silent patching)`,
+            `**Creative 1.0:** Build-aware \`.pak\`/\`.utoc\` scanner (\`scan-creative\`) & 12-digit island codes`,
           ].join('\n'),
           color: COLOR_GOLD,
+          thumbnail: { url: FORTNITE_PNGS.battleBus },
+          footer,
         };
       }
       const playlist = optStr(options, 'playlist');
@@ -317,8 +396,10 @@ export function runCommandAgainstVault(
       if (ver && !isSupportedBuildVersion(ver)) {
         return {
           title: 'Unsupported Build Version',
-          description: `Version \`${ver}\` is outside supported range \`OT1 – 44.10\`.`,
+          description: `Version \`${ver}\` is outside supported range \`OT1 – 44.10+\`.`,
           color: COLOR_RED,
+          thumbnail: { url: FORTNITE_PNGS.battleBus },
+          footer,
         };
       }
       const updated = updateVault((v) => {
@@ -331,8 +412,10 @@ export function runCommandAgainstVault(
       }, actor);
       return {
         title: `Launcher Preset Updated: ${action}`,
-        description: `Queued \`${action}\` (Season \`${formatBuildLabel(updated.buildVersion)}\`, Playlist \`${updated.playlistId}\`, AI Bots \`${updated.botCount}\`). Saved cleanly even with game closed.`,
+        description: `Queued \`${action}\` (Season \`${formatBuildLabel(updated.buildVersion)}\`, Playlist \`${updated.playlistId}\`, AI Bots \`${updated.botCount}\`). Saved cleanly with game closed.`,
         color: COLOR_GREEN,
+        thumbnail: { url: FORTNITE_PNGS.battleBus },
+        footer,
       };
     }
 
@@ -345,13 +428,17 @@ export function runCommandAgainstVault(
           v.progressionMode = 'progression';
         }
       }, actor);
+      const thumb = resolveCosmeticPngUrl(updated.equipped.character, undefined, FORTNITE_PNGS.blackKnight);
       return {
         title: `Locker Mode Updated: ${updated.progressionMode}`,
         description:
           modeRaw === 'unlock_all'
-            ? `**Maxed Everything (OT1–v44.10, Unreleased Excluded):**\n• **Locker:** ${formatLockerCountLabel(updated)}\n• **V-Bucks:** \`1,000,000\` | **BP Level:** \`1,000\` (\`80M XP\`)\n• **STW:** \`PL 145\` (Twine Peaks + 144s) | **Refunds:** \`3/3\`\n• **Golden Peely & 8-Ball:** \`100%\``
-            : `Progression mode saved without launching Fortnite (**${updated.grantedItems.length}** tracked items).`,
+            ? `**Maxed Everything (OT1–v44.10+, Unreleased Excluded):**\n• **Locker:** ${formatLockerCountLabel(updated)}\n• **Unified Index:** 25k+ (\`br\`, \`tracks\`, \`instruments\`, \`cars\`, \`lego\`, \`legoKits\`, \`beans\`)\n• **V-Bucks:** \`1,000,000\` | **BP Level:** \`1,000\` (\`80M XP\`)\n• **STW:** \`PL 145\` (Twine Peaks + 144s) | **Refunds:** \`3/3\`\n• **Golden Peely & 8-Ball:** \`100%\``
+            : `Progression mode saved without launching Fortnite (**${updated.grantedItems.length}** tracked items, duplicate protection active).`,
         color: COLOR_GREEN,
+        thumbnail: { url: thumb },
+        image: { url: thumb },
+        footer,
       };
     }
 
@@ -360,22 +447,53 @@ export function runCommandAgainstVault(
       if (!tid || tid.length > 160) {
         return {
           title: 'Invalid Template ID',
-          description: 'Provide a valid ID such as `AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider`.',
+          description: 'Provide a valid ID such as `AthenaCharacter:CID_028_Athena_Commando_F`.',
           color: COLOR_RED,
+          thumbnail: { url: FORTNITE_PNGS.renegadeRaider },
+          footer,
         };
       }
       const result = grantVaultItem(tid, actor);
+      const itemPng = resolveCosmeticPngUrl(result.item.templateId, result.item.name, FORTNITE_PNGS.renegadeRaider);
       if (!result.ok) {
         return {
           title: `Already Owned: ${result.item.name}`,
           description: result.error || `You already own \`${result.item.templateId}\` — duplicate cosmetics cannot be granted.`,
           color: COLOR_RED,
+          thumbnail: { url: itemPng },
+          image: { url: itemPng },
+          footer,
         };
       }
       return {
         title: `Granted Cosmetic: ${result.item.name}`,
-        description: `Added \`${result.item.templateId}\` (**${result.item.category}**) to your Locker (**${result.vault.grantedItems.length}** items total). Saved immediately without needing the game open.`,
+        description: `Added \`${result.item.templateId}\` (**${result.item.category}**) to your Locker (**${result.vault.grantedItems.length}** items total).`,
         color: COLOR_GREEN,
+        thumbnail: { url: itemPng },
+        image: { url: itemPng },
+        footer,
+      };
+    }
+
+    case 'revoke': {
+      const templateId = (optStr(options, 'template_id') || '').trim();
+      if (!templateId) {
+        return {
+          title: 'Missing Template ID',
+          description: 'Provide a cosmetic `template_id` to remove.',
+          color: COLOR_RED,
+          thumbnail: { url: FORTNITE_PNGS.blackKnight },
+          footer,
+        };
+      }
+      const itemPng = resolveCosmeticPngUrl(templateId, undefined, FORTNITE_PNGS.blackKnight);
+      revokeVaultItem(templateId, actor);
+      return {
+        title: 'Cosmetic Revoked',
+        description: `Removed \`${templateId}\` from the locker.`,
+        color: COLOR_GOLD,
+        thumbnail: { url: itemPng },
+        footer,
       };
     }
 
@@ -389,6 +507,9 @@ export function runCommandAgainstVault(
         title: 'V-Bucks Balance Updated',
         description: `Balance set to **${updated.vbucks.toLocaleString()} V-Bucks** without launching the game.`,
         color: COLOR_GREEN,
+        thumbnail: { url: FORTNITE_PNGS.vbucks },
+        image: { url: FORTNITE_PNGS.vbucks },
+        footer,
       };
     }
 
@@ -404,23 +525,50 @@ export function runCommandAgainstVault(
       }, actor);
       const label = skin === '8ball' ? 'Scratched 8-Ball' : 'Solid Gold Peely';
       const levelNote = skin === 'peely' ? ` (Level \`${Math.trunc((pct * 350) / 100)}/350\`)` : '';
+      const skinPng = skin === '8ball' ? FORTNITE_PNGS.eightBall : FORTNITE_PNGS.agentPeely;
       return {
         title: `${label} Updated`,
         description: `Set **${label}** to **${pct}%**${levelNote}. Current V-Bucks: \`${updated.vbucks.toLocaleString()}\`.`,
         color: COLOR_GREEN,
+        thumbnail: { url: skinPng },
+        image: { url: skinPng },
+        footer,
       };
     }
 
-    case 'shop': {
-      const rotate = optBool(options, 'rotate') ?? false;
-      const v = rotate ? rotateVaultShop(actor) : getVault();
-      const lines = v.shopOffers.map(
-        (o) => `• **${o.title}** (${o.section}) — \`${o.priceVbucks} V-Bucks\``,
-      );
+    case 'shop':
+    case 'shop-rotate': {
+      const isRotate = commandName === 'shop-rotate' || (optBool(options, 'rotate') ?? false);
+      const v = isRotate ? rotateVaultShop(actor) : getVault();
+      const lines = v.shopOffers.map((o) => {
+        const owned =
+          v.progressionMode === 'unlock_all' ||
+          v.grantedItems.some((item) => item.templateId.toLowerCase() === o.templateId.toLowerCase());
+        return `• **${o.title}** (${o.section}) — \`${o.priceVbucks} V-Bucks\`${owned ? ' · **Owned**' : ''}`;
+      });
+      const extraEmbeds: DiscordEmbedPayload[] = v.shopOffers.slice(0, 8).map((o) => {
+        const owned =
+          v.progressionMode === 'unlock_all' ||
+          v.grantedItems.some((item) => item.templateId.toLowerCase() === o.templateId.toLowerCase());
+        return {
+          title: `${o.title} (${o.rarity})`,
+          description: `${o.section} • ${o.category} • **${owned ? 'Owned (Duplicate Blocked)' : `${o.priceVbucks} V-Bucks`}**`,
+          color: owned ? COLOR_GREEN : COLOR_GOLD,
+          thumbnail: { url: resolveCosmeticPngUrl(o.templateId, o.title, FORTNITE_PNGS.vbucks) },
+        };
+      });
       return {
-        title: rotate ? 'ProjectR-ShopAI Rotated' : 'ProjectR-ShopAI 24h Item Shop',
-        description: `${lines.join('\n')}\n\nOpen the web **Locker & Stats** tab to buy items with your **${v.vbucks.toLocaleString()}** offline V-Bucks.`,
-        color: COLOR_GOLD,
+        title: isRotate ? 'ProjectR-ShopAI Rotated (24h Deduplicated)' : 'ProjectR-ShopAI 24h Item Shop',
+        description: [
+          `**Rotation:** \`${v.shopRotationId}\` • **Offers:** \`${v.shopOffers.length}\` unique items`,
+          `**V-Bucks Balance:** \`${v.vbucks.toLocaleString()}\``,
+          '',
+          ...lines,
+        ].join('\n'),
+        color: isRotate ? COLOR_GREEN : COLOR_GOLD,
+        thumbnail: { url: FORTNITE_PNGS.vbucks },
+        footer,
+        extraEmbeds,
       };
     }
 
@@ -431,21 +579,48 @@ export function runCommandAgainstVault(
       );
       return {
         title: `Save the World — Power Level ${v.stwPowerLevel}`,
-        description: `Twine Peaks & 144 Schematics Unlocked:\n\n${lines.join('\n')}`,
+        description: [
+          `**Twine Peaks & 144 Schematics:** \`${v.stwTwinePeaksUnlocked ? 'Unlocked' : 'Locked'}\``,
+          `**STW Runtime:** Self-hosted \`stw_runtime.cpp\` + UDP match telemetry`,
+          '',
+          ...lines,
+        ].join('\n'),
         color: COLOR_GOLD,
+        thumbnail: { url: FORTNITE_PNGS.roseTeamLeader },
+        image: { url: FORTNITE_PNGS.roseTeamLeader },
+        footer,
+        extraEmbeds: [
+          {
+            title: 'Founder Loadout & Storm Shield',
+            description: `Active V-Bucks: **${v.vbucks.toLocaleString()}** • Completed STW Missions: **${v.stats.stwMissionsCompleted}**`,
+            color: COLOR_GOLD,
+            thumbnail: { url: FORTNITE_PNGS.warpaint },
+          },
+          {
+            title: 'Homebase Support — Robo-Ray & Lok-Bot',
+            description: 'Mission Alerts, Storm King, and Daily Quests active via `ProjectR-Backend` (`127.0.0.1:3551`).',
+            color: COLOR_GREEN,
+            thumbnail: { url: FORTNITE_PNGS.roboRay },
+          },
+        ],
       };
     }
 
     case 'shield': {
       const v = getVault();
       return {
-        title: 'ProjectR-Shield Isolation Status',
+        title: 'ProjectR-Shield & Vault Isolation Status',
         description: [
           '**Loopback Isolation:** `true` (Admin API locked to `127.0.0.1:3553`)',
+          '**Database Isolation:** `offline_vault.redb` vs `online_vault.redb` (`redb 2.1` v3 + `.redb.bak` backups)',
+          '**Voice Relay Security:** Local HTTP + `/ws/voice` with HMAC-SHA256 room tokens & mute/deafen checks',
+          '**DLL Hardening:** Static `/MT` runtime, FNV-1a integrity verification & SHA-256 update checks',
           `**Active Device:** \`${v.targetDevice}\` (LAN Host: \`${v.lanHostIp}\`)`,
-          '**Cloud Locker Sync:** Active without launching Fortnite client',
         ].join('\n'),
         color: COLOR_GREEN,
+        thumbnail: { url: FORTNITE_PNGS.blackShield },
+        image: { url: FORTNITE_PNGS.blackShield },
+        footer,
       };
     }
 
@@ -455,8 +630,10 @@ export function runCommandAgainstVault(
       if (!device) {
         return {
           title: 'Unsupported Platform',
-          description: `Unknown target device \`${rawDev}\`.`,
+          description: `Unknown target device \`${rawDev}\`. Supported: Windows, Mac, Linux, Steam Deck, Chromebook (Crostini), Xbox Dev Mode, PS5 (Itemzflow loose-folder).`,
           color: COLOR_RED,
+          thumbnail: { url: FORTNITE_PNGS.jonesy },
+          footer,
         };
       }
       const hostIp = (optStr(options, 'host_ip') || '').trim();
@@ -465,6 +642,8 @@ export function runCommandAgainstVault(
           title: 'Invalid LAN Host IP',
           description: 'Use a private IPv4 LAN address (`192.168.x.x`, `10.x.x.x`, `172.16–31.x.x`, or `127.0.0.1`).',
           color: COLOR_RED,
+          thumbnail: { url: getPlatformPngUrl(device) },
+          footer,
         };
       }
       const updated = updateVault((v) => {
@@ -474,8 +653,11 @@ export function runCommandAgainstVault(
       const effectiveIp = updated.lanHostIp || '127.0.0.1';
       const ps5Note =
         device === 'ps5_jailbroken'
-          ? '\n**PS5 .pkg Fix:** Launch the unpacked decrypted folder via **Itemzflow + etaHEN/kstuff** (no `.pkg`).'
-          : '';
+          ? '\n**PS5 `CE-100028-1` Fix:** Launch the unpacked decrypted folder via **Itemzflow + etaHEN/kstuff** (no `.pkg`).'
+          : device === 'chromebook' || device === 'linux_desktop' || device === 'handheld_linux'
+            ? '\n**Linux / Chromebook Note:** Auto-detects `proton`/`wine`/`wine64` with `WINEDLLOVERRIDES="winhttp=n,b"`.'
+            : '';
+      const platPng = getPlatformPngUrl(updated.targetDevice);
       return {
         title: `Target Hardware Updated: ${updated.targetDevice}`,
         description: [
@@ -490,22 +672,34 @@ export function runCommandAgainstVault(
           .filter(Boolean)
           .join('\n'),
         color: COLOR_GREEN,
+        thumbnail: { url: platPng },
+        image: { url: platPng },
+        footer,
       };
     }
 
     case 'presets': {
       const v = getVault();
+      const slots: Array<{ label: string; id: string; fallback: string }> = [
+        { label: 'Outfit', id: v.equipped.character, fallback: FORTNITE_PNGS.midas },
+        { label: 'Back Bling', id: v.equipped.backpack, fallback: FORTNITE_PNGS.blackShield },
+        { label: 'Pickaxe', id: v.equipped.pickaxe, fallback: FORTNITE_PNGS.reaperScythe },
+        { label: 'Glider', id: v.equipped.glider, fallback: FORTNITE_PNGS.mako },
+        { label: 'Emote', id: v.equipped.emote, fallback: FORTNITE_PNGS.takeTheL },
+        { label: 'Wrap', id: v.equipped.wrap, fallback: FORTNITE_PNGS.midasMemory },
+      ];
       return {
         title: `BR Locker Presets — ${v.displayName}`,
-        description: [
-          `**Outfit:** \`${v.equipped.character}\``,
-          `**Back Bling:** \`${v.equipped.backpack}\``,
-          `**Pickaxe:** \`${v.equipped.pickaxe}\``,
-          `**Glider:** \`${v.equipped.glider}\``,
-          `**Emote:** \`${v.equipped.emote}\``,
-          `**Wrap:** \`${v.equipped.wrap}\``,
-        ].join('\n'),
+        description: slots.map((s) => `**${s.label}:** \`${s.id}\``).join('\n'),
         color: COLOR_GOLD,
+        thumbnail: { url: resolveCosmeticPngUrl(v.equipped.character, undefined, FORTNITE_PNGS.midas) },
+        footer,
+        extraEmbeds: slots.map((s) => ({
+          title: s.label,
+          description: `\`${s.id}\``,
+          color: COLOR_GOLD,
+          thumbnail: { url: resolveCosmeticPngUrl(s.id, undefined, s.fallback) },
+        })),
       };
     }
 
@@ -517,8 +711,12 @@ export function runCommandAgainstVault(
           `**Twine Peaks:** \`${v.stwTwinePeaksUnlocked ? 'Unlocked' : 'Locked'}\``,
           `**Completed Missions:** \`${v.stats.stwMissionsCompleted.toLocaleString()}\``,
           `**Tracked Vault Items:** \`${v.grantedItems.length.toLocaleString()}\` | **V-Bucks:** \`${v.vbucks.toLocaleString()}\``,
+          `**Active Vault:** \`offline_vault.redb\` / \`online_vault.redb\` (\`redb 2.1\`)`,
         ].join('\n'),
         color: COLOR_GOLD,
+        thumbnail: { url: FORTNITE_PNGS.skirmish },
+        image: { url: FORTNITE_PNGS.skirmish },
+        footer,
       };
     }
 
@@ -527,8 +725,11 @@ export function runCommandAgainstVault(
       const v = getVault();
       return {
         title: `Save the World Claim (${claimType})`,
-        description: `Checked pending \`${claimType}\` STW rewards at **PL ${v.stwPowerLevel}**. Connect \`ProjectR-Backend\` on port \`3551\` to claim live mission alerts and caches.`,
+        description: `Checked pending \`${claimType}\` STW rewards at **PL ${v.stwPowerLevel}**. Connect \`ProjectR-Backend\` on port \`3551\` to claim live mission alerts, daily rewards, and caches.`,
         color: COLOR_GOLD,
+        thumbnail: { url: FORTNITE_PNGS.vbucks },
+        image: { url: FORTNITE_PNGS.vbucks },
+        footer,
       };
     }
 
@@ -537,8 +738,14 @@ export function runCommandAgainstVault(
       const v = getVault();
       return {
         title: `Save the World Shop (${action})`,
-        description: `**V-Bucks Balance:** \`${v.vbucks.toLocaleString()}\` | **Active Catalog Offers:** \`${v.shopOffers.length}\``,
+        description: [
+          `**V-Bucks Balance:** \`${v.vbucks.toLocaleString()}\` | **Active Catalog Offers:** \`${v.shopOffers.length}\``,
+          `**Llama / Event Store:** Backed by \`ProjectR-Backend\` (\`127.0.0.1:3551\`) with duplicate protection.`,
+        ].join('\n'),
         color: COLOR_GOLD,
+        thumbnail: { url: FORTNITE_PNGS.warpaint },
+        image: { url: FORTNITE_PNGS.vbucks },
+        footer,
       };
     }
 
@@ -556,6 +763,192 @@ export function runCommandAgainstVault(
           ...missions,
         ].join('\n'),
         color: COLOR_GREEN,
+        thumbnail: { url: FORTNITE_PNGS.lokBot },
+        image: { url: FORTNITE_PNGS.foundersGlider },
+        footer,
+      };
+    }
+
+    case 'sites': {
+      return {
+        title: 'Project R V3.0.0 — Static Sites & Releases',
+        description: [
+          '**Online Site (Static Host):** https://sssssssfhhtgrfeg.github.io/Project-RV1/',
+          '**Offline Standalone Site:** https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/',
+          '**GitHub Repository & Releases:** https://github.com/sssssssfhhtgrfeg/Project-RV1',
+          '',
+          '*Both sites are pure static GitHub Pages builds — zero backend hosting required.*',
+        ].join('\n'),
+        color: COLOR_GREEN,
+        thumbnail: { url: FORTNITE_PNGS.briteBomber },
+        image: { url: FORTNITE_PNGS.battleBus },
+        footer,
+      };
+    }
+
+    case 'dataminer': {
+      const kr = loadKeyring();
+      const tl = loadTimelineOverrides();
+      const hw = getHardwareProfile();
+      const mainSet = !/^0+$/.test(kr.main_key);
+      const dynCount = Object.keys(kr.dynamic_keys).length;
+      const evCount = Object.keys(tl.events).length;
+      return {
+        title: 'V3.0.0 Dataminer & Showcase Studio',
+        description: [
+          `**Hardware Tier:** \`${hw.tier}\` (${hw.platform}, ${hw.cpu_cores} cores)`,
+          `**Main AES Key:** \`${mainSet ? 'Configured' : 'Unset'}\` | **Dynamic Pak Keys:** \`${dynCount}\``,
+          `**Timeline Event Overrides:** \`${evCount}\` | **Playlist Override:** \`${tl.active_playlist_override || 'None'}\``,
+          `**In-Game Reflection (C++20 SEH-safe):** \`!give\`, \`!skin\`, \`!emote\`, \`!event\`, \`!freeze\`, \`!freecam\`, \`!god\`, \`!dump\``,
+          `**Patch Watcher:** \`python3 scripts/watch_new_season.py --paks-dir "<Paks>"\``,
+          `**AES Hot-Reload:** \`POST /api/admin/aes/reload\` (zero restart)`,
+        ].join('\n'),
+        color: COLOR_GOLD,
+        thumbnail: { url: FORTNITE_PNGS.theScientist },
+        image: { url: FORTNITE_PNGS.theScientist },
+        footer,
+      };
+    }
+
+    case 'event': {
+      const eventName = (optStr(options, 'name') || '').trim();
+      const active = optBool(options, 'active') ?? true;
+      if (!eventName || !/^[A-Za-z0-9_.-]{2,80}$/.test(eventName)) {
+        return {
+          title: 'Invalid Event Name',
+          description:
+            'Event name must be 2–80 characters (letters, digits, `_`, `.`, `-`). Examples: `Event_TheEnd_BlackHole`, `Event_Device_Doomsday`, `Event_Galactus_NexusWar`, `Event_BigBang_Multiverse`, `Event_Winterfest_Blizzard`.',
+          color: COLOR_RED,
+          thumbnail: { url: FORTNITE_PNGS.theFoundation },
+          footer,
+        };
+      }
+      const overrides = loadTimelineOverrides();
+      overrides.events[eventName] = {
+        event_name: eventName,
+        active,
+        active_since: active ? new Date().toISOString() : null,
+        active_until: active ? new Date(Date.now() + 86400000 * 7).toISOString() : null,
+      };
+      saveTimelineOverrides(overrides);
+      const evPng = getEventPngUrl(eventName);
+      return {
+        title: `Event ${active ? 'Activated' : 'Deactivated'}`,
+        description: `Timeline flag \`${eventName}\` is now **${active ? 'ACTIVE' : 'INACTIVE'}** on \`/fortnite/api/calendar/v1/timeline\`.`,
+        color: active ? COLOR_GREEN : COLOR_GOLD,
+        thumbnail: { url: evPng },
+        image: { url: evPng },
+        footer,
+      };
+    }
+
+    case 'playlist': {
+      const raw = (optStr(options, 'playlist_id') || '').trim();
+      const clear = raw.toLowerCase() === 'clear';
+      if (!clear && (!raw || !/^[A-Za-z0-9_.-]{2,80}$/.test(raw))) {
+        return {
+          title: 'Invalid Playlist ID',
+          description: 'Provide a valid playlist ID (2–80 safe chars) or `clear`. Supports BR Solos/Duos/Trios/Squads, Zero Build, Reload, OG, Blitz, and Creative 1.0.',
+          color: COLOR_RED,
+          thumbnail: { url: FORTNITE_PNGS.soloUmbrella },
+          footer,
+        };
+      }
+      const overrides = loadTimelineOverrides();
+      overrides.active_playlist_override = clear ? null : raw;
+      saveTimelineOverrides(overrides);
+      return {
+        title: clear ? 'Playlist Override Cleared' : 'Playlist Override Updated',
+        description: clear
+          ? 'Active playlist override removed from timeline config.'
+          : `Active playlist override set to \`${raw}\`.`,
+        color: COLOR_GREEN,
+        thumbnail: { url: FORTNITE_PNGS.soloUmbrella },
+        image: { url: FORTNITE_PNGS.soloUmbrella },
+        footer,
+      };
+    }
+
+    case 'owner': {
+      const action = (optStr(options, 'action') || 'overview').toLowerCase();
+      if (action === 'sync') {
+        syncVaultAthenaFile();
+        return {
+          title: 'Owner Sync Complete',
+          description: `Regenerated \`athena_profile.json\` from the active vault (${getVault().grantedItems.length} cosmetics).`,
+          color: COLOR_GREEN,
+          thumbnail: { url: FORTNITE_PNGS.midas },
+          footer,
+          ephemeral: true,
+        };
+      }
+      if (action === 'clear-events') {
+        saveTimelineOverrides({ events: {}, active_playlist_override: null });
+        return {
+          title: 'Owner Timeline Reset',
+          description: 'Cleared all calendar event flags and playlist overrides.',
+          color: COLOR_GOLD,
+          thumbnail: { url: FORTNITE_PNGS.theFoundation },
+          footer,
+          ephemeral: true,
+        };
+      }
+      if (action === 'lift-lockout') {
+        updateVault((draft) => {
+          draft.shopLockoutUntil = 0;
+        }, actor);
+        return {
+          title: 'Shop Lockout Lifted',
+          description: 'Item Shop purchases are unlocked.',
+          color: COLOR_GREEN,
+          thumbnail: { url: FORTNITE_PNGS.vbucks },
+          footer,
+          ephemeral: true,
+        };
+      }
+      if (action === 'mode-unlock') {
+        updateVault((draft) => {
+          applyUnlockAllMax(draft);
+        }, actor);
+        return {
+          title: 'Mode Switched: Unlock All',
+          description: 'Vault set to Unlock All with max stats, STW PL 145, and 1,000,000 V-Bucks.',
+          color: COLOR_GREEN,
+          thumbnail: { url: FORTNITE_PNGS.midas },
+          footer,
+          ephemeral: true,
+        };
+      }
+      if (action === 'mode-progress') {
+        updateVault((draft) => {
+          draft.progressionMode = 'progression';
+        }, actor);
+        return {
+          title: 'Mode Switched: Progression',
+          description: 'Vault set to Progression mode.',
+          color: COLOR_GOLD,
+          thumbnail: { url: FORTNITE_PNGS.blackKnight },
+          footer,
+          ephemeral: true,
+        };
+      }
+      const v = getVault();
+      const kr = loadKeyring();
+      const tl = loadTimelineOverrides();
+      const locked = Boolean(v.shopLockoutUntil && v.shopLockoutUntil > Math.floor(Date.now() / 1000));
+      return {
+        title: 'Owner Private Overview',
+        description: [
+          `**Build:** \`${formatBuildLabel(v.buildVersion)}\` | **Mode:** \`${v.progressionMode}\``,
+          `**V-Bucks:** \`${v.vbucks.toLocaleString()}\` | **Locker:** \`${v.grantedItems.length}\` | **Shop:** \`${locked ? 'LOCKED' : 'Open'}\``,
+          `**Main AES:** \`${/^0+$/.test(kr.main_key) ? 'Unset' : 'Configured'}\` | **Dynamic Keys:** \`${Object.keys(kr.dynamic_keys).length}\``,
+          `**Timeline Events:** \`${Object.keys(tl.events).length}\` | **Playlist Override:** \`${tl.active_playlist_override || 'None'}\``,
+          `**Gateway Handled:** \`${gatewayStatus.handledInteractions}\``,
+        ].join('\n'),
+        color: COLOR_GREEN,
+        thumbnail: { url: FORTNITE_PNGS.midas },
+        footer,
+        ephemeral: true,
       };
     }
 
@@ -564,6 +957,8 @@ export function runCommandAgainstVault(
         title: 'Unknown Command',
         description: `Unrecognized slash command \`/${commandName}\`.`,
         color: COLOR_RED,
+        thumbnail: { url: FORTNITE_PNGS.jonesy },
+        footer,
       };
   }
 }
@@ -674,6 +1069,32 @@ export function startDiscordBotGateway(token: string) {
           const invoker = memberObj.user?.username || rootUser.username || 'DiscordUser';
 
           const commandName = cmdData.name || '';
+          if (
+            isOwnerOnlyCommand(commandName) &&
+            !isStrictOwnerDiscordUser({ member: memberObj, user: rootUser })
+          ) {
+            gatewayStatus.handledInteractions += 1;
+            void fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                type: 4,
+                data: {
+                  flags: 64,
+                  embeds: [
+                    {
+                      title: 'Owner Only',
+                      description: `\`/${commandName}\` is restricted to the configured bot owner (\`DISCORD_OWNER_ID\` / \`PROJECTR_DEV_DISCORD_IDS\`).`,
+                      color: 0xdc2626,
+                    },
+                  ],
+                },
+              }),
+            }).catch((err) => {
+              console.warn('Owner denial callback error:', err instanceof Error ? err.message : err);
+            });
+            return;
+          }
           if (
             isMutatingAdminCommand(commandName, options) &&
             !isAuthorizedDiscordAdmin({ member: memberObj, user: rootUser })
@@ -797,9 +1218,12 @@ export function startDiscordBotGateway(token: string) {
                       ]
                         .filter(Boolean)
                         .join('\n'),
+                      thumbnail: {
+                        url: resolveCosmeticPngUrl(v.equipped.character, undefined, FORTNITE_PNGS.midas),
+                      },
                       image: { url: `attachment://${summary.filename}` },
                       footer: {
-                        text: `Generated by Project R • AK47 × Fortnite.gg • ${summary.elapsedMs}ms (${summary.cacheHits} cached)`,
+                        text: `Project R V3.0.0 • Official Fortnite PNGs (No AI) • ${summary.elapsedMs}ms (${summary.cacheHits} cached)`,
                       },
                     },
                   ],
@@ -856,7 +1280,7 @@ export function startDiscordBotGateway(token: string) {
               ).catch(() => {});
             });
           } else {
-            const embed = runCommandAgainstVault(cmdData.name || '', options, invoker);
+            const { ephemeral, extraEmbeds, ...embed } = runCommandAgainstVault(cmdData.name || '', options, invoker);
             gatewayStatus.handledInteractions += 1;
 
             void fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
@@ -865,7 +1289,8 @@ export function startDiscordBotGateway(token: string) {
               body: JSON.stringify({
                 type: 4,
                 data: {
-                  embeds: [embed],
+                  ...(ephemeral ? { flags: 64 } : {}),
+                  embeds: [embed, ...(extraEmbeds || [])].slice(0, 10),
                 },
               }),
             }).catch((err) => {

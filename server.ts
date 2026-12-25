@@ -325,14 +325,14 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'grant',
-    description: 'Grant a Fortnite cosmetic or item template ID to your offline locker',
+    description: 'Grant a Fortnite cosmetic ID to your locker (shows real Fortnite PNG)',
     type: 1,
     category: 'Game & Locker',
-    example: '/grant template_id:AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider',
+    example: '/grant template_id:AthenaCharacter:CID_028_Athena_Commando_F',
     options: [
       {
         name: 'template_id',
-        description: 'Example: AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider',
+        description: 'Example: AthenaCharacter:CID_028_Athena_Commando_F',
         type: 3,
         required: true,
       },
@@ -384,14 +384,14 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'shop',
-    description: "View today's 24h ProjectR-ShopAI rotation or force a refresh",
+    description: 'View 24h Item Shop rotation with real Fortnite PNGs or force refresh',
     type: 1,
     category: 'Shop & STW',
     example: '/shop rotate:True',
     options: [
       {
         name: 'rotate',
-        description: 'Force a new 24h AI Item Shop rotation',
+        description: 'Force a new deduplicated 24h Item Shop rotation',
         type: 5,
         required: false,
       },
@@ -399,14 +399,14 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'stw',
-    description: 'List playable Save the World missions (Stonewood through Twine Peaks PL 145)',
+    description: 'List Save the World missions (PL 145) with real Fortnite PNGs',
     type: 1,
     category: 'Shop & STW',
     example: '/stw',
   },
   {
     name: 'shield',
-    description: 'Inspect ProjectR-Shield integrity and loopback endpoint bindings',
+    description: 'Inspect V3.0.0 Shield, redb 2.1 vault isolation, and /ws/voice status',
     type: 1,
     category: 'Diagnostics',
     example: '/shield',
@@ -445,21 +445,21 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'presets',
-    description: 'Shows your BR locker presets.',
+    description: 'Show your BR locker presets with real Fortnite PNG previews',
     type: 1,
     category: 'Game & Locker',
     example: '/presets',
   },
   {
     name: 'backpack',
-    description: 'Shows your STW backpack inventory.',
+    description: 'Show your STW backpack inventory & redb 2.1 vault status (real PNG)',
     type: 1,
     category: 'Shop & STW',
     example: '/backpack',
   },
   {
     name: 'claim',
-    description: 'Claim STW rewards, mission alerts, or reward caches',
+    description: 'Claim STW rewards, mission alerts, or caches (real Fortnite PNG)',
     type: 1,
     category: 'Shop & STW',
     example: '/claim type:all',
@@ -479,7 +479,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'stwshop',
-    description: 'Save the World daily shop and purchases',
+    description: 'Save the World daily shop with real Fortnite PNGs',
     type: 1,
     category: 'Shop & STW',
     example: '/stwshop action:view',
@@ -498,7 +498,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'stw-quests',
-    description: 'Save the World quest log and details',
+    description: 'Save the World quest log & details with real Fortnite PNGs',
     type: 1,
     category: 'Shop & STW',
     example: '/stw-quests mode:view',
@@ -511,6 +511,101 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
         choices: [
           { name: 'View Quest Log', value: 'view' },
           { name: 'Quest Details', value: 'detail' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'sites',
+    description: 'Static Online Site, Offline Standalone Site, and GitHub release links',
+    type: 1,
+    category: 'Launcher',
+    example: '/sites',
+  },
+  {
+    name: 'dataminer',
+    description: 'Check V3.0.0 dataminer keyring, timeline overrides, and hardware profile',
+    type: 1,
+    category: 'Diagnostics',
+    example: '/dataminer',
+  },
+  {
+    name: 'shop-rotate',
+    description: 'Force a fresh deduplicated 24h Item Shop rotation (Admin)',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/shop-rotate',
+  },
+  {
+    name: 'revoke',
+    description: 'Remove a cosmetic template ID from the locker (Admin)',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/revoke template_id:CID_028_Athena_Commando_F_RenegadeRaider',
+    options: [
+      {
+        name: 'template_id',
+        description: 'Cosmetic template ID to remove',
+        type: 3,
+        required: true,
+      },
+    ],
+  },
+  {
+    name: 'event',
+    description: 'Toggle a calendar timeline event flag on or off (Admin)',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/event name:Event_Winterfest active:true',
+    options: [
+      {
+        name: 'name',
+        description: 'Event flag name (letters, digits, _, ., -)',
+        type: 3,
+        required: true,
+      },
+      {
+        name: 'active',
+        description: 'Enable or disable the event',
+        type: 5,
+        required: true,
+      },
+    ],
+  },
+  {
+    name: 'playlist',
+    description: 'Override or clear the active playlist in timeline config (Admin)',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/playlist playlist_id:Playlist_DefaultSolo',
+    options: [
+      {
+        name: 'playlist_id',
+        description: 'Playlist ID, or "clear" to remove override',
+        type: 3,
+        required: true,
+      },
+    ],
+  },
+  {
+    name: 'owner',
+    description: 'Owner-only private control command (ephemeral response)',
+    type: 1,
+    category: 'Diagnostics',
+    example: '/owner action:overview',
+    options: [
+      {
+        name: 'action',
+        description: 'Owner action to run privately',
+        type: 3,
+        required: true,
+        choices: [
+          { name: 'Private Overview', value: 'overview' },
+          { name: 'Sync athena_profile.json', value: 'sync' },
+          { name: 'Clear Timeline Events', value: 'clear-events' },
+          { name: 'Lift Shop Lockout', value: 'lift-lockout' },
+          { name: 'Mode: Unlock All', value: 'mode-unlock' },
+          { name: 'Mode: Progression', value: 'mode-progress' },
         ],
       },
     ],
@@ -626,6 +721,7 @@ const BASE_COOKIE_OPTIONS = {
   httpOnly: true,
   secure: true,
   sameSite: 'none' as const,
+  partitioned: true,
   path: '/',
 };
 
@@ -633,6 +729,7 @@ const STATE_COOKIE_BASE = {
   httpOnly: true,
   secure: true,
   sameSite: 'none' as const,
+  partitioned: true,
   path: '/',
 };
 

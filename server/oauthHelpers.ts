@@ -42,8 +42,22 @@ export const STATE_COOKIE_NAME = 'oauth_state_nonce';
 export const SESSION_COOKIE_NAME = 'oauth_session';
 
 export function getAppUrl(): string {
-  const raw = process.env['APP_URL'] || 'http://127.0.0.1:3000';
-  return raw.replace(/\/+$/, '');
+  let raw = (process.env['APP_URL'] || 'http://127.0.0.1:3000').trim();
+  try {
+    let parsed = new URL(raw);
+    if (
+      (parsed.hostname === 'www.google.com' || parsed.hostname === 'google.com') &&
+      parsed.pathname === '/url'
+    ) {
+      const target = parsed.searchParams.get('q') || parsed.searchParams.get('url');
+      if (target) {
+        parsed = new URL(target.trim());
+      }
+    }
+    return parsed.origin;
+  } catch {
+    return raw.replace(/\/+$/, '');
+  }
 }
 
 export function getExpectedOrigin(): string {

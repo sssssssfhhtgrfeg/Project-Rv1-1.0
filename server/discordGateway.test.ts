@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
   isAuthorizedDiscordAdmin,
   isMutatingAdminCommand,
+  isOwnerOnlyCommand,
+  isStrictOwnerDiscordUser,
   mapChapterToBuildVersion,
   runCommandAgainstVault,
 } from './discordGateway.ts';
@@ -93,6 +95,11 @@ test('isMutatingAdminCommand flags mutating commands and locker mode toggles onl
   assert.equal(isMutatingAdminCommand('platform', []), true);
   assert.equal(isMutatingAdminCommand('locker', [{ name: 'mode', value: 'unlock_all' }]), true);
   assert.equal(isMutatingAdminCommand('locker', [{ name: 'theme', value: 'ak47' }]), false);
+  assert.equal(isMutatingAdminCommand('revoke', []), true);
+  assert.equal(isMutatingAdminCommand('shop-rotate', []), true);
+  assert.equal(isMutatingAdminCommand('event', []), true);
+  assert.equal(isMutatingAdminCommand('playlist', []), true);
+  assert.equal(isMutatingAdminCommand('owner', []), true);
   assert.equal(isMutatingAdminCommand('status', []), false);
   assert.equal(isMutatingAdminCommand('shop', []), false);
   assert.equal(isMutatingAdminCommand('presets', []), false);
@@ -100,6 +107,8 @@ test('isMutatingAdminCommand flags mutating commands and locker mode toggles onl
   assert.equal(isMutatingAdminCommand('claim', []), false);
   assert.equal(isMutatingAdminCommand('stwshop', []), false);
   assert.equal(isMutatingAdminCommand('stw-quests', []), false);
+  assert.equal(isMutatingAdminCommand('sites', []), false);
+  assert.equal(isMutatingAdminCommand('dataminer', []), false);
 });
 
 test('runCommandAgainstVault handles presets, backpack, claim, stwshop, and stw-quests', () => {
@@ -147,4 +156,124 @@ test('vaultStore validation helpers accept valid builds, LAN IPs, and device ali
   assert.equal(normalizeDeviceId('ps5'), 'ps5_jailbroken');
   assert.equal(normalizeDeviceId('crostini'), 'chromebook');
   assert.equal(normalizeDeviceId('unknown_toaster'), null);
+});
+
+test('isOwnerOnlyCommand and isStrictOwnerDiscordUser enforce strict owner allowlist', () => {
+  assert.equal(isOwnerOnlyCommand('owner'), true);
+  assert.equal(isOwnerOnlyCommand('sites'), false);
+  assert.equal(isOwnerOnlyCommand('shop-rotate'), false);
+
+  const emptyEnv = {} as NodeJS.ProcessEnv;
+  assert.equal(
+    isStrictOwnerDiscordUser({ member: { permissions: '8', user: { id: '555' } } }, emptyEnv),
+    false,
+  );
+
+  const ownerEnv = { DISCORD_OWNER_ID: '123456789' } as NodeJS.ProcessEnv;
+  assert.equal(
+    isStrictOwnerDiscordUser({ member: { permissions: '0', user: { id: '123456789' } } }, ownerEnv),
+    true,
+  );
+  // Even guild ADMINISTRATOR cannot run /owner if their ID does not match allowlist.
+  assert.equal(
+    isStrictOwnerDiscordUser({ member: { permissions: '8', user: { id: '999999999' } } }, ownerEnv),
+    false,
+  );
+
+  const devListEnv = { PROJECTR_DEV_DISCORD_IDS: '111, 222' } as NodeJS.ProcessEnv;
+  assert.equal(isStrictOwnerDiscordUser({ user: { id: '222' } }, devListEnv), true);
+  assert.equal(
+    isStrictOwnerDiscordUser({ member: { permissions: '8', user: { id: '333' } } }, devListEnv),
+    false,
+  );
+});
+
+test('runCommandAgainstVault handles sites, dataminer, owner overview, and input validation', () => {
+  const sites = runCommandAgainstVault('sites', [], 'tester');
+  assert.match(sites.title, /Static Sites & Releases/);
+  assert.match(sites.description, /sssssssfhhtgrfeg\.github\.io\/Project-RV1\//);
+  assert.match(sites.description, /sssssssfhhtgrfeg\.github\.io\/Project-RV1\/offline\//);
+  assert.doesNotMatch(sites.description, /\/dev\b|ais-dev|DevCommandCenter/i);
+
+  const dataminer = runCommandAgainstVault('dataminer', [], 'tester');
+  assert.match(dataminer.title, /Dataminer & Showcase Studio/);
+  assert.match(dataminer.description, /Main AES Key:/);
+
+  const ownerOverview = runCommandAgainstVault('owner', [{ name: 'action', value: 'overview' }], 'owner');
+  assert.equal(ownerOverview.ephemeral, true);
+  assert.match(ownerOverview.title, /Owner Private Overview/);
+  assert.doesNotMatch(ownerOverview.description, /\/dev\b|ais-dev/i);
+
+  const badEvent = runCommandAgainstVault(
+    'event',
+    [
+      { name: 'name', value: '../bad' },
+      { name: 'active', value: true },
+    ],
+    'tester',
+  );
+  assert.equal(badEvent.title, 'Invalid Event Name');
+
+  const badPlaylist = runCommandAgainstVault(
+    'playlist',
+    [{ name: 'playlist_id', value: 'bad playlist!' }],
+    'tester',
+  );
+  assert.equal(badPlaylist.title, 'Invalid Playlist ID');
+});
+
+test('all Discord commands return real official Fortnite PNG thumbnails with zero /dev leaks', async () => {
+  const { FORTNITE_PNGS, resolveCosmeticPngUrl } = await import('./fortniteAssets.ts');
+
+  const commandsToCheck: Array<[string, Array<{ name: string; value?: string | number | boolean }>]> = [
+    ['status', []],
+    ['stats', []],
+    ['season', [{ name: 'version', value: 'invalid' }]],
+    ['chapter', [{ name: 'number', value: 99 }]],
+    ['launcher', [{ name: 'action', value: 'status' }]],
+    ['grant', [{ name: 'template_id', value: '' }]],
+    ['revoke', [{ name: 'template_id', value: '' }]],
+    ['shop', [{ name: 'rotate', value: false }]],
+    ['stw', []],
+    ['shield', []],
+    ['platform', [{ name: 'device', value: 'invalid_device' }]],
+    ['presets', []],
+    ['backpack', []],
+    ['claim', [{ name: 'type', value: 'all' }]],
+    ['stwshop', [{ name: 'action', value: 'view' }]],
+    ['stw-quests', [{ name: 'mode', value: 'view' }]],
+    ['sites', []],
+    ['dataminer', []],
+    ['event', [{ name: 'name', value: '../bad' }, { name: 'active', value: true }]],
+    ['playlist', [{ name: 'playlist_id', value: 'bad!' }]],
+    ['owner', [{ name: 'action', value: 'overview' }]],
+  ];
+
+  for (const [name, opts] of commandsToCheck) {
+    const reply = runCommandAgainstVault(name, opts, 'tester');
+    assert.ok(reply.thumbnail?.url, `Command /${name} must include a thumbnail URL`);
+    assert.match(reply.thumbnail.url, /^https:\/\/(fortnite-api\.com|fortnite\.gg)\/.*\.png$/i);
+    assert.doesNotMatch(reply.description, /\/dev\b|ais-dev|DevCommandCenter/i);
+  }
+
+  const shop = runCommandAgainstVault('shop', [{ name: 'rotate', value: false }], 'tester');
+  assert.ok(Array.isArray(shop.extraEmbeds) && shop.extraEmbeds.length > 0);
+  for (const e of shop.extraEmbeds) {
+    assert.match(e.thumbnail?.url || '', /^https:\/\/(fortnite-api\.com|fortnite\.gg)\/.*\.png$/i);
+  }
+
+  const presets = runCommandAgainstVault('presets', [], 'tester');
+  assert.equal(presets.extraEmbeds?.length, 6);
+  for (const e of presets.extraEmbeds || []) {
+    assert.match(e.thumbnail?.url || '', /^https:\/\/(fortnite-api\.com|fortnite\.gg)\/.*\.png$/i);
+  }
+
+  const stw = runCommandAgainstVault('stw', [], 'tester');
+  assert.ok(Array.isArray(stw.extraEmbeds) && stw.extraEmbeds.length === 2);
+
+  // Legacy vault IDs resolve to real verified Fortnite-API PNG URLs
+  assert.equal(resolveCosmeticPngUrl('AthenaCharacter:CID_690_Athena_Commando_M_Midas_Gold'), FORTNITE_PNGS.midas);
+  assert.equal(resolveCosmeticPngUrl('AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider'), FORTNITE_PNGS.renegadeRaider);
+  assert.equal(resolveCosmeticPngUrl('AthenaCharacter:CID_563_Athena_Commando_M_8Ball'), FORTNITE_PNGS.eightBall);
+  assert.equal(resolveCosmeticPngUrl('AthenaPickaxe:Pickaxe_ID_178_StarWand'), FORTNITE_PNGS.starWand);
 });
