@@ -26,8 +26,8 @@ export const PROJECT_SITES: ProjectSiteLink[] = [
   {
     id: 'online_site',
     shortLabel: 'Online Site',
-    label: 'Online Portal (Static Host)',
-    description: 'Clean static online site on GitHub Pages — no backend server needed to host or browse.',
+    label: 'Online Multiplayer Portal',
+    description: 'Multiplayer hub for squads, parties, shared Creative hubs, XMPP presence, and online_vault.redb (statically hosted — game traffic connects to your host PC on :3551/:3552).',
     url: ONLINE_SITE_URL,
     relativeHref: './',
     external: false,
@@ -35,8 +35,8 @@ export const PROJECT_SITES: ProjectSiteLink[] = [
   {
     id: 'offline_site',
     shortLabel: 'Offline Site',
-    label: 'Offline Standalone Site',
-    description: 'Zero-backend offline portal with local browser saves, command reference, and setup guides.',
+    label: 'Offline Single-Player Site',
+    description: 'Solo offline companion with local browser saves, offline_vault.redb guides, and command reference — zero server needed.',
     url: OFFLINE_SITE_URL,
     relativeHref: './offline/',
     external: false,

@@ -773,11 +773,11 @@ export function runCommandAgainstVault(
       return {
         title: 'Project R V3.0.0 — Static Sites & Releases',
         description: [
-          '**Online Site (Static Host):** https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/',
-          '**Offline Standalone Site:** https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/',
+          '**Online Site (Multiplayer):** https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/',
+          '**Offline Site (Single-Player):** https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/',
           '**GitHub Repository & Releases:** https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0',
           '',
-          '*Both sites are pure static GitHub Pages builds — zero backend hosting required.*',
+          '*Both webpages are hosted statically on GitHub Pages; multiplayer gameplay connects directly to your host (`<HOST_IP>:3551` / `ws://<HOST_IP>:3552`).*',
         ].join('\n'),
         color: COLOR_GREEN,
         thumbnail: { url: FORTNITE_PNGS.briteBomber },
