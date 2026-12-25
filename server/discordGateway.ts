@@ -364,10 +364,17 @@ export function runCommandAgainstVault(
           color: COLOR_RED,
         };
       }
-      const { vault, item } = grantVaultItem(tid, actor);
+      const result = grantVaultItem(tid, actor);
+      if (!result.ok) {
+        return {
+          title: `Already Owned: ${result.item.name}`,
+          description: result.error || `You already own \`${result.item.templateId}\` — duplicate cosmetics cannot be granted.`,
+          color: COLOR_RED,
+        };
+      }
       return {
-        title: `Granted Cosmetic: ${item.name}`,
-        description: `Added \`${item.templateId}\` (**${item.category}**) to your Locker (**${vault.grantedItems.length}** items total). Saved immediately without needing the game open.`,
+        title: `Granted Cosmetic: ${result.item.name}`,
+        description: `Added \`${result.item.templateId}\` (**${result.item.category}**) to your Locker (**${result.vault.grantedItems.length}** items total). Saved immediately without needing the game open.`,
         color: COLOR_GREEN,
       };
     }

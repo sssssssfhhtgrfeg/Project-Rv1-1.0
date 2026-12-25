@@ -18,7 +18,7 @@ use project_r_shared::{
     supported_season_presets, AccountVault, AdminLockerCommand, AdminModeToggleRequest,
     AdminSeasonRequest, CatalogFilterMode, LauncherRemoteRequest, LauncherRemoteState,
     LockerV4Loadout, MatchRewardRequest, McpItem, McpProfileChange, McpProfileId, McpResponse,
-    ProjectRConfig, PurchaseCatalogRequest, RefundMtxRequest, ShieldIntegrityReport,
+    ProjectRConfig, ProgressionMode, PurchaseCatalogRequest, RefundMtxRequest, ShieldIntegrityReport,
     ShieldStatus, ShieldTelemetryEvent, TargetDevicePlatform, VariantSelection, DEV_ROLE_LABEL,
     PROJECTR_V3_VERSION,
 };
@@ -450,13 +450,49 @@ async fn get_or_refresh_shop(state: &AppState, vault: &AccountVault) -> Result<p
     Ok(fresh)
 }
 
+fn enrich_shop_catalog_json(
+    catalog: &project_r_shared::ShopAiCatalog,
+    vault: &AccountVault,
+) -> serde_json::Value {
+    let enrich_list = |entries: &[project_r_shared::ShopAiEntry]| -> Vec<serde_json::Value> {
+        entries
+            .iter()
+            .map(|entry| {
+                let (effective_price, owned_count, total_count) =
+                    shop_ai::calculate_offer_price(vault, entry);
+                let owned = vault.progression_mode == ProgressionMode::UnlockAll
+                    || (total_count > 0 && owned_count >= total_count);
+                let mut obj = serde_json::to_value(entry).unwrap_or_else(|_| json!({}));
+                if let Some(map) = obj.as_object_mut() {
+                    map.insert("owned".to_string(), json!(owned));
+                    map.insert("owned_count".to_string(), json!(owned_count));
+                    map.insert("total_count".to_string(), json!(total_count));
+                    map.insert("effective_price_vbucks".to_string(), json!(effective_price));
+                }
+                obj
+            })
+            .collect()
+    };
+
+    let mut payload = serde_json::to_value(catalog).unwrap_or_else(|_| json!({}));
+    if let Some(map) = payload.as_object_mut() {
+        map.insert("featured".to_string(), json!(enrich_list(&catalog.featured)));
+        map.insert("daily".to_string(), json!(enrich_list(&catalog.daily)));
+        map.insert(
+            "curated_bundles".to_string(),
+            json!(enrich_list(&catalog.curated_bundles)),
+        );
+    }
+    payload
+}
+
 async fn storefront_catalog(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "ProjectRUser") {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
     match get_or_refresh_shop(&state, &vault).await {
-        Ok(catalog) => (StatusCode::OK, Json(serde_json::to_value(catalog).unwrap_or_default())),
+        Ok(catalog) => (StatusCode::OK, Json(enrich_shop_catalog_json(&catalog, &vault))),
         Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
@@ -470,7 +506,7 @@ async fn rotate_shop_now(State(state): State<Arc<AppState>>) -> impl IntoRespons
     if let Err(e) = state.store.save_shop_catalog(&fresh) {
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
-    (StatusCode::OK, Json(serde_json::to_value(fresh).unwrap_or_default()))
+    (StatusCode::OK, Json(enrich_shop_catalog_json(&fresh, &vault)))
 }
 
 fn apply_br_customization_slot(
@@ -1283,10 +1319,20 @@ async fn admin_locker_command(
                 variants,
                 ..
             } => {
+                if vault.progression_mode == ProgressionMode::UnlockAll {
+                    return Err(format!(
+                        "{template_id} is already owned (Unlock All mode is active)."
+                    ));
+                }
                 let athena = vault
                     .profiles
                     .get_mut("athena")
                     .ok_or_else(|| "athena profile missing".to_string())?;
+                if shop_ai::items_contain_template(&athena.items, template_id) {
+                    return Err(format!(
+                        "{template_id} is already owned. Duplicate grants are blocked."
+                    ));
+                }
                 athena.items.insert(
                     template_id.clone(),
                     McpItem {
@@ -1314,6 +1360,11 @@ async fn admin_locker_command(
                 summary = format!("Revoked {template_id}");
             }
             AdminLockerCommand::Pack { pack_id, .. } => {
+                if vault.progression_mode == ProgressionMode::UnlockAll {
+                    return Err(format!(
+                        "Pack {pack_id} items are already owned (Unlock All mode is active)."
+                    ));
+                }
                 let pack_items = match pack_id.as_str() {
                     "alpha_founders" => vec![
                         "AthenaCharacter:CID_Alpha_OT3_Recon_Specialist",
@@ -1336,7 +1387,13 @@ async fn admin_locker_command(
                     .profiles
                     .get_mut("athena")
                     .ok_or_else(|| "athena profile missing".to_string())?;
+                let mut added: usize = 0;
+                let mut skipped: usize = 0;
                 for tid in &pack_items {
+                    if shop_ai::items_contain_template(&athena.items, tid) {
+                        skipped += 1;
+                        continue;
+                    }
                     athena.items.insert(
                         (*tid).to_string(),
                         McpItem {
@@ -1345,29 +1402,49 @@ async fn admin_locker_command(
                             quantity: 1,
                         },
                     );
+                    added += 1;
                 }
-                athena.rvn += 1;
-                athena.command_revision += 1;
-                summary = format!("Applied pack {pack_id} ({} items)", pack_items.len());
+                if added > 0 {
+                    athena.rvn += 1;
+                    athena.command_revision += 1;
+                }
+                summary = format!(
+                    "Applied pack {pack_id} ({added} added, {skipped} already owned)"
+                );
             }
             AdminLockerCommand::Bulk { template_ids, .. } => {
+                if vault.progression_mode == ProgressionMode::UnlockAll {
+                    return Err(
+                        "All cosmetics are already owned (Unlock All mode is active).".to_string(),
+                    );
+                }
                 let athena = vault
                     .profiles
                     .get_mut("athena")
                     .ok_or_else(|| "athena profile missing".to_string())?;
+                let mut added: usize = 0;
+                let mut skipped: usize = 0;
                 for tid in template_ids {
+                    let clean = tid.trim();
+                    if clean.is_empty() || shop_ai::items_contain_template(&athena.items, clean) {
+                        skipped += 1;
+                        continue;
+                    }
                     athena.items.insert(
-                        tid.clone(),
+                        clean.to_string(),
                         McpItem {
-                            template_id: tid.clone(),
+                            template_id: clean.to_string(),
                             attributes: json!({ "item_seen": true, "bulk_grant": true }),
                             quantity: 1,
                         },
                     );
+                    added += 1;
                 }
-                athena.rvn += 1;
-                athena.command_revision += 1;
-                summary = format!("Bulk granted {} items", template_ids.len());
+                if added > 0 {
+                    athena.rvn += 1;
+                    athena.command_revision += 1;
+                }
+                summary = format!("Bulk granted {added} items ({skipped} already owned)");
             }
             AdminLockerCommand::ProgressiveLevel {
                 template_id,
@@ -1461,7 +1538,14 @@ async fn admin_locker_command(
                 })),
             )
         }
-        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+        Err(e) => {
+            let status = if e.to_ascii_lowercase().contains("already owned") {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            api_error(status, e)
+        }
     }
 }
 

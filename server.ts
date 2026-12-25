@@ -901,10 +901,19 @@ app.post('/api/vault/grant', (req, res) => {
     res.status(400).json({ error: 'Provide a valid Template ID (1 - 160 chars).' });
     return;
   }
-  const { vault, item } = grantVaultItem(templateId, 'Web Portal', {
+  const result = grantVaultItem(templateId, 'Web Portal', {
     name: typeof req.body?.name === 'string' ? req.body.name : undefined,
   });
-  res.json({ ok: true, item, vault });
+  if (!result.ok) {
+    res.status(result.alreadyOwned ? 409 : 400).json({
+      ok: false,
+      alreadyOwned: Boolean(result.alreadyOwned),
+      error: result.error || 'Duplicate cosmetic cannot be granted.',
+      vault: result.vault,
+    });
+    return;
+  }
+  res.json({ ok: true, item: result.item, vault: result.vault });
 });
 
 app.post('/api/vault/revoke', (req, res) => {
@@ -1210,7 +1219,12 @@ app.post('/api/vault/shop/buy', (req, res) => {
   const offerId = String(req.body.offerId || '').trim();
   const result = buyVaultShopOffer(offerId, 'Web Portal');
   if (!result.ok) {
-    res.status(400).json({ error: result.error || 'Purchase failed.' });
+    res.status(result.alreadyOwned ? 409 : 400).json({
+      ok: false,
+      alreadyOwned: Boolean(result.alreadyOwned),
+      error: result.error || 'Purchase failed.',
+      vault: result.vault,
+    });
     return;
   }
   res.json({ ok: true, boughtTitle: result.boughtTitle, vault: result.vault });

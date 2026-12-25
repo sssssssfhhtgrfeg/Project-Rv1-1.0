@@ -360,12 +360,20 @@ function buildShopRotation(seedOffset = 0): {
   shopOffers: ShopCatalogOffer[];
 } {
   const dayIndex = Math.floor(Date.now() / (24 * 60 * 60 * 1000)) + seedOffset;
+  const poolLen = SHOP_POOL.length;
+  // Step 5 is coprime to SHOP_POOL.length (12), guaranteeing unique offers in every rotation.
+  const step = 5;
+  const targetCount = Math.min(8, poolLen);
+  const seenTemplates = new Set<string>();
   const offers: ShopCatalogOffer[] = [];
-  for (let i = 0; i < 8; i++) {
-    const item = SHOP_POOL[(dayIndex + i * 3) % SHOP_POOL.length];
+  for (let i = 0; i < poolLen && offers.length < targetCount; i++) {
+    const item = SHOP_POOL[Math.abs(dayIndex + i * step) % poolLen];
+    const key = canonicalizeTemplateId(item.templateId).toLowerCase();
+    if (seenTemplates.has(key)) continue;
+    seenTemplates.add(key);
     offers.push({
       ...item,
-      offerId: `offer_${dayIndex}_${i}`,
+      offerId: `offer_${dayIndex}_${offers.length}`,
     });
   }
   return {
@@ -373,6 +381,80 @@ function buildShopRotation(seedOffset = 0): {
     shopRotatedAt: new Date().toISOString(),
     shopOffers: offers,
   };
+}
+
+export function canonicalizeTemplateId(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.includes(':')) return trimmed;
+  const upper = trimmed.toUpperCase();
+  if (upper.startsWith('CID_')) return `AthenaCharacter:${trimmed}`;
+  if (upper.startsWith('BID_')) return `AthenaBackpack:${trimmed}`;
+  if (upper.startsWith('PICKAXE_')) return `AthenaPickaxe:${trimmed}`;
+  if (upper.startsWith('GLIDER_')) return `AthenaGlider:${trimmed}`;
+  if (upper.startsWith('EID_')) return `AthenaDance:${trimmed}`;
+  if (upper.startsWith('WRAP_')) return `AthenaItemWrap:${trimmed}`;
+  if (upper.startsWith('SHOES_')) return `CosmeticShoes:${trimmed}`;
+  if (upper.startsWith('CARBODY_')) return `VehicleCosmetics_Body:${trimmed}`;
+  if (upper.startsWith('WHEEL_')) return `VehicleCosmetics_Wheel:${trimmed}`;
+  if (upper.startsWith('SPARKS_')) return `SparksGuitar:${trimmed}`;
+  if (upper.startsWith('JAMTRACK_')) return `SparksSong:${trimmed}`;
+  return trimmed;
+}
+
+export function bareTemplateId(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  const idx = trimmed.indexOf(':');
+  return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+}
+
+export function isTemplateIdMatch(a: string, b: string): boolean {
+  const left = a.trim().toLowerCase();
+  const right = b.trim().toLowerCase();
+  if (!left || !right) return false;
+  if (left === right) return true;
+  if (canonicalizeTemplateId(left).toLowerCase() === canonicalizeTemplateId(right).toLowerCase()) {
+    return true;
+  }
+  if (!left.includes(':') || !right.includes(':')) {
+    return bareTemplateId(left) === bareTemplateId(right);
+  }
+  return false;
+}
+
+export function findOwnedVaultItem(vault: PortalVaultState, templateId: string): LockerItem | undefined {
+  return vault.grantedItems.find((existing) => isTemplateIdMatch(existing.templateId, templateId));
+}
+
+export function isVaultItemOwned(vault: PortalVaultState, templateId: string): boolean {
+  if (!templateId.trim()) return false;
+  if (vault.progressionMode === 'unlock_all') return true;
+  return Boolean(findOwnedVaultItem(vault, templateId));
+}
+
+function deduplicateLockerItems(items: LockerItem[]): LockerItem[] {
+  const seen = new Set<string>();
+  const result: LockerItem[] = [];
+  for (const item of items) {
+    const canon = canonicalizeTemplateId(item.templateId || '');
+    const key = canon.toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    result.push({ ...item, templateId: canon });
+  }
+  return result;
+}
+
+function deduplicateShopOffers(offers: ShopCatalogOffer[]): ShopCatalogOffer[] {
+  const seen = new Set<string>();
+  const result: ShopCatalogOffer[] = [];
+  for (const offer of offers) {
+    const key = canonicalizeTemplateId(offer.templateId || '').toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    result.push(offer);
+  }
+  return result;
 }
 
 export function inferCategoryFromTemplateId(templateId: string): LockerItem['category'] {
@@ -540,17 +622,19 @@ export function getVault(): PortalVaultState {
     if (fs.existsSync(VAULT_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(VAULT_FILE, 'utf8')) as Partial<PortalVaultState>;
       const def = createDefaultVault();
+      const loadedItems = Array.isArray(parsed.grantedItems) && parsed.grantedItems.length > 0
+        ? deduplicateLockerItems(parsed.grantedItems)
+        : def.grantedItems;
+      const loadedOffers = Array.isArray(parsed.shopOffers) && parsed.shopOffers.length > 0
+        ? deduplicateShopOffers(parsed.shopOffers)
+        : def.shopOffers;
       vaultCache = {
         ...def,
         ...parsed,
         stats: { ...def.stats, ...(parsed.stats || {}) },
         equipped: { ...def.equipped, ...(parsed.equipped || {}) },
-        grantedItems: Array.isArray(parsed.grantedItems) && parsed.grantedItems.length > 0
-          ? parsed.grantedItems
-          : def.grantedItems,
-        shopOffers: Array.isArray(parsed.shopOffers) && parsed.shopOffers.length > 0
-          ? parsed.shopOffers
-          : def.shopOffers,
+        grantedItems: loadedItems,
+        shopOffers: loadedOffers.length >= 4 ? loadedOffers : def.shopOffers,
       };
       return vaultCache;
     }
@@ -574,31 +658,61 @@ export function grantVaultItem(
   templateId: string,
   actor = 'Web Portal',
   options?: { name?: string; category?: LockerItem['category']; rarity?: LockerItem['rarity'] },
-): { vault: PortalVaultState; item: LockerItem } {
-  const cleanId = templateId.trim();
+): { ok: boolean; alreadyOwned?: boolean; error?: string; vault: PortalVaultState; item: LockerItem } {
+  const cleanId = canonicalizeTemplateId(templateId);
+  const current = getVault();
+  const existing = findOwnedVaultItem(current, cleanId);
+  if (existing) {
+    return {
+      ok: false,
+      alreadyOwned: true,
+      error: `You already own ${existing.name} (${existing.templateId}) — duplicate cosmetics cannot be granted.`,
+      vault: current,
+      item: existing,
+    };
+  }
+  if (current.progressionMode === 'unlock_all') {
+    const label = options?.name?.trim() || prettifyTemplateName(cleanId);
+    const placeholder: LockerItem = {
+      templateId: cleanId,
+      name: label,
+      category: options?.category || inferCategoryFromTemplateId(cleanId),
+      rarity: options?.rarity || 'Epic',
+      seasonAdded: current.buildVersion,
+      grantedAt: new Date().toISOString(),
+    };
+    return {
+      ok: false,
+      alreadyOwned: true,
+      error: `Unlock All is active — you already own ${label} (${cleanId}). Duplicate cosmetics cannot be granted.`,
+      vault: current,
+      item: placeholder,
+    };
+  }
+
   const category = options?.category || inferCategoryFromTemplateId(cleanId);
   const item: LockerItem = {
     templateId: cleanId,
     name: options?.name?.trim() || prettifyTemplateName(cleanId),
     category,
     rarity: options?.rarity || 'Epic',
-    seasonAdded: getVault().buildVersion,
+    seasonAdded: current.buildVersion,
     grantedAt: new Date().toISOString(),
   };
 
   const vault = updateVault((v) => {
-    if (!v.grantedItems.some((existing) => existing.templateId.toLowerCase() === cleanId.toLowerCase())) {
+    if (!v.grantedItems.some((e) => isTemplateIdMatch(e.templateId, cleanId))) {
       v.grantedItems.unshift(item);
     }
   }, actor);
 
-  return { vault, item };
+  return { ok: true, alreadyOwned: false, vault, item };
 }
 
 export function revokeVaultItem(templateId: string, actor = 'Web Portal'): PortalVaultState {
-  const lower = templateId.trim().toLowerCase();
+  const cleanId = templateId.trim();
   return updateVault((v) => {
-    v.grantedItems = v.grantedItems.filter((item) => item.templateId.toLowerCase() !== lower);
+    v.grantedItems = v.grantedItems.filter((item) => !isTemplateIdMatch(item.templateId, cleanId));
   }, actor);
 }
 
@@ -608,7 +722,7 @@ export function equipVaultItem(
   actor = 'Web Portal',
 ): PortalVaultState {
   return updateVault((v) => {
-    v.equipped[slot] = templateId.trim();
+    v.equipped[slot] = canonicalizeTemplateId(templateId);
   }, actor);
 }
 
@@ -625,11 +739,27 @@ export function rotateVaultShop(actor = 'Web Portal'): PortalVaultState {
 export function buyVaultShopOffer(
   offerId: string,
   actor = 'Web Portal',
-): { ok: boolean; error?: string; vault: PortalVaultState; boughtTitle?: string } {
+): { ok: boolean; alreadyOwned?: boolean; error?: string; vault: PortalVaultState; boughtTitle?: string } {
   const current = getVault();
+  if (current.shopLockoutUntil && current.shopLockoutUntil > Date.now()) {
+    return {
+      ok: false,
+      error: 'Item Shop purchases are temporarily locked out by an administrator.',
+      vault: current,
+    };
+  }
   const offer = current.shopOffers.find((o) => o.offerId === offerId);
   if (!offer) {
     return { ok: false, error: 'Shop offer not found in current rotation.', vault: current };
+  }
+  const canonicalId = canonicalizeTemplateId(offer.templateId);
+  if (isVaultItemOwned(current, canonicalId)) {
+    return {
+      ok: false,
+      alreadyOwned: true,
+      error: `You already own ${offer.title} — cannot buy a duplicate.`,
+      vault: current,
+    };
   }
   if (current.vbucks < offer.priceVbucks) {
     return {
@@ -639,17 +769,16 @@ export function buyVaultShopOffer(
     };
   }
   const vault = updateVault((v) => {
+    if (isVaultItemOwned(v, canonicalId)) return;
     v.vbucks -= offer.priceVbucks;
-    if (!v.grantedItems.some((item) => item.templateId.toLowerCase() === offer.templateId.toLowerCase())) {
-      v.grantedItems.unshift({
-        templateId: offer.templateId,
-        name: offer.title,
-        category: offer.category,
-        rarity: offer.rarity,
-        seasonAdded: v.buildVersion,
-        grantedAt: new Date().toISOString(),
-      });
-    }
+    v.grantedItems.unshift({
+      templateId: canonicalId,
+      name: offer.title,
+      category: offer.category,
+      rarity: offer.rarity,
+      seasonAdded: v.buildVersion,
+      grantedAt: new Date().toISOString(),
+    });
   }, actor);
   return { ok: true, vault, boughtTitle: offer.title };
 }

@@ -25,6 +25,7 @@ import {
 import { isTrustedOAuthOrigin } from './lib/oauthOrigin';
 import { LockerCheckerPanel } from './components/LockerCheckerPanel';
 import { DataminerStudioPanel } from './components/DataminerStudioPanel';
+import { canonicalizeTemplateId, isCosmeticOwned, isTemplateIdMatch } from './lib/templateId';
 import {
   PROJECT_SITES,
   RELEASE_BUILD_DATE,
@@ -595,7 +596,7 @@ export default function App() {
   }, [loadStatus, loadVault]);
 
   useEffect(() => {
-    if (activeView !== 'locker-stats') return;
+    if (activeView !== 'locker-stats' && activeView !== 'dataminer') return;
     const id = window.setInterval(() => {
       void loadVault();
     }, 10000);
@@ -828,7 +829,7 @@ export default function App() {
     endpoint: string,
     payload: Record<string, unknown>,
     successText?: string,
-  ) => {
+  ): Promise<boolean> => {
     setErrorMsg(null);
     setVaultBusy(true);
     try {
@@ -840,27 +841,48 @@ export default function App() {
       const data = (await resp.json()) as {
         ok?: boolean;
         error?: string;
+        alreadyOwned?: boolean;
         vault?: PortalVaultState;
         boughtTitle?: string;
       };
-      if (!resp.ok || !data.ok) {
-        throw new Error(data.error || 'Vault update failed');
-      }
       if (data.vault) {
         setVault(data.vault);
         syncVaultForm(data.vault);
+      }
+      if (!resp.ok || !data.ok) {
+        throw new Error(data.error || 'Vault update failed');
       }
       if (successText) {
         setNoticeMsg(successText);
       } else if (data.boughtTitle) {
         setNoticeMsg(`Purchased ${data.boughtTitle} and added it to your Locker.`);
       }
+      return true;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not update Locker & Stats');
+      return false;
     } finally {
       setVaultBusy(false);
     }
   };
+
+  const ownedTemplateIds = useMemo(
+    () => (vault?.grantedItems || []).map((i) => i.templateId),
+    [vault],
+  );
+  const unlockAllActive = vault?.progressionMode === 'unlock_all';
+
+  const uniqueShopOffers = useMemo(() => {
+    const seen = new Set<string>();
+    const out: ShopCatalogOffer[] = [];
+    for (const offer of vault?.shopOffers || []) {
+      const key = canonicalizeTemplateId(offer.templateId).toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(offer);
+    }
+    return out;
+  }, [vault]);
 
   const filteredLockerItems = useMemo(() => {
     if (!vault) return [];
@@ -884,8 +906,8 @@ export default function App() {
 
     const seen = new Set<string>();
     const baseItems = rawItems.filter((item) => {
-      const key = (item.templateId || '').toLowerCase();
-      if (seen.has(key)) return false;
+      const key = canonicalizeTemplateId(item.templateId || '').toLowerCase();
+      if (!key || seen.has(key)) return false;
       seen.add(key);
       return true;
     });
@@ -1885,13 +1907,23 @@ export default function App() {
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
-                        if (!grantTemplateInput.trim()) return;
+                        const trimmed = grantTemplateInput.trim();
+                        if (!trimmed) return;
+                        if (isCosmeticOwned(ownedTemplateIds, trimmed, unlockAllActive)) {
+                          setErrorMsg(
+                            unlockAllActive
+                              ? 'Unlock All is active — you already own all released cosmetics. Duplicate cosmetics cannot be granted.'
+                              : `You already own ${trimmed} — duplicate cosmetics cannot be granted.`,
+                          );
+                          return;
+                        }
                         void mutateVault(
                           '/api/vault/grant',
-                          { templateId: grantTemplateInput.trim() },
-                          `Granted ${grantTemplateInput.trim()} to Locker.`,
-                        );
-                        setGrantTemplateInput('');
+                          { templateId: trimmed },
+                          `Granted ${trimmed} to Locker.`,
+                        ).then((ok) => {
+                          if (ok) setGrantTemplateInput('');
+                        });
                       }}
                       className="flex items-center gap-2 w-full md:w-auto"
                     >
@@ -1899,17 +1931,46 @@ export default function App() {
                         type="text"
                         value={grantTemplateInput}
                         onChange={(e) => setGrantTemplateInput(e.target.value)}
-                        placeholder="AthenaCharacter:CID_028_..."
+                        placeholder={
+                          unlockAllActive
+                            ? 'Unlock All active (all owned)'
+                            : 'AthenaCharacter:CID_028_...'
+                        }
                         className="flex-1 md:w-72 px-3 py-1.5 rounded-md border border-zinc-800 bg-black text-xs font-mono text-white placeholder:text-zinc-600 focus:outline-none focus:border-white"
                       />
-                      <button
-                        type="submit"
-                        disabled={vaultBusy || !grantTemplateInput.trim()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-xs font-semibold text-slate-950 whitespace-nowrap"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Grant Item
-                      </button>
+                      {(() => {
+                        const inputOwned =
+                          grantTemplateInput.trim().length > 0 &&
+                          isCosmeticOwned(ownedTemplateIds, grantTemplateInput.trim(), unlockAllActive);
+                        const disabled =
+                          vaultBusy ||
+                          unlockAllActive ||
+                          !grantTemplateInput.trim() ||
+                          inputOwned;
+                        return (
+                          <button
+                            type="submit"
+                            disabled={disabled}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
+                              inputOwned || unlockAllActive
+                                ? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300 cursor-not-allowed'
+                                : 'bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950'
+                            }`}
+                          >
+                            {inputOwned || unlockAllActive ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                {unlockAllActive ? 'All Owned' : 'Already Owned'}
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="w-3.5 h-3.5" />
+                                Grant Item
+                              </>
+                            )}
+                          </button>
+                        );
+                      })()}
                     </form>
                   </div>
 
@@ -1949,45 +2010,83 @@ export default function App() {
                         { label: 'Raiders Revenge', tid: 'AthenaPickaxe:Pickaxe_Lockjaw' },
                         { label: 'Mako Glider', tid: 'AthenaGlider:Glider_ID_001_Shark' },
                         { label: 'Floss Emote', tid: 'AthenaDance:EID_Floss' },
-                      ].map((item) => (
-                        <button
-                          key={item.tid}
-                          type="button"
-                          disabled={vaultBusy}
-                          onClick={() =>
-                            void mutateVault(
-                              '/api/vault/grant',
-                              { templateId: item.tid, name: item.label },
-                              `Granted ${item.label} to Locker.`,
-                            )
-                          }
-                          className="px-2 py-1 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-[11px] text-white"
-                        >
-                          ★ {item.label}
-                        </button>
-                      ))}
+                      ].map((item) => {
+                        const owned = isCosmeticOwned(ownedTemplateIds, item.tid, unlockAllActive);
+                        return (
+                          <button
+                            key={item.tid}
+                            type="button"
+                            disabled={vaultBusy || owned}
+                            title={owned ? `${item.label} is already owned` : `Grant ${item.label}`}
+                            onClick={() =>
+                              void mutateVault(
+                                '/api/vault/grant',
+                                { templateId: item.tid, name: item.label },
+                                `Granted ${item.label} to Locker.`,
+                              )
+                            }
+                            className={`px-2 py-1 rounded border text-[11px] inline-flex items-center gap-1 ${
+                              owned
+                                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 cursor-not-allowed'
+                                : 'border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-white'
+                            }`}
+                          >
+                            {owned ? (
+                              <>
+                                <Check className="w-3 h-3" />
+                                {item.label}
+                              </>
+                            ) : (
+                              <>★ {item.label}</>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
 
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         <span className="text-zinc-400 mr-1">Quick Grant:</span>
-                        {QUICK_GRANT_PRESETS.map((preset) => (
-                          <button
-                            key={preset.templateId}
-                            type="button"
-                            disabled={vaultBusy}
-                            onClick={() =>
-                              void mutateVault(
-                                '/api/vault/grant',
-                                { templateId: preset.templateId, name: preset.label },
-                                `Granted ${preset.label} to Locker.`,
-                              )
-                            }
-                            className="px-2 py-1 rounded border border-zinc-800 bg-zinc-950 hover:bg-zinc-900 text-[11px] text-zinc-200"
-                          >
-                            + {preset.label}
-                          </button>
-                        ))}
+                        {QUICK_GRANT_PRESETS.map((preset) => {
+                          const owned = isCosmeticOwned(
+                            ownedTemplateIds,
+                            preset.templateId,
+                            unlockAllActive,
+                          );
+                          return (
+                            <button
+                              key={preset.templateId}
+                              type="button"
+                              disabled={vaultBusy || owned}
+                              title={
+                                owned
+                                  ? `${preset.label} is already owned`
+                                  : `Grant ${preset.label}`
+                              }
+                              onClick={() =>
+                                void mutateVault(
+                                  '/api/vault/grant',
+                                  { templateId: preset.templateId, name: preset.label },
+                                  `Granted ${preset.label} to Locker.`,
+                                )
+                              }
+                              className={`px-2 py-1 rounded border text-[11px] inline-flex items-center gap-1 ${
+                                owned
+                                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 cursor-not-allowed'
+                                  : 'border-zinc-800 bg-zinc-950 hover:bg-zinc-900 text-zinc-200'
+                              }`}
+                            >
+                              {owned ? (
+                                <>
+                                  <Check className="w-3 h-3" />
+                                  {preset.label}
+                                </>
+                              ) : (
+                                <>+ {preset.label}</>
+                              )}
+                            </button>
+                          );
+                        })}
                       </div>
 
                       <div className="relative w-full lg:w-64">
@@ -2141,38 +2240,92 @@ export default function App() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {(vault?.shopOffers || []).map((offer) => {
-                      const alreadyOwned = vault?.grantedItems.some(
-                        (i) => i.templateId.toLowerCase() === offer.templateId.toLowerCase(),
+                    {uniqueShopOffers.map((offer) => {
+                      const alreadyOwned = isCosmeticOwned(
+                        ownedTemplateIds,
+                        offer.templateId,
+                        unlockAllActive,
                       );
+                      const canAfford = (vault?.vbucks ?? 0) >= offer.priceVbucks;
+                      const targetSlot = CATEGORY_TO_SLOT[offer.category];
+                      const isEquipped =
+                        Boolean(targetSlot) &&
+                        Boolean(vault?.equipped[targetSlot!]) &&
+                        isTemplateIdMatch(vault!.equipped[targetSlot!], offer.templateId);
                       return (
                         <div
                           key={offer.offerId}
-                          className="p-3 rounded-md border border-zinc-800 bg-black/70 flex flex-col justify-between gap-2.5"
+                          className={`p-3 rounded-md border flex flex-col justify-between gap-2.5 ${
+                            alreadyOwned
+                              ? 'border-emerald-500/30 bg-emerald-950/15'
+                              : 'border-zinc-800 bg-black/70'
+                          }`}
                         >
                           <div>
-                            <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                              {offer.section} • {offer.rarity}
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                                {offer.section} • {offer.rarity}
+                              </div>
+                              {alreadyOwned && (
+                                <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold border border-emerald-500/30 bg-emerald-500/15 text-emerald-300">
+                                  <Check className="w-3 h-3" />
+                                  Owned
+                                </span>
+                              )}
                             </div>
                             <div className="text-sm font-semibold text-white mt-0.5">{offer.title}</div>
                             <div className="text-xs text-zinc-400 mt-0.5">{offer.description}</div>
                           </div>
                           <div className="flex items-center justify-between gap-2 pt-1">
-                            <span className="text-xs font-mono tabular-nums text-zinc-200 font-semibold">
-                              {offer.priceVbucks.toLocaleString()} V-Bucks
-                            </span>
-                            <button
-                              type="button"
-                              disabled={vaultBusy || Boolean(alreadyOwned)}
-                              onClick={() => void mutateVault('/api/vault/shop/buy', { offerId: offer.offerId })}
-                              className={`px-2.5 py-1 rounded text-xs font-semibold ${
-                                alreadyOwned
-                                  ? 'border border-white/30 bg-white/10 text-white'
-                                  : 'bg-white hover:bg-zinc-200 text-black font-semibold'
-                              }`}
-                            >
-                              {alreadyOwned ? 'Owned' : 'Buy'}
-                            </button>
+                            {alreadyOwned ? (
+                              <>
+                                <span className="text-xs font-medium text-emerald-300">
+                                  {unlockAllActive ? 'Included in Unlock All' : 'In Your Locker'}
+                                </span>
+                                {targetSlot ? (
+                                  <button
+                                    type="button"
+                                    disabled={vaultBusy || isEquipped}
+                                    onClick={() =>
+                                      void mutateVault(
+                                        '/api/vault/equip',
+                                        { slot: targetSlot, templateId: offer.templateId },
+                                        `Equipped ${offer.title}.`,
+                                      )
+                                    }
+                                    className={`px-2.5 py-1 rounded text-xs font-semibold ${
+                                      isEquipped
+                                        ? 'border border-white/25 bg-white/10 text-white cursor-not-allowed'
+                                        : 'border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200'
+                                    }`}
+                                  >
+                                    {isEquipped ? 'Equipped' : 'Equip'}
+                                  </button>
+                                ) : (
+                                  <span className="px-2.5 py-1 rounded text-xs font-semibold border border-emerald-500/25 bg-emerald-500/10 text-emerald-300">
+                                    Owned
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <span className="text-xs font-mono tabular-nums text-zinc-200 font-semibold">
+                                  {offer.priceVbucks.toLocaleString()} V-Bucks
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={vaultBusy || !canAfford}
+                                  onClick={() =>
+                                    void mutateVault('/api/vault/shop/buy', {
+                                      offerId: offer.offerId,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 rounded text-xs font-semibold bg-white hover:bg-zinc-200 disabled:opacity-50 disabled:cursor-not-allowed text-black"
+                                >
+                                  {canAfford ? 'Buy' : 'Need V-Bucks'}
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
                       );
@@ -2847,7 +3000,17 @@ export default function App() {
               )}
             </section>
           ) : activeView === 'dataminer' ? (
-            <DataminerStudioPanel />
+            <DataminerStudioPanel
+              ownedTemplateIds={ownedTemplateIds}
+              unlockAllActive={unlockAllActive}
+              onGrantToLocker={(templateId, name) =>
+                mutateVault(
+                  '/api/vault/grant',
+                  { templateId, name },
+                  `Granted ${name} to Locker.`,
+                )
+              }
+            />
           ) : activeView === 'scope-matrix' ? (
             <section className="space-y-5">
               <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 space-y-3">

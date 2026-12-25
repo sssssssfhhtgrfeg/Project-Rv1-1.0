@@ -23,6 +23,7 @@ import {
   Sliders,
   ExternalLink,
 } from 'lucide-react';
+import { isCosmeticOwned } from '../lib/templateId';
 
 interface DataminedAssetEntry {
   id: string;
@@ -74,10 +75,16 @@ interface HardwareTelemetry {
 }
 
 interface Props {
-  onGrantToLocker?: (templateId: string, name: string) => void;
+  ownedTemplateIds?: string[];
+  unlockAllActive?: boolean;
+  onGrantToLocker?: (templateId: string, name: string) => Promise<boolean> | boolean | void;
 }
 
-export const DataminerStudioPanel: React.FC<Props> = ({ onGrantToLocker }) => {
+export const DataminerStudioPanel: React.FC<Props> = ({
+  ownedTemplateIds = [],
+  unlockAllActive = false,
+  onGrantToLocker,
+}) => {
   const [activeTab, setActiveTab] = useState<'diff' | 'keys' | 'events' | 'hardware'>('diff');
 
   // Keyring state
@@ -255,11 +262,15 @@ export const DataminerStudioPanel: React.FC<Props> = ({ onGrantToLocker }) => {
     setTimeout(() => setCopiedId(null), 2500);
   };
 
-  const grantAsset = (item: DataminedAssetEntry) => {
+  const grantAsset = async (item: DataminedAssetEntry) => {
+    if (item.category === 'Weapon') return;
+    if (isCosmeticOwned(ownedTemplateIds, item.id, unlockAllActive)) return;
     if (onGrantToLocker) {
-      onGrantToLocker(item.id, item.name);
-      setGrantedId(item.id);
-      setTimeout(() => setGrantedId(null), 2500);
+      const ok = await onGrantToLocker(item.id, item.name);
+      if (ok !== false) {
+        setGrantedId(item.id);
+        setTimeout(() => setGrantedId(null), 2500);
+      }
     }
   };
 
@@ -535,27 +546,30 @@ export const DataminerStudioPanel: React.FC<Props> = ({ onGrantToLocker }) => {
                           )}
                         </td>
                         <td className="py-3.5 pl-2 pr-4 text-right">
-                          <button
-                            onClick={() => grantAsset(asset)}
-                            disabled={grantedId === asset.id}
-                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                              grantedId === asset.id
-                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                : 'border border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
-                            }`}
-                          >
-                            {grantedId === asset.id ? (
-                              <>
-                                <Check className="h-3.5 w-3.5" />
-                                Granted!
-                              </>
-                            ) : (
-                              <>
-                                <Plus className="h-3.5 w-3.5" />
-                                Grant to Vault
-                              </>
-                            )}
-                          </button>
+                          {asset.category === 'Weapon' ? (
+                            <span className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-800/60 px-2.5 py-1 text-[11px] font-medium text-slate-400">
+                              In-Game Only
+                            </span>
+                          ) : isCosmeticOwned(ownedTemplateIds, asset.id, unlockAllActive) ||
+                            grantedId === asset.id ? (
+                            <button
+                              type="button"
+                              disabled
+                              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/20 px-2.5 py-1 text-xs font-medium text-emerald-300"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              Owned
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void grantAsset(asset)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-300 transition hover:bg-cyan-500/20"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              Grant to Vault
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))

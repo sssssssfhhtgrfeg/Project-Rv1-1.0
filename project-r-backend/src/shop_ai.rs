@@ -1,8 +1,8 @@
 use chrono::{Duration, Utc};
 use project_r_shared::{
     AccountVault, MatchRewardBreakdown, MatchRewardMode, MatchRewardRequest, MatchRewardResponse,
-    McpItem, ProjectRConfig, PurchaseCatalogRequest, PurchaseHistoryEntry, RefundMtxRequest,
-    ShopAiCatalog, ShopAiEntry,
+    McpItem, ProgressionMode, ProjectRConfig, PurchaseCatalogRequest, PurchaseHistoryEntry,
+    RefundMtxRequest, ShopAiCatalog, ShopAiEntry,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -169,10 +169,49 @@ pub fn find_offer(catalog: &ShopAiCatalog, offer_id: &str) -> Option<ShopAiEntry
         .cloned()
 }
 
+fn template_ids_match(candidate: &str, target: &str) -> bool {
+    let left = candidate.trim().to_ascii_lowercase();
+    let right = target.trim().to_ascii_lowercase();
+    if left.is_empty() || right.is_empty() {
+        return false;
+    }
+    if left == right {
+        return true;
+    }
+    if !left.contains(':') || !right.contains(':') {
+        let left_bare = left.split_once(':').map(|(_, bare)| bare).unwrap_or(&left);
+        let right_bare = right.split_once(':').map(|(_, bare)| bare).unwrap_or(&right);
+        return left_bare == right_bare;
+    }
+    false
+}
+
+pub fn items_contain_template(
+    items: &std::collections::BTreeMap<String, McpItem>,
+    template_id: &str,
+) -> bool {
+    let target = template_id.trim();
+    if target.is_empty() {
+        return false;
+    }
+    if items.contains_key(target) {
+        return true;
+    }
+    items
+        .iter()
+        .any(|(key, item)| template_ids_match(key, target) || template_ids_match(&item.template_id, target))
+}
+
 pub fn calculate_offer_price(vault: &AccountVault, offer: &ShopAiEntry) -> (i64, usize, usize) {
     let total = offer.template_ids.len();
     if total == 0 {
+        if vault.progression_mode == ProgressionMode::UnlockAll {
+            return (0, 0, 0);
+        }
         return (offer.price_vbucks.max(0), 0, 0);
+    }
+    if vault.progression_mode == ProgressionMode::UnlockAll {
+        return (0, total, total);
     }
     let athena_items = vault.profiles.get("athena").map(|p| &p.items);
     let owned_count = offer
@@ -180,7 +219,7 @@ pub fn calculate_offer_price(vault: &AccountVault, offer: &ShopAiEntry) -> (i64,
         .iter()
         .filter(|tid| {
             athena_items
-                .map(|items| items.contains_key(tid.as_str()))
+                .map(|items| items_contain_template(items, tid.as_str()))
                 .unwrap_or(false)
         })
         .count();
@@ -208,6 +247,10 @@ pub fn execute_purchase(
 
     let offer = find_offer(catalog, &req.offer_id)
         .ok_or_else(|| format!("Offer not found in ShopAI catalog: {}", req.offer_id))?;
+
+    if vault.progression_mode == ProgressionMode::UnlockAll {
+        return Err(format!("All items in {} are already owned (Unlock All active).", offer.offer_id));
+    }
 
     let (effective_price, owned_count, total_count) = calculate_offer_price(vault, &offer);
     if total_count > 0 && owned_count >= total_count {
@@ -240,17 +283,19 @@ pub fn execute_purchase(
 
     if let Some(athena) = vault.profiles.get_mut("athena") {
         for tid in &offer.template_ids {
-            athena.items.insert(
-                tid.clone(),
-                McpItem {
-                    template_id: tid.clone(),
-                    attributes: json!({
-                        "item_seen": false,
-                        "purchased_via": "ProjectR-ShopAI"
-                    }),
-                    quantity: 1,
-                },
-            );
+            if !items_contain_template(&athena.items, tid) {
+                athena.items.insert(
+                    tid.clone(),
+                    McpItem {
+                        template_id: tid.clone(),
+                        attributes: json!({
+                            "item_seen": false,
+                            "purchased_via": "ProjectR-ShopAI"
+                        }),
+                        quantity: 1,
+                    },
+                );
+            }
         }
         athena.rvn += 1;
         athena.command_revision += 1;
@@ -421,7 +466,6 @@ pub fn apply_match_reward(
 mod tests {
     use super::*;
     use crate::catalog::build_default_vault;
-    use project_r_shared::ProgressionMode;
 
     #[test]
     fn partial_bundle_purchase_deducts_owned_items() {
@@ -472,5 +516,35 @@ mod tests {
 
         assert_eq!(receipt.total_mtx_paid, prorated);
         assert_eq!(vault.vbucks, 5000 - prorated);
+    }
+
+    #[test]
+    fn unlock_all_and_owned_offer_blocks_duplicate_purchase() {
+        let mut vault = build_default_vault(
+            "test_unlock_all",
+            "UnlockAllTester",
+            ProgressionMode::UnlockAll,
+            5000,
+            3,
+        );
+        let cfg = ProjectRConfig::default();
+        let catalog = generate_shop_rotation(&cfg, &vault);
+        let offer = &catalog.featured[0];
+        let (price, owned, total) = calculate_offer_price(&vault, offer);
+        assert_eq!(price, 0);
+        assert_eq!(owned, total);
+
+        let err = execute_purchase(
+            &mut vault,
+            &catalog,
+            &PurchaseCatalogRequest {
+                offer_id: offer.offer_id.clone(),
+                currency: "MtxCurrency".to_string(),
+                expected_total_price: 0,
+                game_context: Some("athena".to_string()),
+            },
+        );
+        assert!(err.is_err());
+        assert_eq!(vault.vbucks, 5000);
     }
 }
