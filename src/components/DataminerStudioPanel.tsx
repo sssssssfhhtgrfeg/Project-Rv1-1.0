@@ -229,7 +229,10 @@ export const DataminerStudioPanel: React.FC<Props> = ({
       const res = await fetch('/api/dataminer/baseline/commit', { method: 'POST' });
       const data = await res.json();
       if (data.ok) {
-        setCommitMessage('Baseline committed! New season assets are now the baseline.');
+        setCommitMessage(data.message || 'Baseline committed! Scanned assets are now the baseline.');
+        setTimeout(() => setCommitMessage(null), 5000);
+      } else {
+        setCommitMessage(data.error || 'No scanned assets available to commit yet.');
         setTimeout(() => setCommitMessage(null), 5000);
       }
     } catch {
@@ -482,7 +485,9 @@ export const DataminerStudioPanel: React.FC<Props> = ({
                   {filteredAssets.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-12 text-center text-slate-400">
-                        No assets found matching the selected filter.
+                        {allAssets.length === 0
+                          ? 'No scanned assets yet. Run the local .pak/.utoc scanner on your Fortnite files to populate real discoveries.'
+                          : 'No assets found matching the selected filter.'}
                       </td>
                     </tr>
                   ) : (
@@ -729,6 +734,11 @@ export const DataminerStudioPanel: React.FC<Props> = ({
           )}
 
           {/* Event Cards Grid */}
+          {Object.keys(events).length === 0 ? (
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-10 text-center text-xs text-slate-400">
+              No discovered calendar or event flags yet. Events will appear here after scanning real game files or adding a timeline override.
+            </div>
+          ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {Object.entries(events).map(([eventName, ev]) => (
               <div
@@ -781,6 +791,7 @@ export const DataminerStudioPanel: React.FC<Props> = ({
               </div>
             ))}
           </div>
+          )}
 
           {/* In-Game Reflection Commands Reference */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">

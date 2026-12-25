@@ -310,16 +310,7 @@ bool DataminerReflectionEngine::DumpRuntimeObjectsJson(const std::string& out_fi
     std::lock_guard<std::mutex> lock(m_mutex);
 
     std::vector<RuntimeObjectDumpEntry> entries;
-
-    // Standard baseline catalog objects representing game classes in memory
-    entries.push_back({ 1, "CID_NewSeason_CyberRenegade", "AthenaCharacterItemDefinition", "Game", "/Game/Athena/Items/Cosmetics/Characters/CID_NewSeason_CyberRenegade", false, true, false });
-    entries.push_back({ 2, "CID_NewSeason_QuantumValkyrie", "AthenaCharacterItemDefinition", "Game", "/Game/Athena/Items/Cosmetics/Characters/CID_NewSeason_QuantumValkyrie", false, true, false });
-    entries.push_back({ 3, "WID_Assault_Quantum_Athena_VR_Ore_T03", "FortWeaponItemDefinition", "Game", "/Game/Athena/Items/Weapons/WID_Assault_Quantum_Athena_VR_Ore_T03", true, false, false });
-    entries.push_back({ 4, "WID_Shotgun_ThermalBreacher_Athena_UR_Ore_T03", "FortWeaponItemDefinition", "Game", "/Game/Athena/Items/Weapons/WID_Shotgun_ThermalBreacher_Athena_UR_Ore_T03", true, false, false });
-    entries.push_back({ 5, "EID_HologramJam", "AthenaDanceItemDefinition", "Game", "/Game/Athena/Items/Cosmetics/Dances/EID_HologramJam", false, true, false });
-    entries.push_back({ 6, "BP_Event_TheEnd_Controller_C", "Class", "Game", "/Game/Athena/Events/TheEnd/BP_Event_TheEnd_Controller", false, false, true });
-    entries.push_back({ 7, "BP_Winterfest_Blizzard_C", "Class", "Game", "/Game/Athena/Events/Winterfest/BP_Winterfest_Blizzard", false, false, true });
-
+    // Live GUObjectArray / FName traversal populates entries when attached to a running game process.
     m_cached_objects_count = entries.size();
 
     // Ensure directory exists

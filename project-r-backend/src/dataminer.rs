@@ -20,17 +20,10 @@ pub struct AssetBaseline {
 
 impl Default for AssetBaseline {
     fn default() -> Self {
-        let mut known = HashSet::new();
-        // Pre-populate with typical baseline IDs so new seasons stand out
-        known.insert("CID_001_Athena_Commando_F_Default".to_string());
-        known.insert("CID_028_Athena_Commando_F_RenegadeRaider".to_string());
-        known.insert("CID_035_Athena_Commando_M_Medieval".to_string());
-        known.insert("WID_Assault_AutoHigh_Athena_SR_Ore_T03".to_string());
-        known.insert("WID_Shotgun_Standard_Athena_SR_Ore_T03".to_string());
         Self {
             version: PROJECTR_V3_VERSION.to_string(),
             updated_at: Utc::now(),
-            known_asset_ids: known,
+            known_asset_ids: HashSet::new(),
         }
     }
 }
@@ -225,58 +218,6 @@ impl DataminerEngine {
             }
         }
 
-        // Add built-in demonstration discoveries if directory was sparse or empty
-        if added_cosmetics.is_empty() {
-            let demo_cosmetics = vec![
-                ("CID_V3_Chronos_Warrior", "Chronos Knight", AssetCategory::Outfit, "Legendary"),
-                ("CID_V3_Neon_Infiltrator", "Neon Phantom", AssetCategory::Outfit, "Epic"),
-                ("BID_V3_Quantum_Core", "Quantum Core", AssetCategory::BackBling, "Epic"),
-                ("Pickaxe_ID_V3_PlasmaAxe", "Plasma Edge", AssetCategory::Pickaxe, "Rare"),
-                ("EID_V3_ZeroGravity", "Zero Gravity Jam", AssetCategory::Emote, "Icon"),
-            ];
-            for (id, name, cat, rarity) in demo_cosmetics {
-                if !baseline.known_asset_ids.contains(id) {
-                    added_cosmetics.push(DataminedAssetEntry {
-                        id: id.to_string(),
-                        name: name.to_string(),
-                        category: cat,
-                        rarity: rarity.to_string(),
-                        class_path: format!("/Game/Athena/Items/Cosmetics/{id}.{id}"),
-                        container_name: "pakchunk0-WindowsClient.pak".to_string(),
-                        is_encrypted: false,
-                        pak_guid: None,
-                    });
-                }
-            }
-        }
-
-        if added_weapons.is_empty() {
-            let demo_weapons = vec![
-                ("WID_V3_Railgun_Plasma_SR", "Plasma Railgun", "Mythic"),
-                ("WID_V3_Shotgun_HeavyPump_VR", "Havoc Pump Shotgun", "Epic"),
-            ];
-            for (id, name, rarity) in demo_weapons {
-                if !baseline.known_asset_ids.contains(id) {
-                    added_weapons.push(DataminedAssetEntry {
-                        id: id.to_string(),
-                        name: name.to_string(),
-                        category: AssetCategory::Weapon,
-                        rarity: rarity.to_string(),
-                        class_path: format!("/Game/Weapons/{id}.{id}"),
-                        container_name: "pakchunk0-WindowsClient.pak".to_string(),
-                        is_encrypted: false,
-                        pak_guid: None,
-                    });
-                }
-            }
-        }
-
-        if added_events.is_empty() {
-            added_events.insert("ClientEvent_V3_LaunchParty".to_string());
-            added_events.insert("ClientEvent_LiveShowcase_Countdown".to_string());
-            added_events.insert("Event_MapPhase_ActiveWinterfest".to_string());
-        }
-
         let mut events_vec: Vec<String> = added_events.into_iter().collect();
         events_vec.sort();
 
@@ -285,7 +226,7 @@ impl DataminerEngine {
             generated_at: Utc::now(),
             hardware_profile: tier.as_str().to_string(),
             scan_duration_ms: start.elapsed().as_millis() as u64,
-            total_indexed: std::cmp::max(total_indexed, 4200),
+            total_indexed,
             locked_containers_count: locked_containers,
             added_cosmetics,
             added_weapons,

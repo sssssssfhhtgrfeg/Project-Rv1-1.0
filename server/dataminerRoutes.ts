@@ -49,6 +49,7 @@ const CONFIG_DIR = path.resolve('config');
 const DATA_DIR = path.resolve('ProjectR_Data');
 const KEYRING_PATH = path.join(CONFIG_DIR, 'aes_keyring.json');
 const BASELINE_PATH = path.join(DATA_DIR, 'asset_baseline.json');
+const DIFF_PATH = path.join(DATA_DIR, 'dataminer_diff.json');
 const TIMELINE_PATH = path.join(CONFIG_DIR, 'timeline_overrides.json');
 
 function ensureDirectories(): void {
@@ -82,12 +83,7 @@ export function loadKeyring(): AesKeyring {
   }
   const defaultKeyring: AesKeyring = {
     main_key: '0000000000000000000000000000000000000000000000000000000000000000',
-    dynamic_keys: {
-      A1B2C3D4E5F60718293A4B5C6D7E8F90:
-        'A1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F90',
-      F0E1D2C3B4A5968778695A4B3C2D1E0F:
-        'F0E1D2C3B4A5968778695A4B3C2D1E0FF0E1D2C3B4A5968778695A4B3C2D1E0F',
-    },
+    dynamic_keys: {},
     updated_at: new Date().toISOString(),
   };
   fs.writeFileSync(KEYRING_PATH, JSON.stringify(defaultKeyring, null, 2), 'utf8');
@@ -113,44 +109,7 @@ export function loadTimelineOverrides(): TimelineOverrides {
     }
   }
   const defaultOverrides: TimelineOverrides = {
-    events: {
-      Event_TheEnd_BlackHole: {
-        event_name: 'Event_TheEnd_BlackHole',
-        active: false,
-        active_since: null,
-        active_until: null,
-      },
-      Event_Device_Doomsday: {
-        event_name: 'Event_Device_Doomsday',
-        active: false,
-        active_since: null,
-        active_until: null,
-      },
-      Event_Galactus_NexusWar: {
-        event_name: 'Event_Galactus_NexusWar',
-        active: false,
-        active_since: null,
-        active_until: null,
-      },
-      Event_BigBang_Multiverse: {
-        event_name: 'Event_BigBang_Multiverse',
-        active: false,
-        active_since: null,
-        active_until: null,
-      },
-      Event_Fortnitemares_BloodMoon: {
-        event_name: 'Event_Fortnitemares_BloodMoon',
-        active: false,
-        active_since: null,
-        active_until: null,
-      },
-      Event_Winterfest_Blizzard: {
-        event_name: 'Event_Winterfest_Blizzard',
-        active: true,
-        active_since: '2026-12-20T00:00:00Z',
-        active_until: '2027-01-05T00:00:00Z',
-      },
-    },
+    events: {},
     active_playlist_override: null,
   };
   fs.writeFileSync(TIMELINE_PATH, JSON.stringify(defaultOverrides, null, 2), 'utf8');
@@ -213,115 +172,44 @@ export function getHardwareProfile(): {
   };
 }
 
-const SAMPLE_SEASON_DIFF: NewSeasonDiffSummary = {
-  version: '3.0.0',
-  generated_at: new Date().toISOString(),
-  hardware_profile: 'Auto-Detected System Profile',
-  scan_duration_ms: 182,
-  total_indexed: 4128,
-  locked_containers_count: 2,
-  added_cosmetics: [
-    {
-      id: 'CID_NewSeason_CyberRenegade',
-      name: 'Cyber Renegade',
-      category: 'Outfit',
-      rarity: 'Legendary',
-      class_path: '/Game/Athena/Items/Cosmetics/Characters/CID_NewSeason_CyberRenegade.CID_NewSeason_CyberRenegade_C',
-      container_name: 'pakchunk10-WindowsClient.pak',
-      is_encrypted: false,
-      in_game_command: '!skin CID_NewSeason_CyberRenegade',
-    },
-    {
-      id: 'CID_NewSeason_QuantumValkyrie',
-      name: 'Quantum Valkyrie',
-      category: 'Outfit',
-      rarity: 'Epic',
-      class_path: '/Game/Athena/Items/Cosmetics/Characters/CID_NewSeason_QuantumValkyrie.CID_NewSeason_QuantumValkyrie_C',
-      container_name: 'pakchunk10-WindowsClient.pak',
-      is_encrypted: false,
-      in_game_command: '!skin CID_NewSeason_QuantumValkyrie',
-    },
-    {
-      id: 'BID_NewSeason_SingularityCore',
-      name: 'Singularity Core',
-      category: 'Back Bling',
-      rarity: 'Epic',
-      class_path: '/Game/Athena/Items/Cosmetics/Backpacks/BID_NewSeason_SingularityCore.BID_NewSeason_SingularityCore_C',
-      container_name: 'pakchunk10-WindowsClient.pak',
-      is_encrypted: false,
-      in_game_command: '!give BID_NewSeason_SingularityCore',
-    },
-    {
-      id: 'Pickaxe_ID_QuantumScythe',
-      name: 'Quantum Scythe',
-      category: 'Harvesting Tool',
-      rarity: 'Rare',
-      class_path: '/Game/Athena/Items/Cosmetics/Pickaxes/Pickaxe_ID_QuantumScythe.Pickaxe_ID_QuantumScythe_C',
-      container_name: 'pakchunk10-WindowsClient.pak',
-      is_encrypted: false,
-      in_game_command: '!give Pickaxe_ID_QuantumScythe',
-    },
-    {
-      id: 'EID_HologramJam',
-      name: 'Hologram Jam',
-      category: 'Emote',
-      rarity: 'Rare',
-      class_path: '/Game/Athena/Items/Cosmetics/Dances/EID_HologramJam.EID_HologramJam_C',
-      container_name: 'pakchunk10-WindowsClient.pak',
-      is_encrypted: false,
-      in_game_command: '!emote EID_HologramJam',
-    },
-    {
-      id: 'CID_Encrypted_SecretBoss',
-      name: 'Classified Void Monarch',
-      category: 'Outfit',
-      rarity: 'Mythic',
-      class_path: '/Game/Athena/Items/Cosmetics/Characters/CID_Encrypted_SecretBoss.CID_Encrypted_SecretBoss_C',
-      container_name: 'pakchunk99-WindowsClient.pak',
-      is_encrypted: true,
-      pak_guid: 'A1B2C3D4E5F60718293A4B5C6D7E8F90',
-      in_game_command: '!skin CID_Encrypted_SecretBoss',
-    },
-  ],
-  added_weapons: [
-    {
-      id: 'WID_Assault_Quantum_Athena_VR_Ore_T03',
-      name: 'Quantum Assault Rifle',
-      category: 'Weapon',
-      rarity: 'Legendary',
-      class_path: '/Game/Athena/Items/Weapons/WID_Assault_Quantum_Athena_VR_Ore_T03.WID_Assault_Quantum_Athena_VR_Ore_T03_C',
-      container_name: 'pakchunk10-WindowsClient.pak',
-      is_encrypted: false,
-      in_game_command: '!give WID_Assault_Quantum_Athena_VR_Ore_T03',
-    },
-    {
-      id: 'WID_Shotgun_ThermalBreacher_Athena_UR_Ore_T03',
-      name: 'Thermal Breacher Shotgun',
-      category: 'Weapon',
-      rarity: 'Epic',
-      class_path: '/Game/Athena/Items/Weapons/WID_Shotgun_ThermalBreacher_Athena_UR_Ore_T03.WID_Shotgun_ThermalBreacher_Athena_UR_Ore_T03_C',
-      container_name: 'pakchunk10-WindowsClient.pak',
-      is_encrypted: false,
-      in_game_command: '!give WID_Shotgun_ThermalBreacher_Athena_UR_Ore_T03',
-    },
-    {
-      id: 'WID_Heavy_Railgun_Overclocked_Athena',
-      name: 'Overclocked Particle Railgun',
-      category: 'Weapon',
-      rarity: 'Mythic',
-      class_path: '/Game/Athena/Items/Weapons/WID_Heavy_Railgun_Overclocked_Athena.WID_Heavy_Railgun_Overclocked_Athena_C',
-      container_name: 'pakchunk10-WindowsClient.pak',
-      is_encrypted: false,
-      in_game_command: '!give WID_Heavy_Railgun_Overclocked_Athena',
-    },
-  ],
-  added_events: [
-    'Event_BigBang_Multiverse',
-    'Event_Winterfest_Blizzard',
-    'Event_Galactus_NexusWar',
-    'Playlist_Showcase_Custom1v1',
-  ],
-};
+function loadCurrentDiff(hw: ReturnType<typeof getHardwareProfile>): NewSeasonDiffSummary {
+  ensureDirectories();
+  if (fs.existsSync(DIFF_PATH)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(DIFF_PATH, 'utf8')) as Partial<NewSeasonDiffSummary>;
+      if (parsed && Array.isArray(parsed.added_cosmetics) && Array.isArray(parsed.added_weapons)) {
+        return {
+          version: typeof parsed.version === 'string' ? parsed.version : '3.0.0',
+          generated_at: typeof parsed.generated_at === 'string' ? parsed.generated_at : new Date().toISOString(),
+          hardware_profile:
+            typeof parsed.hardware_profile === 'string'
+              ? parsed.hardware_profile
+              : `${hw.tier} (${hw.platform}, ${hw.cpu_cores} cores, ${hw.scan_strategy})`,
+          scan_duration_ms: typeof parsed.scan_duration_ms === 'number' ? parsed.scan_duration_ms : 0,
+          total_indexed: typeof parsed.total_indexed === 'number' ? parsed.total_indexed : 0,
+          locked_containers_count:
+            typeof parsed.locked_containers_count === 'number' ? parsed.locked_containers_count : 0,
+          added_cosmetics: parsed.added_cosmetics,
+          added_weapons: parsed.added_weapons,
+          added_events: Array.isArray(parsed.added_events) ? parsed.added_events : [],
+        };
+      }
+    } catch {
+      // Fall through to empty diff
+    }
+  }
+  return {
+    version: '3.0.0',
+    generated_at: new Date().toISOString(),
+    hardware_profile: `${hw.tier} (${hw.platform}, ${hw.cpu_cores} cores, ${hw.scan_strategy})`,
+    scan_duration_ms: 0,
+    total_indexed: 0,
+    locked_containers_count: 0,
+    added_cosmetics: [],
+    added_weapons: [],
+    added_events: [],
+  };
+}
 
 function formatDiffAsMarkdown(diff: NewSeasonDiffSummary): string {
   let md = `# 🔍 Project R V3.0.0 — Datamined Season Diff\n\n`;
@@ -332,24 +220,36 @@ function formatDiffAsMarkdown(diff: NewSeasonDiffSummary): string {
   md += `**Encrypted Containers:** ${diff.locked_containers_count}\n\n`;
 
   md += `## 🎭 Discovered Cosmetics (${diff.added_cosmetics.length})\n\n`;
-  md += `| Category | Name | ID | Rarity | Encryption | In-Game Command |\n`;
-  md += `| :--- | :--- | :--- | :--- | :--- | :--- |\n`;
-  for (const c of diff.added_cosmetics) {
-    md += `| ${c.category} | ${c.name} | \`${c.id}\` | ${c.rarity} | ${c.is_encrypted ? '🔒 Encrypted' : '🔓 Decrypted'} | \`${c.in_game_command || ''}\` |\n`;
+  if (diff.added_cosmetics.length === 0) {
+    md += `*No scanned cosmetics available yet.*\n\n`;
+  } else {
+    md += `| Category | Name | ID | Rarity | Encryption | In-Game Command |\n`;
+    md += `| :--- | :--- | :--- | :--- | :--- | :--- |\n`;
+    for (const c of diff.added_cosmetics) {
+      md += `| ${c.category} | ${c.name} | \`${c.id}\` | ${c.rarity} | ${c.is_encrypted ? '🔒 Encrypted' : '🔓 Decrypted'} | \`${c.in_game_command || ''}\` |\n`;
+    }
+    md += '\n';
   }
-  md += '\n';
 
   md += `## ⚔️ Discovered Weapons & Gameplay Items (${diff.added_weapons.length})\n\n`;
-  md += `| Name | ID | Rarity | Class Path | Command |\n`;
-  md += `| :--- | :--- | :--- | :--- | :--- |\n`;
-  for (const w of diff.added_weapons) {
-    md += `| ${w.name} | \`${w.id}\` | ${w.rarity} | \`${w.class_path}\` | \`${w.in_game_command || ''}\` |\n`;
+  if (diff.added_weapons.length === 0) {
+    md += `*No scanned weapons available yet.*\n\n`;
+  } else {
+    md += `| Name | ID | Rarity | Class Path | Command |\n`;
+    md += `| :--- | :--- | :--- | :--- | :--- |\n`;
+    for (const w of diff.added_weapons) {
+      md += `| ${w.name} | \`${w.id}\` | ${w.rarity} | \`${w.class_path}\` | \`${w.in_game_command || ''}\` |\n`;
+    }
+    md += '\n';
   }
-  md += '\n';
 
   md += `## 📅 Discovered Calendar & Event Flags (${diff.added_events.length})\n\n`;
-  for (const ev of diff.added_events) {
-    md += `- \`${ev}\`\n`;
+  if (diff.added_events.length === 0) {
+    md += `*No discovered events available yet.*\n`;
+  } else {
+    for (const ev of diff.added_events) {
+      md += `- \`${ev}\`\n`;
+    }
   }
 
   return md;
@@ -379,16 +279,22 @@ export function setupDataminerRoutes(app: express.Express): void {
   app.get('/api/admin/aes', (_req, res) => {
     const keyring = loadKeyring();
     const hw = getHardwareProfile();
+    const diff = loadCurrentDiff(hw);
+    const uniqueContainers = new Set(
+      [...diff.added_cosmetics, ...diff.added_weapons].map((a) => a.container_name).filter(Boolean),
+    );
+    const lockedCount = diff.locked_containers_count;
+    const pakCount = uniqueContainers.size;
     res.json({
       ok: true,
       keyring,
       watcher_status: {
-        active: true,
+        active: fs.existsSync(DIFF_PATH),
         mode: hw.scan_strategy,
         last_check: new Date().toISOString(),
-        pak_count: 142,
-        unlocked_paks: 140,
-        locked_paks: 2,
+        pak_count: pakCount,
+        unlocked_paks: Math.max(0, pakCount - lockedCount),
+        locked_paks: lockedCount,
       },
     });
   });
@@ -463,12 +369,7 @@ export function setupDataminerRoutes(app: express.Express): void {
   app.get('/api/dataminer/diff', (req, res) => {
     const format = typeof req.query.format === 'string' ? req.query.format.toLowerCase() : 'json';
     const hw = getHardwareProfile();
-
-    const diff: NewSeasonDiffSummary = {
-      ...SAMPLE_SEASON_DIFF,
-      hardware_profile: `${hw.tier} (${hw.platform}, ${hw.cpu_cores} cores, ${hw.scan_strategy})`,
-      generated_at: new Date().toISOString(),
-    };
+    const diff = loadCurrentDiff(hw);
 
     if (format === 'markdown' || format === 'md') {
       res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
@@ -489,25 +390,46 @@ export function setupDataminerRoutes(app: express.Express): void {
     });
   });
 
-  // POST /api/dataminer/baseline/commit - Commit new assets into baseline
+  // POST /api/dataminer/baseline/commit - Commit real scanned assets into baseline
   app.post('/api/dataminer/baseline/commit', (_req, res) => {
     ensureDirectories();
+    const hw = getHardwareProfile();
+    const diff = loadCurrentDiff(hw);
+    const scannedIds = [
+      ...diff.added_cosmetics.map((a) => a.id),
+      ...diff.added_weapons.map((a) => a.id),
+    ].filter(Boolean);
+
+    if (scannedIds.length === 0) {
+      res.status(400).json({
+        ok: false,
+        error: 'No scanned assets available to commit yet. Run a local .pak/.utoc scan first.',
+      });
+      return;
+    }
+
+    let existingIds: string[] = [];
+    if (fs.existsSync(BASELINE_PATH)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')) as { known_asset_ids?: string[] };
+        if (Array.isArray(parsed.known_asset_ids)) {
+          existingIds = parsed.known_asset_ids;
+        }
+      } catch {
+        // Ignore malformed baseline
+      }
+    }
+
+    const merged = Array.from(new Set([...existingIds, ...scannedIds]));
     const baseline = {
       version: '3.0.0',
       updated_at: new Date().toISOString(),
-      known_asset_ids: [
-        'CID_001_Athena_Commando_F_Default',
-        'CID_028_Athena_Commando_F_RenegadeRaider',
-        'CID_NewSeason_CyberRenegade',
-        'CID_NewSeason_QuantumValkyrie',
-        'WID_Assault_Quantum_Athena_VR_Ore_T03',
-        'WID_Shotgun_ThermalBreacher_Athena_UR_Ore_T03',
-      ],
+      known_asset_ids: merged,
     };
     fs.writeFileSync(BASELINE_PATH, JSON.stringify(baseline, null, 2), 'utf8');
     res.json({
       ok: true,
-      message: 'Current asset set committed as the new baseline. Future diffs will calculate delta against this state.',
+      message: `Committed ${scannedIds.length} scanned asset(s) to baseline.`,
       baseline_version: baseline.version,
       updated_at: baseline.updated_at,
     });
