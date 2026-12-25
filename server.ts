@@ -47,6 +47,7 @@ import {
 } from './server/lockerChecker.ts';
 import { getBotGatewayStatus, startDiscordBotGateway } from './server/discordGateway.ts';
 import { localVoiceRelay } from './server/voiceRelay.ts';
+import { setupDataminerRoutes } from './server/dataminerRoutes.ts';
 
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
@@ -583,6 +584,8 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.path.startsWith('/api/locker')) return true;
   if (req.path.startsWith('/api/projectr')) return true;
   if (req.path.startsWith('/api/voice/')) return true;
+  if (req.path.startsWith('/api/dataminer')) return true;
+  if (req.path.startsWith('/api/admin/aes')) return true;
   return PUBLIC_API_PATHS.has(req.path);
 }
 
@@ -640,6 +643,8 @@ interface CommandSyncSummary {
 }
 
 let lastCommandSync: CommandSyncSummary | null = null;
+
+setupDataminerRoutes(app);
 
 // Return public setup metadata (never expose secrets)
 app.get('/api/bot/config', (_req, res) => {

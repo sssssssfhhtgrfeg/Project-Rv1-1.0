@@ -3,6 +3,7 @@ mod db;
 mod legacy_importer;
 mod shop_ai;
 mod xmpp;
+mod dataminer;
 
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -19,9 +20,11 @@ use project_r_shared::{
     LockerV4Loadout, MatchRewardRequest, McpItem, McpProfileChange, McpProfileId, McpResponse,
     ProjectRConfig, PurchaseCatalogRequest, RefundMtxRequest, ShieldIntegrityReport,
     ShieldStatus, ShieldTelemetryEvent, TargetDevicePlatform, VariantSelection, DEV_ROLE_LABEL,
+    PROJECTR_V3_VERSION,
 };
+use serde::Deserialize;
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::Path as StdPath;
 use std::sync::{Arc, RwLock};
@@ -53,6 +56,7 @@ struct AppState {
     remote_launcher: Arc<RwLock<LauncherRemoteState>>,
     target_device: Arc<RwLock<TargetDevicePlatform>>,
     lan_host_ip: Arc<RwLock<String>>,
+    dataminer: Arc<dataminer::DataminerEngine>,
 }
 
 fn verify_admin_header(headers: &HeaderMap) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
@@ -1947,6 +1951,31 @@ async fn calendar_timeline(headers: HeaderMap, State(state): State<Arc<AppState>
     let client_ver = extract_client_version(&headers, &state);
     let season_num = season_num_from_version(&client_ver);
     let lobby_event = format!("LobbySeason{season_num}");
+    let mut active_events = vec![
+        json!({
+            "eventType": format!("EventFlag.Season{season_num}"),
+            "activeUntil": "2099-12-31T23:59:59.999Z",
+            "activeSince": "2018-01-01T00:00:00.000Z"
+        }),
+        json!({
+            "eventType": format!("EventFlag.{lobby_event}"),
+            "activeUntil": "2099-12-31T23:59:59.999Z",
+            "activeSince": "2018-01-01T00:00:00.000Z"
+        }),
+    ];
+
+    if let Ok(tl) = state.dataminer.timeline.read() {
+        for (event_name, st) in &tl.events {
+            if st.active {
+                active_events.push(json!({
+                    "eventType": format!("EventFlag.{event_name}"),
+                    "activeUntil": st.active_until.map(|u| u.to_rfc3339()).unwrap_or_else(|| "2099-12-31T23:59:59.999Z".to_string()),
+                    "activeSince": st.active_since.map(|s| s.to_rfc3339()).unwrap_or_else(|| "2018-01-01T00:00:00.000Z".to_string()),
+                }));
+            }
+        }
+    }
+
     Json(json!({
         "channels": {
             "client-matchmaking": {
@@ -1956,18 +1985,7 @@ async fn calendar_timeline(headers: HeaderMap, State(state): State<Arc<AppState>
             "client-events": {
                 "states": [{
                     "validFrom": "2018-01-01T00:00:00.000Z",
-                    "activeEvents": [
-                        {
-                            "eventType": format!("EventFlag.Season{season_num}"),
-                            "activeUntil": "2099-12-31T23:59:59.999Z",
-                            "activeSince": "2018-01-01T00:00:00.000Z"
-                        },
-                        {
-                            "eventType": format!("EventFlag.{lobby_event}"),
-                            "activeUntil": "2099-12-31T23:59:59.999Z",
-                            "activeSince": "2018-01-01T00:00:00.000Z"
-                        }
-                    ],
+                    "activeEvents": active_events,
                     "state": {
                         "activeStorefronts": [],
                         "eventNamedWeights": {},
@@ -2955,6 +2973,111 @@ async fn island_import_rv1map(
     }))
 }
 
+#[derive(Debug, Deserialize)]
+struct AesReloadRequest {
+    main_key: Option<String>,
+    dynamic_keys: Option<BTreeMap<String, String>>,
+    rescan_paks_dir: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EventTriggerRequest {
+    event_name: String,
+    active: bool,
+}
+
+async fn admin_aes_get(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let kr = state.dataminer.keyring.read().map(|k| k.clone()).unwrap_or_default();
+    Json(json!({
+        "version": PROJECTR_V3_VERSION,
+        "keyring": kr,
+        "status": "active"
+    }))
+}
+
+async fn admin_aes_reload(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<AesReloadRequest>,
+) -> impl IntoResponse {
+    let _ = verify_admin_header(&headers);
+    match state.dataminer.reload_aes_keys(payload.main_key.as_deref(), payload.dynamic_keys.as_ref()) {
+        Ok(kr) => {
+            let paks_dir = payload.rescan_paks_dir.unwrap_or_else(|| "FortniteGame/Content/Paks".to_string());
+            let diff = state.dataminer.scan_containers_adaptive(&paks_dir).unwrap_or_default();
+            let _ = state.xmpp_tx.send(json!({
+                "type": "AES_KEYRING_RELOADED",
+                "main_key": kr.main_key,
+                "dynamic_keys_count": kr.dynamic_keys.len()
+            }).to_string());
+
+            Json(json!({
+                "reloaded": true,
+                "keyring": kr,
+                "diff": diff
+            })).into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn dataminer_diff_handler(
+    Query(params): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let diff = match state.dataminer.cached_diff.read().ok().and_then(|c| c.clone()) {
+        Some(d) => d,
+        None => state.dataminer.scan_containers_adaptive("FortniteGame/Content/Paks").unwrap_or_default(),
+    };
+
+    if let Some(fmt) = params.get("format") {
+        if fmt.eq_ignore_ascii_case("markdown") || fmt.eq_ignore_ascii_case("md") {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::CONTENT_TYPE, "text/markdown; charset=utf-8".parse().unwrap());
+            return (StatusCode::OK, headers, diff.to_markdown_summary()).into_response();
+        } else if fmt.eq_ignore_ascii_case("csv") {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::CONTENT_TYPE, "text/csv; charset=utf-8".parse().unwrap());
+            headers.insert(header::CONTENT_DISPOSITION, "attachment; filename=\"new_season_diff.csv\"".parse().unwrap());
+            return (StatusCode::OK, headers, diff.to_csv_summary()).into_response();
+        }
+    }
+
+    Json(json!(diff)).into_response()
+}
+
+async fn dataminer_baseline_commit(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let _ = verify_admin_header(&headers);
+    match state.dataminer.commit_baseline() {
+        Ok(added) => Json(json!({ "committed": true, "assets_added": added })).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn dataminer_events_get(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let diff = state.dataminer.cached_diff.read().ok().and_then(|c| c.clone()).unwrap_or_default();
+    let overrides = state.dataminer.timeline.read().map(|t| t.clone()).unwrap_or_default();
+    Json(json!({
+        "discovered_events": diff.added_events,
+        "overrides": overrides
+    }))
+}
+
+async fn dataminer_events_trigger(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<EventTriggerRequest>,
+) -> impl IntoResponse {
+    let _ = verify_admin_header(&headers);
+    match state.dataminer.set_event_override(&payload.event_name, payload.active) {
+        Ok(_) => Json(json!({ "updated": true, "event_name": payload.event_name, "active": payload.active })).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
 fn build_http_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -3043,6 +3166,12 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/api/projectr/platforms", get(list_supported_platforms))
         .route("/api/projectr/shield/telemetry", post(shield_post_telemetry))
         .route("/api/projectr/shield/status", get(shield_status))
+        .route("/api/admin/aes", get(admin_aes_get))
+        .route("/api/admin/aes/reload", post(admin_aes_reload))
+        .route("/api/dataminer/diff", get(dataminer_diff_handler))
+        .route("/api/dataminer/baseline/commit", post(dataminer_baseline_commit))
+        .route("/api/dataminer/events/discovered", get(dataminer_events_get))
+        .route("/api/dataminer/events/trigger", post(dataminer_events_trigger))
         .layer(CorsLayer::permissive())
         .with_state(state)
 }
@@ -3074,6 +3203,12 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
         .route("/api/projectr/shield/status", get(shield_status))
         .route("/api/v1/admin/islands/health", get(admin_islands_health))
         .route("/api/v1/admin/islands/rescan", post(admin_rescan_islands))
+        .route("/api/admin/aes", get(admin_aes_get))
+        .route("/api/admin/aes/reload", post(admin_aes_reload))
+        .route("/api/dataminer/diff", get(dataminer_diff_handler))
+        .route("/api/dataminer/baseline/commit", post(dataminer_baseline_commit))
+        .route("/api/dataminer/events/discovered", get(dataminer_events_get))
+        .route("/api/dataminer/events/trigger", post(dataminer_events_trigger))
         .layer(CorsLayer::permissive())
         .with_state(state)
 }
@@ -3126,6 +3261,7 @@ async fn main() {
         xmpp_access_tokens: Arc::new(RwLock::new(HashMap::new())),
         parties: Arc::new(RwLock::new(HashMap::new())),
         server_pool: Arc::new(RwLock::new(HashMap::new())),
+        dataminer: Arc::new(dataminer::DataminerEngine::new("ProjectR_Data", "config")),
     });
 
     let http_addr = config.http_bind_addr();

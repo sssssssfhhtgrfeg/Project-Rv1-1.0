@@ -23,11 +23,13 @@ if(WIN32)
         src/creative/CreativePhoneHandler.cpp
         src/creative/CreativeDeviceEngine.cpp
         src/creative/CreativeMinigameController.cpp
+        src/dataminer/DataminerReflectionEngine.cpp
     )
 
     target_include_directories(ProjectR_GS PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/src/creative
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dataminer
     )
 
     target_compile_definitions(ProjectR_GS PRIVATE
@@ -64,3 +66,13 @@ target_include_directories(creative_engine_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/creative
 )
 add_test(NAME creative_engine_test COMMAND creative_engine_test)
+
+add_executable(dataminer_reflection_test
+    tests/dataminer_reflection_test.cpp
+    src/dataminer/DataminerReflectionEngine.cpp
+)
+target_include_directories(dataminer_reflection_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/dataminer
+)
+add_test(NAME dataminer_reflection_test COMMAND dataminer_reflection_test)

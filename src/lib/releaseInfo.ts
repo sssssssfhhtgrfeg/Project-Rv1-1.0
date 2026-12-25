@@ -1,5 +1,5 @@
-export const RELEASE_VERSION = 'V.01.20';
-export const RELEASE_BUILD_DATE = '2026.01.20';
+export const RELEASE_VERSION = 'V3.0.0';
+export const RELEASE_BUILD_DATE = '2026.03.00';
 
 export interface ProjectSiteLink {
   id: 'shared_portal' | 'dev_portal' | 'local_portal' | 'github_repo';

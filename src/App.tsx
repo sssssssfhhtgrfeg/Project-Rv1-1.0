@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
+  Sparkles,
   Terminal,
   Trash2,
   Trophy,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import { isTrustedOAuthOrigin } from './lib/oauthOrigin';
 import { LockerCheckerPanel } from './components/LockerCheckerPanel';
+import { DataminerStudioPanel } from './components/DataminerStudioPanel';
 import {
   PROJECT_SITES,
   RELEASE_BUILD_DATE,
@@ -448,7 +450,7 @@ const CATEGORY_TO_SLOT: Partial<Record<LockerItem['category'], keyof EquippedLoa
   Vehicle: 'vehicle',
 };
 
-type ActiveView = 'download' | 'locker-stats' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix';
+type ActiveView = 'download' | 'locker-stats' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
 type CommandCategoryFilter = 'All' | SlashCommandSpec['category'];
 type LockerCategoryFilter = 'All' | LockerItem['category'];
 
@@ -1057,6 +1059,18 @@ export default function App() {
             >
               <FileText className="w-4 h-4 shrink-0 text-white" />
               <span className="truncate">Scope &amp; Exclusions</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('dataminer')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                activeView === 'dataminer'
+                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
+                  : 'text-cyan-400 hover:text-cyan-200 hover:bg-cyan-950/40'
+              }`}
+            >
+              <Sparkles className="w-4 h-4 shrink-0 text-cyan-400 animate-pulse" />
+              <span className="truncate">Dataminer Studio (V3)</span>
             </button>
           </nav>
         </div>
@@ -2832,6 +2846,8 @@ export default function App() {
                 </div>
               )}
             </section>
+          ) : activeView === 'dataminer' ? (
+            <DataminerStudioPanel />
           ) : activeView === 'scope-matrix' ? (
             <section className="space-y-5">
               <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 space-y-3">

@@ -7,6 +7,9 @@ use std::path::Path;
 pub mod creative;
 pub use creative::*;
 
+pub mod dataminer;
+pub use dataminer::*;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectRConfig {
     pub project: ProjectSection,

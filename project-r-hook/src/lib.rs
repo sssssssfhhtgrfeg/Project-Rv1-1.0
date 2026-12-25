@@ -61,7 +61,22 @@ pub extern "C" fn ProjectR_Hook_GetTargetUrl() -> *const c_char {
 
 #[no_mangle]
 pub extern "C" fn ProjectR_Hook_VerifyExports() -> u32 {
-    7 // Number of ProjectR_Hook_* exported symbols
+    10 // Number of ProjectR_Hook_* exported symbols (V3.0.0 Dataminer & Showcase Suite)
+}
+
+#[no_mangle]
+pub extern "C" fn ProjectR_Hook_RegisterAesKey(guid_ptr: *const c_char, key_ptr: *const c_char) -> bool {
+    if guid_ptr.is_null() || key_ptr.is_null() {
+        return false;
+    }
+    let guid = unsafe { CStr::from_ptr(guid_ptr) }.to_string_lossy();
+    let key = unsafe { CStr::from_ptr(key_ptr) }.to_string_lossy();
+    trainer::register_aes_key(&guid, &key)
+}
+
+#[no_mangle]
+pub extern "C" fn ProjectR_Hook_UnlockConsole() -> bool {
+    trainer::unlock_uconsole()
 }
 
 #[no_mangle]
