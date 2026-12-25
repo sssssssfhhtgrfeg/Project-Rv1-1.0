@@ -25,6 +25,8 @@ interface PendingStateEntry {
 export interface SessionEntry {
   accessToken: string;
   expiresAt: number;
+  discordUserId?: string;
+  discordUsername?: string;
   linkedBinding?: LinkedServerBinding;
 }
 
@@ -193,6 +195,18 @@ export function setSessionBinding(
   const entry = getSessionEntry(sessionId);
   if (!entry) return false;
   entry.linkedBinding = binding;
+  return true;
+}
+
+export function setSessionIdentity(
+  sessionId: string | undefined,
+  discordUserId: string,
+  discordUsername: string,
+): boolean {
+  const entry = getSessionEntry(sessionId);
+  if (!entry) return false;
+  entry.discordUserId = discordUserId.trim();
+  entry.discordUsername = discordUsername.trim();
   return true;
 }
 

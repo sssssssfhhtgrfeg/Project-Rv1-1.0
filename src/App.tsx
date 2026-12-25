@@ -25,6 +25,7 @@ import {
 import { isTrustedOAuthOrigin } from './lib/oauthOrigin';
 import { LockerCheckerPanel } from './components/LockerCheckerPanel';
 import { DataminerStudioPanel } from './components/DataminerStudioPanel';
+import { DevCommandCenter } from './components/DevCommandCenter';
 import { canonicalizeTemplateId, isCosmeticOwned, isTemplateIdMatch } from './lib/templateId';
 import {
   PROJECT_SITES,
@@ -32,6 +33,7 @@ import {
   RELEASE_HIGHLIGHTS,
   RELEASE_VERSION,
   getDisplayHost,
+  resolveSiteHref,
 } from './lib/releaseInfo';
 
 interface DiscordUser {
@@ -66,6 +68,9 @@ interface AuthStatusResponse {
   user: DiscordUser | null;
   guilds: DiscordGuild[];
   linkedBinding: LinkedBinding | null;
+  isOwner?: boolean;
+  ownerConfigured?: boolean;
+  devRole?: 'owner' | 'dev' | 'member' | 'guest';
 }
 
 interface SlashCommandOption {
@@ -987,6 +992,23 @@ export default function App() {
     [],
   );
 
+  const isPrivateDevRoute =
+    import.meta.env.VITE_PUBLIC_STATIC_BUILD !== 'true' &&
+    typeof window !== 'undefined' &&
+    (window.location.pathname === '/dev' || window.location.pathname === '/dev/');
+
+  if (isPrivateDevRoute) {
+    return (
+      <DevCommandCenter
+        status={status}
+        connecting={connecting}
+        onConnectDiscord={() => void handleConnectDiscord(false)}
+        onDisconnect={() => void handleDisconnect()}
+        onRefreshAuth={() => void loadStatus()}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-black text-white flex flex-col md:flex-row">
       {/* Left Navigation Sidebar */}
@@ -1154,14 +1176,16 @@ export default function App() {
             </span>
           </div>
 
-          <nav aria-label="Project R Sites" className="hidden xl:flex items-center gap-5 text-xs font-medium text-zinc-400 shrink-0">
+          <nav aria-label="Project R Sites" className="hidden md:flex items-center gap-5 text-xs font-medium text-zinc-400 shrink-0">
             {PROJECT_SITES.map((site) => (
               <a
                 key={site.id}
-                href={site.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+                href={resolveSiteHref(site)}
+                target={site.external ? '_blank' : undefined}
+                rel={site.external ? 'noopener noreferrer' : undefined}
+                className={`hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 ${
+                  site.id === 'online_site' ? 'text-white' : ''
+                }`}
               >
                 {site.shortLabel}
               </a>
@@ -1250,13 +1274,13 @@ export default function App() {
                   </div>
 
                   {/* Direct Top Links to All Sites */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-zinc-800 rounded-md divide-y sm:divide-y-0 sm:divide-x divide-zinc-800 bg-black/60">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 border border-zinc-800 rounded-md divide-y sm:divide-y-0 sm:divide-x divide-zinc-800 bg-black/60">
                     {PROJECT_SITES.map((site) => (
                       <a
                         key={site.id}
-                        href={site.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        href={resolveSiteHref(site)}
+                        target={site.external ? '_blank' : undefined}
+                        rel={site.external ? 'noopener noreferrer' : undefined}
                         className="group p-3.5 hover:bg-zinc-900/60 transition-colors flex flex-col justify-between gap-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -1267,6 +1291,9 @@ export default function App() {
                         </div>
                         <div className="text-[11px] font-mono text-zinc-400 truncate">
                           {getDisplayHost(site.url)}
+                        </div>
+                        <div className="text-[11px] text-zinc-500 leading-snug">
+                          {site.description}
                         </div>
                       </a>
                     ))}

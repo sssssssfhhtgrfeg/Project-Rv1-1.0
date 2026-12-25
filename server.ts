@@ -18,6 +18,7 @@ import {
   renderOAuthCallbackHtml,
   saveSessionToken,
   setSessionBinding,
+  setSessionIdentity,
 } from './server/oauthHelpers.ts';
 import {
   STW_MISSIONS,
@@ -48,6 +49,7 @@ import {
 import { getBotGatewayStatus, startDiscordBotGateway } from './server/discordGateway.ts';
 import { localVoiceRelay } from './server/voiceRelay.ts';
 import { setupDataminerRoutes } from './server/dataminerRoutes.ts';
+import { isOwnerDiscordUser, setupDevRoutes } from './server/devConsole.ts';
 
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
@@ -1364,6 +1366,17 @@ app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
 
     const sessionId = crypto.randomBytes(32).toString('hex');
     saveSessionToken(sessionId, tokenData.access_token);
+    try {
+      const meResp = await fetch(`${DISCORD_API_BASE}/users/@me`, {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      });
+      if (meResp.ok) {
+        const me = (await meResp.json()) as DiscordUserResponse;
+        setSessionIdentity(sessionId, me.id, me.global_name || me.username);
+      }
+    } catch {
+      // Identity will also be refreshed on /api/auth/status
+    }
     if (tokenData.guild?.id && tokenData.guild?.name) {
       const permissionsMask =
         typeof req.query['permissions'] === 'string' && /^\d+$/.test(req.query['permissions'])
@@ -1411,6 +1424,9 @@ app.get('/api/auth/status', async (req, res) => {
       user: null,
       guilds: [],
       linkedBinding: null,
+      isOwner: false,
+      ownerConfigured: isOwnerDiscordUser(null).ownerConfigured,
+      devRole: 'guest',
     });
     return;
   }
@@ -1462,6 +1478,9 @@ app.get('/api/auth/status', async (req, res) => {
       }))
       .sort((a, b) => Number(b.canManage) - Number(a.canManage) || a.name.localeCompare(b.name));
 
+    setSessionIdentity(sid, user.id, user.global_name || user.username);
+    const ownerCheck = isOwnerDiscordUser(user.id);
+
     const avatarUrl = user.avatar
       ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128`
       : null;
@@ -1480,6 +1499,9 @@ app.get('/api/auth/status', async (req, res) => {
       },
       guilds,
       linkedBinding: session?.linkedBinding ?? null,
+      isOwner: ownerCheck.authorized,
+      ownerConfigured: ownerCheck.ownerConfigured,
+      devRole: ownerCheck.role,
     });
   } catch (err) {
     console.error('Discord status fetch error:', err);
@@ -1747,6 +1769,7 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 localVoiceRelay.registerHttpRoutes(app);
+setupDevRoutes(app);
 
 async function startServer() {
   const port = Number(process.env['PORT'] || 3000);

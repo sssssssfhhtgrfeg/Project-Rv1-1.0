@@ -9,11 +9,11 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-React_Portal-3178c6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Platforms](https://img.shields.io/badge/Platforms-Win%20%7C%20Mac%20%7C%20Linux%20%7C%20Chromebook%20%7C%20Consoles-10b981?style=for-the-badge)
 
-### 🔗 Sites & Portals
-- **Online Multiplayer (Hosted Shared Portal):** [ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app](https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app)
-- **Offline Single-Player Local Portal:** `http://127.0.0.1:3000` *(Backend `:3551` · XMPP `:3552` · Match/Creative `:7777`)*
-- **LAN Multiplayer Portal & Voice Relay:** `http://<HOST_IP>:3000` · `ws://<HOST_IP>:3000/ws/voice`
+### 🔗 Sites & Portals (Zero-Backend Static Hosting)
+- **Online Site:** [sssssssfhhtgrfeg.github.io/Project-RV1](https://sssssssfhhtgrfeg.github.io/Project-RV1/) *(Links straight to Offline Site)*
+- **Offline Standalone Site:** [sssssssfhhtgrfeg.github.io/Project-RV1/offline](https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/) *(Also works straight from disk via `public/offline/index.html`, links straight back to Online Site)*
 - **GitHub Repository & Releases:** [github.com/sssssssfhhtgrfeg/Project-RV1](https://github.com/sssssssfhhtgrfeg/Project-RV1)
+- **No Backend Required for Either Site:** Both sites are pure static builds deployed via GitHub Pages (`.github/workflows/deploy_pages.yml`). You never need to run a web server off your backend just to open them.
 
 > [!TIP]
 > **New in `V3.0.0` (The Dataminer & Showcase Suite):** Complete Unreal Engine container indexing (`OT1` to `v44.10+`), live AES keyring hot-reloading (`config/aes_keyring.json`), adaptive `.pak`/`.utoc` asset diffing with Markdown/CSV export, calendar event trigger engine (`/fortnite/api/calendar/v1/timeline`), C++20 SEH-safe reflection spawner (`!give`, `!skin`, `!emote`, `!event`, `!freeze`, `!freecam`, `!god`), cross-platform Python patch watcher (`scripts/watch_new_season.py`), and dedicated **Dataminer Studio** web portal tab!
@@ -35,26 +35,29 @@
 
 | Mode / Site | Default Endpoint | Storage | What It's For |
 | :--- | :--- | :--- | :--- |
-| **Offline Single-Player (Backend & XMPP)** | `http://127.0.0.1:3551` • `ws://127.0.0.1:3552` | `ProjectR_Data/offline_vault.redb` | Zero-internet solo play, lockers, Creative 1.0 islands, STW, and bot lobbies. |
-| **Offline Single-Player (Web Portal)** | `http://127.0.0.1:3000` | Read/API only | Primary local companion portal, locker viewer & V3 Dataminer Studio. |
-| **Online Multiplayer / LAN (Backend & XMPP)** | `http://<HOST_IP>:3551` • `ws://<HOST_IP>:3552` | `ProjectR_Data/online_vault.redb` | Testing parties, shared Creative hubs, XMPP presence, and matches with friends. |
-| **Online Multiplayer (Portal & Voice Relay)** | `http://<HOST_IP>:3000` • `ws://<HOST_IP>:3000/ws/voice` | Read/API + in-memory rooms | Primary LAN/multiplayer portal and self-hosted HMAC voice chat relay. |
-| **Online Multiplayer (Hosted Shared Portal)** | [https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app](https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app) | Read/API only | Publicly hosted companion portal for online multiplayer & Discord OAuth setup. |
+| **Online Site (Static Portal)** | [https://sssssssfhhtgrfeg.github.io/Project-RV1/](https://sssssssfhhtgrfeg.github.io/Project-RV1/) | Static (zero backend) | Clean hosted online portal with downloads, guides, and direct switch to the Offline Site. |
+| **Offline Site (Standalone Static)** | [https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/](https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/) | Browser `localStorage` | Works 100% offline from GitHub Pages or disk (`public/offline/index.html`), links straight back to Online Site. |
+| **Offline Single-Player (Game Backend)** | `http://127.0.0.1:3551` • `ws://127.0.0.1:3552` | `ProjectR_Data/offline_vault.redb` | Zero-internet solo gameplay, lockers, Creative 1.0 islands, STW, and bot lobbies. |
+| **Online Multiplayer / LAN (Game Backend)** | `http://<HOST_IP>:3551` • `ws://<HOST_IP>:3552` | `ProjectR_Data/online_vault.redb` | Testing parties, shared Creative hubs, XMPP presence, and matches with friends. |
 | **Match & Creative Server (UDP)** | `127.0.0.1:7777` (`60 Hz`) | In-memory | Local/LAN BR match phases, Creative Hub/minigame loop, storm shrinking & AI bots. |
 
 ---
 
 ## 🚀 Quickstart (V3.0.0)
 
-1. **Copy Safe Config Templates**:
+1. **Open Either Static Site (No Backend Needed)**:
+   - **Online Site:** [https://sssssssfhhtgrfeg.github.io/Project-RV1/](https://sssssssfhhtgrfeg.github.io/Project-RV1/)
+   - **Offline Site:** [https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/](https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/) (or double-click `public/offline/index.html` locally)
+   - Both sites include direct links to switch back and forth.
+2. **Copy Safe Config Templates for Gameplay**:
    ```powershell
    Copy-Item ProjectR.example.toml ProjectR.toml
    Copy-Item .env.example .env
    ```
-2. **Start the Web Portal & Backend Suite**:
+3. **Run the Standalone Game Binaries (No Web Portal Server Required)**:
+   Launch `ProjectR-Backend.exe` and `ProjectR-Launcher.exe` directly for gameplay. To run the optional Dataminer patch watcher against your real Fortnite `.pak`/`.utoc` folder:
    ```powershell
-   npm install
-   npm run dev
+   python3 scripts/watch_new_season.py --paks-dir "C:\Path\To\Fortnite\Content\Paks"
    ```
-3. **Open the Dataminer Studio**:
-   Navigate to `http://127.0.0.1:3000` and click **Dataminer Studio (V3)** in the sidebar to inspect new-season asset diffs, hot-reload AES keys, and trigger live calendar events!
+4. **Auto-Deploy Both Static Sites (GitHub Pages)**:
+   In GitHub repository **Settings → Pages → Build and deployment**, select **GitHub Actions**. `.github/workflows/deploy_pages.yml` automatically publishes both `/` (Online Site) and `/offline/` (Offline Standalone Site).

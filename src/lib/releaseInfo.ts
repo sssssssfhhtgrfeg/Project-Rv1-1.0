@@ -1,12 +1,17 @@
 export const RELEASE_VERSION = 'V3.0.0';
 export const RELEASE_BUILD_DATE = '2026.03.00';
 
+export const ONLINE_SITE_URL = 'https://sssssssfhhtgrfeg.github.io/Project-RV1/';
+export const OFFLINE_SITE_URL = 'https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/';
+export const GITHUB_REPO_URL = 'https://github.com/sssssssfhhtgrfeg/Project-RV1';
+
 export interface ProjectSiteLink {
-  id: 'shared_portal' | 'dev_portal' | 'local_portal' | 'github_repo';
+  id: 'online_site' | 'offline_site' | 'github_repo';
   shortLabel: string;
   label: string;
   description: string;
   url: string;
+  relativeHref?: string;
   external: boolean;
 }
 
@@ -19,35 +24,29 @@ export interface ReleaseHighlight {
 
 export const PROJECT_SITES: ProjectSiteLink[] = [
   {
-    id: 'shared_portal',
-    shortLabel: 'Shared Site',
-    label: 'Online Multiplayer Portal',
-    description: 'Hosted online portal for squad parties, LAN rooms, online_vault.redb sync, and Discord OAuth.',
-    url: 'https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app',
-    external: true,
+    id: 'online_site',
+    shortLabel: 'Online Site',
+    label: 'Online Portal (Static Host)',
+    description: 'Clean static online site on GitHub Pages — no backend server needed to host or browse.',
+    url: ONLINE_SITE_URL,
+    relativeHref: './',
+    external: false,
   },
   {
-    id: 'dev_portal',
-    shortLabel: 'Dev Preview',
-    label: 'Development Preview',
-    description: 'Live development preview build of upcoming Project R web portal features.',
-    url: 'https://ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app',
-    external: true,
-  },
-  {
-    id: 'local_portal',
-    shortLabel: 'Local :3000',
-    label: 'Offline Single-Player Portal',
-    description: 'Self-hosted local portal on 127.0.0.1:3000 (Backend :3551, XMPP :3552, Match/Creative :7777).',
-    url: 'http://127.0.0.1:3000',
-    external: true,
+    id: 'offline_site',
+    shortLabel: 'Offline Site',
+    label: 'Offline Standalone Site',
+    description: 'Zero-backend offline portal with local browser saves, command reference, and setup guides.',
+    url: OFFLINE_SITE_URL,
+    relativeHref: './offline/',
+    external: false,
   },
   {
     id: 'github_repo',
     shortLabel: 'GitHub',
     label: 'GitHub Repository & Releases',
     description: 'Source code, CI builds, SHA256SUMS.txt manifests, and platform installers.',
-    url: 'https://github.com/sssssssfhhtgrfeg/Project-RV1',
+    url: GITHUB_REPO_URL,
     external: true,
   },
 ];
@@ -76,10 +75,17 @@ export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   },
 ];
 
+export function resolveSiteHref(site: ProjectSiteLink): string {
+  if (!site.external && site.relativeHref) {
+    return site.relativeHref;
+  }
+  return site.url;
+}
+
 export function isLocalEndpoint(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.protocol === 'file:';
   } catch {
     return false;
   }
@@ -88,7 +94,9 @@ export function isLocalEndpoint(url: string): boolean {
 export function getDisplayHost(url: string): string {
   try {
     const parsed = new URL(url);
-    return parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
+    const pathPart = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.replace(/\/$/, '') : '';
+    const hostPart = parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
+    return `${hostPart}${pathPart}`;
   } catch {
     return url;
   }

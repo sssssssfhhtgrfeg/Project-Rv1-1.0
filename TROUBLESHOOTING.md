@@ -1,6 +1,6 @@
 # Project Rv1 — Troubleshooting & Setup Guide (`V.01.20`)
 
-**Sites:** [Shared Portal](https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app) · [Dev Preview](https://ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app) · Local Portal `http://127.0.0.1:3000` · [GitHub Releases](https://github.com/sssssssfhhtgrfeg/Project-RV1)
+**Sites:** [Online Site](https://sssssssfhhtgrfeg.github.io/Project-RV1/) · [Offline Site](https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/) · [GitHub Releases](https://github.com/sssssssfhhtgrfeg/Project-RV1)
 
 Having a hiccup? Here are the quick fixes for the most common issues on Windows, Mac, Linux, Chromebook, and consoles.
 
@@ -72,9 +72,9 @@ Native PS5 builds fail if repacked as `.pkg`. Use the loose-folder method instea
 Copy `.env.example` to `.env` and `ProjectR.example.toml` to `ProjectR.toml` (never commit either file — both are ignored by `.gitignore`).
 
 If you rotate your Discord OAuth2 secret or change domains/ports, add the exact matching Redirect URI in the **Discord Developer Portal -> OAuth2 -> Redirects**:
-- **Offline Single-Player Portal:** `http://127.0.0.1:3000/api/auth/discord/callback`
-- **Online Multiplayer (Hosted Shared Portal):** `https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app/api/auth/discord/callback`
-- **Online Multiplayer (Custom Host/Domain):** `<YOUR_APP_URL>/api/auth/discord/callback`
+- **Online Site (Static Host):** `https://sssssssfhhtgrfeg.github.io/Project-RV1/` (no backend required)
+- **Offline Site (Standalone Static):** `https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/` (no backend required)
+- **Custom API / OAuth Host (Optional):** `<YOUR_APP_URL>/api/auth/discord/callback`
 
 Optional environment variables:
 - `DISCORD_BOT_TOKEN` — enables slash commands and live Gateway presence.

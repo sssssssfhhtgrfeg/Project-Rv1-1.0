@@ -1,36 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  GITHUB_REPO_URL,
+  OFFLINE_SITE_URL,
+  ONLINE_SITE_URL,
   PROJECT_SITES,
   RELEASE_HIGHLIGHTS,
   RELEASE_VERSION,
   getDisplayHost,
   isLocalEndpoint,
+  resolveSiteHref,
 } from './releaseInfo';
 
-test('PROJECT_SITES includes Shared Portal, Dev Preview, Local :3000, and GitHub with valid URLs', () => {
-  assert.equal(PROJECT_SITES.length, 4);
+test('PROJECT_SITES includes clean static Online Site, Offline Site, and GitHub URLs', () => {
+  assert.equal(PROJECT_SITES.length, 3);
   const ids = PROJECT_SITES.map((s) => s.id);
-  assert.deepEqual(ids, ['shared_portal', 'dev_portal', 'local_portal', 'github_repo']);
+  assert.deepEqual(ids, ['online_site', 'offline_site', 'github_repo']);
+
+  assert.equal(ONLINE_SITE_URL, 'https://sssssssfhhtgrfeg.github.io/Project-RV1/');
+  assert.equal(OFFLINE_SITE_URL, 'https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/');
+  assert.equal(GITHUB_REPO_URL, 'https://github.com/sssssssfhhtgrfeg/Project-RV1');
 
   for (const site of PROJECT_SITES) {
     assert.ok(site.shortLabel.length > 0 && site.shortLabel.length <= 16);
-    assert.ok(site.url.startsWith('https://') || site.url.startsWith('http://'));
+    assert.ok(site.url.startsWith('https://'));
+    assert.doesNotMatch(site.url, /ais-pre-|ais-dev-|127\.0\.0\.1:3000/);
     assert.ok(getDisplayHost(site.url).length > 0);
   }
+
+  assert.equal(resolveSiteHref(PROJECT_SITES[0]), './');
+  assert.equal(resolveSiteHref(PROJECT_SITES[1]), './offline/');
+  assert.equal(resolveSiteHref(PROJECT_SITES[2]), GITHUB_REPO_URL);
 });
 
-test('isLocalEndpoint distinguishes localhost endpoints from hosted HTTPS portals', () => {
+test('isLocalEndpoint distinguishes local/file URLs from hosted HTTPS portals', () => {
   assert.equal(isLocalEndpoint('http://127.0.0.1:3000'), true);
   assert.equal(isLocalEndpoint('http://localhost:3000'), true);
-  assert.equal(
-    isLocalEndpoint('https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app'),
-    false,
-  );
-  assert.equal(
-    isLocalEndpoint('https://ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app'),
-    false,
-  );
+  assert.equal(isLocalEndpoint('file:///ProjectR/offline/index.html'), true);
+  assert.equal(isLocalEndpoint(ONLINE_SITE_URL), false);
+  assert.equal(isLocalEndpoint(OFFLINE_SITE_URL), false);
+});
+
+test('getDisplayHost preserves meaningful static site paths', () => {
+  assert.equal(getDisplayHost(ONLINE_SITE_URL), 'sssssssfhhtgrfeg.github.io/Project-RV1');
+  assert.equal(getDisplayHost(OFFLINE_SITE_URL), 'sssssssfhhtgrfeg.github.io/Project-RV1/offline');
 });
 
 test('RELEASE_HIGHLIGHTS documents Creative 1.0, asset scanning/vaults, and updater/AI/voice', () => {

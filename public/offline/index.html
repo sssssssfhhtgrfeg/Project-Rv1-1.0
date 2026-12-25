@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Project R V3.0.0 — Offline Standalone Site</title>
+    <meta
+      name="description"
+      content="Zero-backend standalone offline site for Project R V3.0.0. Works directly from disk or static hosting and links straight to the Online Site."
+    />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #07090e;
+        --panel: #0d111a;
+        --panel-2: #111827;
+        --border: #1f2937;
+        --text: #f3f4f6;
+        --muted: #9ca3af;
+        --accent: #22d3ee;
+        --accent-2: #10b981;
+        --warn: #f59e0b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: radial-gradient(circle at top right, rgba(34, 211, 238, 0.08), transparent 40%), var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+        min-height: 100vh;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      code, pre {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+      .wrap {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: rgba(7, 9, 14, 0.9);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--border);
+      }
+      .nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        min-height: 60px;
+        flex-wrap: wrap;
+        padding: 8px 0;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        font-size: 15px;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 9px;
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: 600;
+        border: 1px solid rgba(16, 185, 129, 0.35);
+        background: rgba(16, 185, 129, 0.12);
+        color: #6ee7b7;
+      }
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        color: var(--text);
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+      .btn:hover {
+        background: var(--panel-2);
+        border-color: #374151;
+      }
+      .btn-primary {
+        background: #ffffff;
+        color: #09090b;
+        border-color: #ffffff;
+      }
+      .btn-primary:hover {
+        background: #e5e7eb;
+        border-color: #e5e7eb;
+      }
+      .btn-accent {
+        border-color: rgba(34, 211, 238, 0.45);
+        background: rgba(34, 211, 238, 0.12);
+        color: #a5f3fc;
+      }
+      .btn-accent:hover {
+        background: rgba(34, 211, 238, 0.2);
+      }
+      main {
+        padding: 28px 0 60px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 22px;
+      }
+      h1 {
+        margin: 8px 0 6px;
+        font-size: 26px;
+        letter-spacing: -0.025em;
+      }
+      h2 {
+        margin: 0 0 6px;
+        font-size: 16px;
+        letter-spacing: -0.015em;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .site-grid {
+        margin-top: 16px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 12px;
+      }
+      .site-tile {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 14px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: rgba(0, 0, 0, 0.45);
+        transition: border-color 0.15s ease, background 0.15s ease;
+      }
+      .site-tile:hover {
+        border-color: rgba(34, 211, 238, 0.5);
+        background: rgba(17, 24, 39, 0.8);
+      }
+      .site-tile.active {
+        border-color: rgba(16, 185, 129, 0.5);
+      }
+      .site-title {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--text);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .site-host {
+        font-size: 11px;
+        color: var(--accent);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        word-break: break-all;
+      }
+      .site-desc {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 4px;
+      }
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 14px;
+        margin-top: 14px;
+      }
+      .cmd-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: #06080d;
+      }
+      .cmd-code {
+        font-size: 12px;
+        color: #67e8f9;
+        font-weight: 600;
+      }
+      .cmd-desc {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .field-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 12px;
+        margin-top: 14px;
+      }
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 12px;
+        color: #d1d5db;
+        font-weight: 500;
+      }
+      input, textarea {
+        width: 100%;
+        padding: 9px 11px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: #06080d;
+        color: var(--text);
+        font-size: 12px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+      input:focus, textarea:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 14px;
+      }
+      pre {
+        margin: 12px 0 0;
+        padding: 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: #06080d;
+        color: #86efac;
+        font-size: 12px;
+        overflow-x: auto;
+      }
+      .status {
+        font-size: 12px;
+        color: #6ee7b7;
+        margin-left: 6px;
+      }
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 20px 0 36px;
+        font-size: 12px;
+        color: var(--muted);
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap nav">
+        <div class="brand">
+          <span>Project R</span>
+          <span class="badge">Offline Standalone · V3.0.0</span>
+        </div>
+        <nav class="nav-links" aria-label="Project R Site Switcher">
+          <a id="nav-online-link" class="btn btn-primary" href="../">Open Online Site →</a>
+          <a
+            class="btn"
+            href="https://github.com/sssssssfhhtgrfeg/Project-RV1"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub Releases
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="card">
+        <div style="font-size: 12px; font-family: ui-monospace, monospace; color: #9ca3af;">
+          Zero-Backend Static Site · Works 100% Offline
+        </div>
+        <h1>Project R Offline Companion Site</h1>
+        <p>
+          This page runs completely in your browser with <strong>no backend server required</strong>. You can use it
+          hosted at GitHub Pages or save/open <code>offline/index.html</code> directly from disk. Need the full
+          multiplayer/online portal? Jump straight back to the Online Site below.
+        </p>
+
+        <div class="site-grid">
+          <a id="card-online-link" class="site-tile" href="../">
+            <div class="site-title">
+              <span>Online Site</span>
+              <span>↗</span>
+            </div>
+            <div class="site-host">sssssssfhhtgrfeg.github.io/Project-RV1</div>
+            <div class="site-desc">Hosted static online portal with full tools and downloads.</div>
+          </a>
+
+          <div class="site-tile active">
+            <div class="site-title">
+              <span>Offline Site (You Are Here)</span>
+              <span style="color: #6ee7b7; font-size: 11px;">ACTIVE</span>
+            </div>
+            <div class="site-host">sssssssfhhtgrfeg.github.io/Project-RV1/offline</div>
+            <div class="site-desc">Standalone zero-backend companion page. Safe to open offline.</div>
+          </div>
+
+          <a
+            class="site-tile"
+            href="https://github.com/sssssssfhhtgrfeg/Project-RV1"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <div class="site-title">
+              <span>GitHub Repository &amp; Releases</span>
+              <span>↗</span>
+            </div>
+            <div class="site-host">github.com/sssssssfhhtgrfeg/Project-RV1</div>
+            <div class="site-desc">Source code, CI installers, and SHA256SUMS.txt manifests.</div>
+          </a>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Local Offline Loadout &amp; Config Notes (Browser Only)</h2>
+        <p>
+          Saved locally inside <code>localStorage</code> in this browser — never sends anything to a backend server.
+        </p>
+
+        <div class="field-grid">
+          <label>
+            Display Name
+            <input id="cfg-name" type="text" placeholder="ProjectRPlayer" />
+          </label>
+          <label>
+            Build Version
+            <input id="cfg-build" type="text" placeholder="44.10" />
+          </label>
+          <label>
+            Outfit Template ID
+            <input id="cfg-cid" type="text" placeholder="AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider" />
+          </label>
+          <label>
+            Pickaxe Template ID
+            <input id="cfg-pickaxe" type="text" placeholder="AthenaPickaxe:Pickaxe_Lockjaw" />
+          </label>
+          <label>
+            Back Bling Template ID
+            <input id="cfg-bid" type="text" placeholder="AthenaBackpack:BID_004_BlackKnight" />
+          </label>
+          <label>
+            Emote Template ID
+            <input id="cfg-eid" type="text" placeholder="AthenaDance:EID_TakeTheL" />
+          </label>
+        </div>
+
+        <label style="margin-top: 12px;">
+          Notes / Local Paks Path
+          <textarea id="cfg-notes" rows="2" placeholder="Optional local path or season notes..."></textarea>
+        </label>
+
+        <div class="row">
+          <button id="btn-save" class="btn btn-accent" type="button">Save Locally</button>
+          <button id="btn-export" class="btn" type="button">Export JSON</button>
+          <label class="btn" style="flex-direction: row; margin: 0;">
+            Import JSON
+            <input id="btn-import" type="file" accept="application/json" style="display: none;" />
+          </label>
+          <button id="btn-reset" class="btn" type="button">Clear</button>
+          <span id="save-status" class="status" role="status" aria-live="polite"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>In-Game Showcase &amp; Console Command Reference</h2>
+        <p>Use these commands in the Unreal Console (<code>~</code>) or in-game chat while playing locally.</p>
+        <div class="grid-2" id="cmd-list"></div>
+      </section>
+
+      <section class="card">
+        <h2>Running the Game Without Hosting the Website</h2>
+        <p>
+          You never have to host the web portal off your backend. Launch the standalone binaries directly for gameplay,
+          and optionally run the local Python watcher if you want automatic <code>.pak</code>/<code>.utoc</code> diffing:
+        </p>
+        <pre># Windows (standalone game server + launcher — no web server required)
+Copy-Item ProjectR.example.toml ProjectR.toml
+.\ProjectR-Backend.exe
+.\ProjectR-Launcher.exe
+
+# Linux / Steam Deck
+chmod +x ProjectR-Launcher ProjectR-Backend ProjectR-Bot
+./ProjectR-Backend &amp;
+./ProjectR-Launcher
+
+# Optional local patch watcher (Python 3.10+)
+python3 scripts/watch_new_season.py --paks-dir "/path/to/Fortnite/Content/Paks"</pre>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <span>Project R V3.0.0 · Static Offline Portal (No Backend Required)</span>
+      <span>
+        <a id="footer-online-link" href="../" style="text-decoration: underline;">Switch to Online Site</a>
+        &nbsp;·&nbsp;
+        <a href="https://github.com/sssssssfhhtgrfeg/Project-RV1" target="_blank" rel="noopener noreferrer" style="text-decoration: underline;">GitHub</a>
+      </span>
+    </footer>
+
+    <script>
+      (function () {
+        var ONLINE_CANONICAL = 'https://sssssssfhhtgrfeg.github.io/Project-RV1/';
+        if (window.location.protocol === 'file:') {
+          ['nav-online-link', 'card-online-link', 'footer-online-link'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) el.setAttribute('href', ONLINE_CANONICAL);
+          });
+        }
+
+        var STORAGE_KEY = 'projectr_offline_site_v3';
+        var fields = ['name', 'build', 'cid', 'pickaxe', 'bid', 'eid', 'notes'];
+        var statusEl = document.getElementById('save-status');
+
+        function setStatus(msg) {
+          if (!statusEl) return;
+          statusEl.textContent = msg;
+          setTimeout(function () {
+            if (statusEl.textContent === msg) statusEl.textContent = '';
+          }, 3000);
+        }
+
+        function readForm() {
+          var data = {};
+          fields.forEach(function (f) {
+            var el = document.getElementById('cfg-' + f);
+            data[f] = el ? el.value.trim() : '';
+          });
+          return data;
+        }
+
+        function writeForm(data) {
+          fields.forEach(function (f) {
+            var el = document.getElementById('cfg-' + f);
+            if (el) el.value = data && typeof data[f] === 'string' ? data[f] : '';
+          });
+        }
+
+        try {
+          var saved = localStorage.getItem(STORAGE_KEY);
+          if (saved) writeForm(JSON.parse(saved));
+        } catch (e) {}
+
+        document.getElementById('btn-save').addEventListener('click', function () {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(readForm()));
+            setStatus('Saved in browser localStorage.');
+          } catch (e) {
+            setStatus('Could not save locally.');
+          }
+        });
+
+        document.getElementById('btn-export').addEventListener('click', function () {
+          var blob = new Blob([JSON.stringify(readForm(), null, 2)], { type: 'application/json' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = 'projectr-offline-loadout.json';
+          a.click();
+          URL.revokeObjectURL(url);
+          setStatus('Exported JSON.');
+        });
+
+        document.getElementById('btn-import').addEventListener('change', function (ev) {
+          var file = ev.target && ev.target.files && ev.target.files[0];
+          if (!file) return;
+          var reader = new FileReader();
+          reader.onload = function () {
+            try {
+              var parsed = JSON.parse(String(reader.result || '{}'));
+              writeForm(parsed);
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(readForm()));
+              setStatus('Imported and saved locally.');
+            } catch (e) {
+              setStatus('Invalid JSON file.');
+            }
+          };
+          reader.readAsText(file);
+        });
+
+        document.getElementById('btn-reset').addEventListener('click', function () {
+          writeForm({});
+          try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+          setStatus('Cleared.');
+        });
+
+        var commands = [
+          { cmd: '!give <WID_or_Name> [count]', desc: 'Spawn a weapon or item definition into inventory.' },
+          { cmd: '!skin <CID_or_Name>', desc: 'Swap active character outfit mesh live in-match.' },
+          { cmd: '!emote <EID_or_Name>', desc: 'Trigger an emote montage live in-match.' },
+          { cmd: '!event <EventFlag> <0|1>', desc: 'Toggle seasonal event flags or map phases.' },
+          { cmd: '!freeze', desc: 'Toggle world simulation freeze for showcase shots.' },
+          { cmd: '!freecam', desc: 'Detach camera for free-flight recording.' },
+          { cmd: '!god', desc: 'Toggle infinite health, shield, and ammo.' },
+          { cmd: '!dump', desc: 'Dump live GUObjectArray definitions to dumps/runtime_objects.json.' },
+        ];
+
+        var list = document.getElementById('cmd-list');
+        commands.forEach(function (item) {
+          var wrap = document.createElement('div');
+          wrap.className = 'cmd-item';
+          var left = document.createElement('div');
+          var code = document.createElement('div');
+          code.className = 'cmd-code';
+          code.textContent = item.cmd;
+          var desc = document.createElement('div');
+          desc.className = 'cmd-desc';
+          desc.textContent = item.desc;
+          left.appendChild(code);
+          left.appendChild(desc);
+
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn';
+          btn.textContent = 'Copy';
+          btn.addEventListener('click', function () {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(item.cmd).catch(function () {});
+            }
+            btn.textContent = 'Copied';
+            setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+          });
+
+          wrap.appendChild(left);
+          wrap.appendChild(btn);
+          list.appendChild(wrap);
+        });
+      })();
+    </script>
+  </body>
+</html>

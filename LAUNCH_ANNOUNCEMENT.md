@@ -4,10 +4,8 @@ Project-RV1 `V.01.20` brings full self-hosted **Fortnite Creative 1.0 (`v7.00`�
 
 ## Sites & Links
 
-- **Online Multiplayer (Hosted Shared Portal):** [https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app](https://ais-pre-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app)
-- **Development Preview Portal:** [https://ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app](https://ais-dev-qny4v62g3xo37anylnsgqy-447113671978.us-west2.run.app)
-- **Offline Single-Player Portal:** `http://127.0.0.1:3000` *(Backend `127.0.0.1:3551` · XMPP `3552` · Match/Creative `7777`)*
-- **Online Multiplayer / LAN Portal & Voice Relay:** `http://<HOST_IP>:3000` (`ws://<HOST_IP>:3000/ws/voice`)
+- **Online Site (Static Host, No Backend Required):** [https://sssssssfhhtgrfeg.github.io/Project-RV1/](https://sssssssfhhtgrfeg.github.io/Project-RV1/)
+- **Offline Standalone Site (Static / Disk, No Backend Required):** [https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/](https://sssssssfhhtgrfeg.github.io/Project-RV1/offline/)
 - **GitHub Repository & Releases:** [https://github.com/sssssssfhhtgrfeg/Project-RV1](https://github.com/sssssssfhhtgrfeg/Project-RV1)
 
 ## Highlights
