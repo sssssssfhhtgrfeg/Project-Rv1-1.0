@@ -30,8 +30,8 @@
 
 | Mode / Site | Default Endpoint | Storage | What It's For |
 | :--- | :--- | :--- | :--- |
-| **Online Site (Multiplayer Portal)** | [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/) | Static site → `online_vault.redb` on host | Online **multiplayer** portal (squads, parties, shared Creative hubs, XMPP presence, `/ws/voice`). Page is statically hosted on GitHub Pages; matches connect to your host PC on `:3551`/`:3552`. |
-| **Offline Site (Single-Player Portal)** | [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/) | Browser `localStorage` | Offline **single-player** companion (`public/offline/index.html`) — solo lockers, command reference & quick switch back to Online Multiplayer. |
+| **Online Site (Multiplayer Portal)** | []() | Static site → `online_vault.redb` on host | Online **multiplayer** portal (squads, parties, shared Creative hubs, XMPP presence, `/ws/voice`). Page is statically hosted on GitHub Pages; matches connect to your host PC on `:3551`/`:3552`. |
+| **Offline Site (Single-Player Portal)** | []() | Browser `localStorage` | Offline **single-player** companion (`public/offline/index.html`) — solo lockers, command reference & quick switch back to Online Multiplayer. |
 | **Offline Single-Player (Game Backend)** | `http://127.0.0.1:3551` • `ws://127.0.0.1:3552` | `ProjectR_Data/offline_vault.redb` | Zero-internet solo gameplay, lockers, Creative 1.0 islands, STW, and bot lobbies. |
 | **Online Multiplayer / LAN (Game Backend)** | `http://<HOST_IP>:3551` • `ws://<HOST_IP>:3552` | `ProjectR_Data/online_vault.redb` | Testing parties, shared Creative hubs, XMPP presence, and matches with friends. |
 | **Match & Creative Server (UDP)** | `127.0.0.1:7777` (`60 Hz`) | In-memory | Local/LAN BR match phases, Creative Hub/minigame loop, storm shrinking & AI bots. |
