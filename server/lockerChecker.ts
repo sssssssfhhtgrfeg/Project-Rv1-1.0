@@ -2675,6 +2675,19 @@ export interface ChapterSpriteDefinition {
 
 export const CH6_8_SPRITES_ROSTER: ChapterSpriteDefinition[] = [
   {
+    id: 'sprite_fin',
+    name: 'Fin',
+    chapter: 'Ch8',
+    seasonLabel: 'Ch8 S1 • Infinite Fin',
+    rarity: 'Mythic',
+    variants: ['Infinite Fin', 'Frozen Fin', 'Gold', 'Galaxy', 'Holofoil'],
+    ability: 'Mythic Sprite (0.00001% owned on Fortnite.GG) granting infinite sub-aquatic dash and cosmic tide regeneration.',
+    exclusive: true,
+    ogReason: '0.00001% MYTHIC',
+    iconTemplateId: 'AthenaBackpack:Backpack_FinCosmic',
+    iconUrl: 'https://fortnite.gg/img/items/25450/icon.png',
+  },
+  {
     id: 'sprite_air',
     name: 'Air Sprite',
     chapter: 'Ch6',
