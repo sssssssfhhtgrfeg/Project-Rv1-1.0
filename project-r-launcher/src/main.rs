@@ -1,11 +1,16 @@
 mod creative_scanner;
 mod http_client;
+mod portal_sync;
 mod setup;
 mod updater;
 mod verify;
 
 use eframe::egui;
 use http_client::{http_request, http_request_with_timeout};
+use portal_sync::{
+    default_portal_url, fetch_portal_snapshot, normalize_portal_url, post_portal_hybrid_action,
+    push_portal_config, sync_snapshot_to_rust_backend, trigger_portal_preset, PortalVaultSnapshot,
+};
 use project_r_shared::{
     is_supported_build_version, supported_season_presets, ProgressionMode, ProjectRConfig,
     TargetDevicePlatform,
@@ -17,7 +22,7 @@ use setup::{
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use updater::{
     check_github_latest_release, download_verify_and_stage_update, launcher_install_dir,
     spawn_staged_apply_helper, write_skipped_tag, AvailableUpdate, StagedUpdateInfo,
@@ -27,6 +32,7 @@ use updater::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LauncherTab {
     PlaySetup,
+    PortalSync,
     AdminLocker,
     ShopAiStudio,
     BackportStudio,
@@ -75,6 +81,15 @@ struct ProjectRLauncherApp {
     update_banner: UpdateBannerState,
     target_device: TargetDevicePlatform,
     lan_host_ip: String,
+    portal_url: String,
+    portal_poll_url: Arc<Mutex<String>>,
+    portal_rx: mpsc::Receiver<PortalVaultSnapshot>,
+    portal_snapshot: PortalVaultSnapshot,
+    portal_sync_status: String,
+    auto_sync_from_portal: bool,
+    auto_handle_portal_actions: bool,
+    last_handled_portal_updated_at: String,
+    initial_portal_poll_done: bool,
 }
 
 impl ProjectRLauncherApp {
@@ -82,6 +97,32 @@ impl ProjectRLauncherApp {
         let config = ProjectRConfig::load_or_default(Path::new("ProjectR.toml"));
         let (remote_tx, remote_rx) = mpsc::channel();
         let (updater_tx, updater_rx) = mpsc::channel();
+        let (portal_tx, portal_rx) = mpsc::channel();
+        let portal_url = default_portal_url();
+        let portal_poll_url = Arc::new(Mutex::new(portal_url.clone()));
+        let portal_poll_url_bg = Arc::clone(&portal_poll_url);
+        let portal_ctx = ctx.clone();
+        std::thread::spawn(move || {
+            if let Ok(initial) = fetch_portal_snapshot(&portal_url) {
+                if portal_tx.send(initial).is_ok() {
+                    portal_ctx.request_repaint();
+                }
+            }
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                let current_url = portal_poll_url_bg
+                    .lock()
+                    .map(|g| g.clone())
+                    .unwrap_or_else(|_| default_portal_url());
+                if let Ok(snap) = fetch_portal_snapshot(&current_url) {
+                    if portal_tx.send(snap).is_err() {
+                        break;
+                    }
+                    portal_ctx.request_repaint();
+                }
+            }
+        });
+
         let poll_addr = config.admin_addr();
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(2));
@@ -137,6 +178,15 @@ impl ProjectRLauncherApp {
             updater_rx,
             update_check_in_flight: false,
             update_banner: UpdateBannerState::Hidden,
+            portal_url: default_portal_url(),
+            portal_poll_url,
+            portal_rx,
+            portal_snapshot: PortalVaultSnapshot::default(),
+            portal_sync_status: "Waiting for Web Portal (http://127.0.0.1:3000) or ProjectR_Data/portal_vault.json...".to_string(),
+            auto_sync_from_portal: true,
+            auto_handle_portal_actions: true,
+            last_handled_portal_updated_at: String::new(),
+            initial_portal_poll_done: false,
         }
     }
 
@@ -370,6 +420,165 @@ impl ProjectRLauncherApp {
         }
     }
 
+    fn apply_portal_snapshot_to_ui(&mut self, snap: PortalVaultSnapshot) {
+        if is_supported_build_version(&snap.build_version) {
+            self.target_version = snap.build_version.clone();
+        }
+        self.progression_mode = if snap.progression_mode == "progression" {
+            ProgressionMode::Progression
+        } else {
+            ProgressionMode::UnlockAll
+        };
+        self.vbucks_input = snap.vbucks.to_string();
+        self.bot_count = snap.bot_count.min(99);
+        if let Some(found) = PlaylistOption::all()
+            .iter()
+            .copied()
+            .find(|p| p.playlist_id() == snap.playlist_id)
+        {
+            self.selected_playlist = found;
+        }
+        if let Some(dev) = TargetDevicePlatform::parse(&snap.target_device) {
+            self.target_device = dev;
+        }
+        if !snap.lan_host_ip.trim().is_empty() {
+            self.lan_host_ip = snap.lan_host_ip.trim().to_string();
+        }
+        self.portal_sync_status = format!(
+            "Synced via {} ({}) | v{} | {} | {} Crowns | {}",
+            snap.source_label,
+            if snap.updated_at.is_empty() {
+                "ready"
+            } else {
+                snap.updated_at.as_str()
+            },
+            snap.build_version,
+            snap.display_name,
+            snap.victory_crowns,
+            snap.ranked_rank
+        );
+        self.portal_snapshot = snap;
+    }
+
+    fn pull_portal_now(&mut self) {
+        let url = self.portal_url.clone();
+        match fetch_portal_snapshot(&url) {
+            Ok(snap) => {
+                self.last_handled_portal_updated_at = snap.updated_at.clone();
+                self.apply_portal_snapshot_to_ui(snap);
+                self.status_log = format!("[Portal Sync] {}", self.portal_sync_status);
+            }
+            Err(err) => {
+                self.portal_sync_status = format!("Sync failed: {err}");
+                self.status_log = format!("[Portal Sync Error] {err}");
+            }
+        }
+    }
+
+    fn push_portal_now(&mut self) {
+        self.portal_snapshot.build_version = self.target_version.clone();
+        self.portal_snapshot.progression_mode = match self.progression_mode {
+            ProgressionMode::Progression => "progression".to_string(),
+            ProgressionMode::UnlockAll => "unlock_all".to_string(),
+        };
+        if let Ok(vb) = self.vbucks_input.trim().parse::<i64>() {
+            self.portal_snapshot.vbucks = vb;
+        }
+        if self.portal_snapshot.target_device != "switch2_party_bridge" {
+            self.portal_snapshot.target_device = self.target_device.id().to_string();
+        }
+        self.portal_snapshot.lan_host_ip = self.lan_host_ip.clone();
+        self.portal_snapshot.playlist_id = self.selected_playlist.playlist_id().to_string();
+        self.portal_snapshot.bot_count = self.bot_count;
+
+        let url = self.portal_url.clone();
+        let snap = self.portal_snapshot.clone();
+        match push_portal_config(&url, &snap) {
+            Ok(updated) => {
+                self.last_handled_portal_updated_at = updated.updated_at.clone();
+                self.apply_portal_snapshot_to_ui(updated);
+                self.status_log = "[Portal Sync] Saved launcher & creator settings to Web Portal.".to_string();
+            }
+            Err(err) => {
+                self.portal_sync_status = format!("Push failed: {err}");
+                self.status_log = format!("[Portal Push Error] {err}");
+            }
+        }
+    }
+
+    fn sync_portal_to_backend_now(&mut self) {
+        let http_addr = self.config.http_addr();
+        let admin_addr = self.config.admin_addr();
+        let secret = self.admin_secret_input.clone();
+        let snap = self.portal_snapshot.clone();
+        match sync_snapshot_to_rust_backend(&http_addr, &admin_addr, &secret, &snap) {
+            Ok(msg) => self.status_log = format!("[Portal -> Backend] {msg}"),
+            Err(err) => self.status_log = format!("[Portal -> Backend] {err}"),
+        }
+    }
+
+    fn apply_portal_preset_now(&mut self, preset_id: &str) {
+        let url = self.portal_url.clone();
+        match trigger_portal_preset(&url, preset_id) {
+            Ok(updated) => {
+                self.last_handled_portal_updated_at = updated.updated_at.clone();
+                self.apply_portal_snapshot_to_ui(updated);
+                self.sync_portal_to_backend_now();
+                self.status_log = format!("[Portal Preset] Loaded {preset_id} from Web Portal.");
+            }
+            Err(err) => {
+                self.portal_sync_status = format!("Preset failed: {err}");
+                self.status_log = format!("[Portal Preset Error] {err}");
+            }
+        }
+    }
+
+    fn poll_portal_updates(&mut self) {
+        while let Ok(snap) = self.portal_rx.try_recv() {
+            let is_new_change = !snap.updated_at.is_empty()
+                && snap.updated_at != self.last_handled_portal_updated_at;
+            let was_initialized = self.initial_portal_poll_done;
+            self.initial_portal_poll_done = true;
+
+            if self.auto_sync_from_portal {
+                self.apply_portal_snapshot_to_ui(snap.clone());
+            } else {
+                self.portal_sync_status = format!(
+                    "Connected via {} ({})",
+                    snap.source_label, snap.updated_at
+                );
+            }
+
+            if was_initialized && is_new_change && self.auto_handle_portal_actions {
+                self.last_handled_portal_updated_at = snap.updated_at.clone();
+                let pending = snap
+                    .secondary_launcher_pending_action
+                    .as_deref()
+                    .or(snap.launcher_pending_action.as_deref())
+                    .unwrap_or("");
+                match pending {
+                    "launch" => {
+                        self.sync_portal_to_backend_now();
+                        self.start_session_with_current();
+                        let _ = post_portal_hybrid_action(&self.portal_url, "status");
+                    }
+                    "stop" => {
+                        self.stop_session();
+                        let _ = post_portal_hybrid_action(&self.portal_url, "status");
+                    }
+                    "bypass" => {
+                        self.sync_portal_to_backend_now();
+                        self.status_log = "[Portal Sync] Applied Web Portal bypass/loadout sync to local backend.".to_string();
+                        let _ = post_portal_hybrid_action(&self.portal_url, "status");
+                    }
+                    _ => {}
+                }
+            } else if !was_initialized && !snap.updated_at.is_empty() {
+                self.last_handled_portal_updated_at = snap.updated_at.clone();
+            }
+        }
+    }
+
     fn post_admin(&mut self, path: &str, body: &str) {
         let addr = self.config.admin_addr();
         let headers = if self.admin_secret_input.trim().is_empty() {
@@ -398,12 +607,14 @@ impl ProjectRLauncherApp {
 impl eframe::App for ProjectRLauncherApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_remote_discord_command();
+        self.poll_portal_updates();
         self.poll_updater_events();
         egui::TopBottomPanel::top("projectr_header").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("Project R — OT1 (Alpha) to Current Season (v44.10)");
                 ui.separator();
                 ui.selectable_value(&mut self.active_tab, LauncherTab::PlaySetup, "Play & Setup");
+                ui.selectable_value(&mut self.active_tab, LauncherTab::PortalSync, "Portal & Hybrid Sync");
                 ui.selectable_value(&mut self.active_tab, LauncherTab::AdminLocker, "Admin Locker");
                 ui.selectable_value(&mut self.active_tab, LauncherTab::ShopAiStudio, "ProjectR-ShopAI");
                 ui.selectable_value(&mut self.active_tab, LauncherTab::BackportStudio, "Backport Studio");
@@ -851,6 +1062,137 @@ impl eframe::App for ProjectRLauncherApp {
                 }
                 egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                     ui.monospace(&self.shield_status_preview);
+                });
+            }
+
+            LauncherTab::PortalSync => {
+                ui.heading("Web Portal & Hybrid Dev Sync");
+                ui.label("Synchronizes your website Hybrid Dev & Locker settings (and ProjectR_Data/portal_vault.json) with this desktop launcher and local offline backend.");
+
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label("Portal URL:");
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.portal_url).desired_width(280.0),
+                    );
+                    if resp.changed() {
+                        let normalized = normalize_portal_url(&self.portal_url);
+                        if let Ok(mut guard) = self.portal_poll_url.lock() {
+                            *guard = normalized;
+                        }
+                    }
+                    if ui.button("Pull from Website").clicked() {
+                        self.pull_portal_now();
+                    }
+                    if ui.button("Push to Website").clicked() {
+                        self.push_portal_now();
+                    }
+                    if ui.button("Sync to Local Backend").clicked() {
+                        self.sync_portal_to_backend_now();
+                    }
+                });
+
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.auto_sync_from_portal, "Auto-sync settings from Website (every 3s)");
+                    ui.checkbox(&mut self.auto_handle_portal_actions, "Auto-handle Website Launch / Stop actions");
+                });
+
+                ui.add_space(6.0);
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.strong(format!("Sync Status: {}", self.portal_sync_status));
+                    ui.small(format!(
+                        "Equipped: {} | {} | {} | {} | {}",
+                        self.portal_snapshot.equipped_character,
+                        self.portal_snapshot.equipped_backpack,
+                        self.portal_snapshot.equipped_pickaxe,
+                        self.portal_snapshot.equipped_glider,
+                        self.portal_snapshot.equipped_emote
+                    ));
+                });
+
+                ui.add_space(8.0);
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.strong("Creator & HUD Preferences (Synced with Website)");
+                    ui.horizontal(|ui| {
+                        ui.label("Custom Display Name:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.portal_snapshot.display_name)
+                                .desired_width(180.0),
+                        );
+                        ui.checkbox(&mut self.portal_snapshot.disable_marks, "Disable Marks (Clean HUD)");
+                        ui.checkbox(&mut self.portal_snapshot.classic_emote_wheel, "Classic Emote Menu");
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::Slider::new(&mut self.portal_snapshot.victory_crowns, 0..=9999)
+                                .text("Victory Crowns"),
+                        );
+                        ui.label("Ranked Tier:");
+                        let selected_rank = self.portal_snapshot.ranked_rank.clone();
+                        let ranks = [
+                            "Unreal #1",
+                            "Unreal",
+                            "Champion",
+                            "Elite",
+                            "Diamond III",
+                            "Platinum I",
+                            "Gold I",
+                            "Unranked",
+                        ];
+                        egui::ComboBox::from_id_salt("portal_rank_combo")
+                            .selected_text(&selected_rank)
+                            .show_ui(ui, |ui| {
+                                for r in ranks {
+                                    ui.selectable_value(
+                                        &mut self.portal_snapshot.ranked_rank,
+                                        r.to_string(),
+                                        r,
+                                    );
+                                }
+                            });
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button("Save Creator Settings to Website").clicked() {
+                            self.push_portal_now();
+                        }
+                        if ui.button("Save & Apply to Local Backend").clicked() {
+                            self.push_portal_now();
+                            self.sync_portal_to_backend_now();
+                        }
+                    });
+                });
+
+                ui.add_space(8.0);
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.strong("1-Click Curated Presets (Website -> Launcher -> Offline Backend)");
+                    ui.horizontal(|ui| {
+                        if ui.button("Preset 1: Black/Gold Unreal").clicked() {
+                            self.apply_portal_preset_now("preset_1");
+                        }
+                        if ui.button("Preset 2: OG Galaxy").clicked() {
+                            self.apply_portal_preset_now("preset_2");
+                        }
+                        if ui.button("Preset 3: Renegade + Black Shield").clicked() {
+                            self.apply_portal_preset_now("preset_3");
+                        }
+                        if ui.button("Preset 4: STW Founder").clicked() {
+                            self.apply_portal_preset_now("preset_4");
+                        }
+                    });
+                });
+
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Sync & Launch Offline/LAN Session").clicked() {
+                        self.push_portal_now();
+                        self.sync_portal_to_backend_now();
+                        self.start_session_with_current();
+                        let _ = post_portal_hybrid_action(&self.portal_url, "launch");
+                    }
+                    if ui.button("Stop Session & Update Portal").clicked() {
+                        self.stop_session();
+                        let _ = post_portal_hybrid_action(&self.portal_url, "stop");
+                    }
                 });
             }
             }
