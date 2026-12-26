@@ -33,7 +33,7 @@
     <main id="top">
       <!-- HERO -->
       <section class="hero" aria-label="Intro">
-        <video id="introVideo" muted playsinline loop preload="auto" poster="">
+        <video id="introVideo" playsinline loop preload="auto">
           <source src="./media/intro.mp4" type="video/mp4" />
         </video>
         <div class="hero-inner">
@@ -46,10 +46,11 @@
           </p>
           <div class="hero-actions">
             <button type="button" id="replayIntro" class="btn">&#9654;&nbsp; Replay intro</button>
+            <button type="button" id="toggleSound" class="btn ghost" aria-pressed="false" aria-label="Toggle intro sound">&#9835; Sound off</button>
             <a class="btn ghost" href="#modes">Explore the suite</a>
             <a class="btn ghost" href="#download">Get started</a>
           </div>
-          <p class="hero-note">The intro plays again every time you open this page. Local-only sessions. No live Epic connection.</p>
+          <p class="hero-note">The intro plays again every time you open this page.<span id="soundHint"></span> Local-only sessions. No live Epic connection.</p>
         </div>
       </section>
 
@@ -454,7 +455,7 @@
 
       <div class="menu-group">
         <div class="menu-title">Try it now</div>
-        <button type="button" class="menu-item accent" data-try="replay"><span class="mi-ico">&#9654;</span><span>Replay the intro video<span class="mi-sub">Play the hero clip from the start</span></span></button>
+        <button type="button" class="menu-item accent" data-try="replay"><span class="mi-ico">&#9654;</span><span>Replay the intro video<span class="mi-sub">Play the hero clip from the start with sound</span></span></button>
         <button type="button" class="menu-item accent" data-try="offline"><span class="mi-ico">&#9724;</span><span>Switch to Offline Single Player<span class="mi-sub">Saves your mode in this browser</span></span></button>
         <button type="button" class="menu-item accent" data-try="online"><span class="mi-ico">&#9679;</span><span>Switch to Online Multiplayer (Private LAN)<span class="mi-sub">Uses online_vault.redb and your host IP</span></span></button>
         <button type="button" class="menu-item accent" data-try="sync"><span class="mi-ico">&#9776;</span><span>Open Portal Sync controls<span class="mi-sub">Change toggles, crowns, rank and V-Bucks</span></span></button>

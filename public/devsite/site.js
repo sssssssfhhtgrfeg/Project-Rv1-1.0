@@ -177,23 +177,73 @@
     toast('Reset to defaults');
   });
 
-  // Intro video: start from 0 on every visit + Replay button.
+  // Intro video: start from 0 on every visit WITH sound.
+  // Browsers can block sound until a click. If that happens, the video plays muted
+  // and sound turns on at the first click or tap anywhere on the page.
   var video = $('#introVideo');
   var replayBtn = $('#replayIntro');
-  function replayIntro() {
+  var soundBtn = $('#toggleSound');
+
+  function paintSoundBtn() {
+    if (!soundBtn || !video) return;
+    var on = !video.muted && !video.paused;
+    soundBtn.textContent = (on ? '\u266B Sound on' : '\u266B Sound off');
+    soundBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  function startIntro(withSound) {
     if (!video) return;
+    var hint = $('#soundHint');
+    if (hint) hint.textContent = '';
+    video.muted = !withSound;
     try { video.pause(); } catch (err) { /* ignore */ }
     try { video.currentTime = 0; } catch (err) { /* ignore */ }
     var p = video.play();
-    if (p && p.catch) p.catch(function () { /* autoplay blocked */ });
+    if (p && p.catch) p.catch(function () {
+      if (!withSound) { paintSoundBtn(); return; }
+      // Sound autoplay blocked by the browser: play muted now, enable sound on the next click.
+      video.muted = true;
+      var p2 = video.play();
+      if (p2 && p2.catch) p2.catch(function () { /* ignore */ });
+      if (hint) hint.textContent = ' Sound is off for now. Press Replay intro or the Sound button to hear it.';
+      paintSoundBtn();
+    });
   }
-  if (video) {
-    video.addEventListener('canplay', function () {
+
+  function enableSound() {
+    if (!video) return;
+    video.muted = false;
+    video.volume = 1;
+    var hint = $('#soundHint');
+    if (hint) hint.textContent = '';
+    if (video.paused) {
       try { video.currentTime = 0; } catch (err) { /* ignore */ }
-    }, { once: true });
-    replayIntro();
+      var p = video.play();
+      if (p && p.catch) p.catch(function () { /* ignore */ });
+    }
+    paintSoundBtn();
   }
-  if (replayBtn) replayBtn.addEventListener('click', replayIntro);
+
+  if (video) {
+    video.addEventListener('volumechange', paintSoundBtn);
+    video.addEventListener('play', paintSoundBtn);
+    video.addEventListener('pause', paintSoundBtn);
+    startIntro(true);
+    // A click or tap anywhere (other than the sound controls) turns sound on.
+    document.addEventListener('pointerdown', function (ev) {
+      if (ev.target && ev.target.closest && ev.target.closest('#toggleSound, #replayIntro, [data-try="replay"]')) return;
+      if (video.muted) enableSound();
+    }, { capture: true, passive: true });
+  }
+  if (replayBtn) replayBtn.addEventListener('click', function () {
+    startIntro(true);
+    toast('Intro replayed with sound');
+  });
+  if (soundBtn) soundBtn.addEventListener('click', function () {
+    if (!video) return;
+    if (video.muted) enableSound();
+    else { video.muted = true; paintSoundBtn(); }
+  });
 
   // Reveal on scroll
   var revealEls = $all('.reveal');
@@ -268,8 +318,8 @@
       if (action === 'replay') {
         closeMenu();
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        replayIntro();
-        toast('Intro replayed');
+        startIntro(true);
+        toast('Intro replayed with sound');
       } else if (action === 'offline') {
         setMode('offline_single_player');
         paint();
