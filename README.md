@@ -77,19 +77,19 @@ Your community members can configure and customize their private server backend,
 
 ## 🚀 Hybrid Dev Launcher & UEFN Emote Fix (2026 Architecture)
 
-### ⚡ Why Project R Hybrid Beats Xenite, PopcornFN & EZFN
+### ⚡ Why Project R Hybrid
 * **Custom Backend Emulation:** Spools a local web server mimicking Epic's official APIs to grant all cosmetics, 1M V-Bucks, and Unreal ranked progression.
 * **OpenSSL Pinning Stripped:** Injects our custom DLL into `FortniteClient-Win64-Shipping.exe` at launch, routing locker and profile requests locally while maintaining live XMPP party and friend connections.
 * **Session Kick-Bypass:** Implements alternate-account friend-list reconnection handshakes to bypass anti-cheat cosmetic validation checks upon entering matches.
 
-### 🛡️ How Project R Eliminates Xenite's Troubleshoot Errors
-1. **No VPN Needed (Zero ISP Blocks):** Xenite relies on centralized remote cloud servers that get flagged or blocked by ISPs, forcing users to run Cloudflare or Proton VPN. Project R uses a **local loopback backend (`127.0.0.1:3551`)**, which cannot be blocked by any ISP or firewall.
-2. **No "Corrupt Data" or "Locked Items" Kicks:** Xenite injects invalid unreleased IDs (`CID_001_`–`CID_008_`, random placeholder meshes) that trigger Epic's client-side hash validation errors. Project R's automated **Locker Blacklist filter (`isUnreleasedBlacklisted`)** removes all invalid placeholders before delivery, completely preventing "Corrupt Data" warnings.
-3. **No 4x "Xenite Error" Rejoin Loops:** Instead of making players manually rejoin matches 4+ times, Project R pre-synchronizes session handshake tokens in the launcher daemon (`/launcher-hybrid action:bypass`).
+### 🛡️ How Project R Eliminates Troubleshoot Errors
+1. **No VPN Needed (Zero ISP Blocks):** relies on centralized remote cloud servers that get flagged or blocked by ISPs, forcing users to run Cloudflare or Proton VPN. Project R uses a **local loopback backend (`127.0.0.1:3551`)**, which cannot be blocked by any ISP or firewall.
+2. **No "Corrupt Data" or "Locked Items" Kicks:** injects invalid unreleased IDs (`CID_001_`–`CID_008_`, random placeholder meshes) that trigger Epic's client-side hash validation errors. Project R's automated **Locker Blacklist filter (`isUnreleasedBlacklisted`)** removes all invalid placeholders before delivery, completely preventing "Corrupt Data" warnings.
+3. **No 4x "Error" Rejoin Loops:** Instead of making players manually rejoin matches 4+ times, Project R pre-synchronizes session handshake tokens in the launcher daemon (`/launcher-hybrid action:bypass`).
 4. **Guaranteed UEFN Visuals & Emotes:** Every cosmetic and wrap shows up in UEFN and Creative 2.0 islands, and our synthetic montage bytecode injection ensures all dances, traversal emotes, and jam tracks play without failing.
 
-### 🔄 Latest Live Client Only (Simba Dev & Xenite Dev Model)
-* **Dedicated to the Current & Future Live Client:** Like **Simba Dev** and **Xenite Dev**, Project R Hybrid is built exclusively for the **latest official Fortnite PC release** (Chapter 6+ / `v33.xx`–`v34.xx+`). It runs directly on your standard Fortnite installation without needing frozen retro game files.
+### 🔄 Latest Live Client Only 
+* **Dedicated to the Current & Future Live Client:**  Project R Hybrid is built exclusively for the **latest official Fortnite PC release** (Chapter 6+ / `v33.xx`–`v34.xx+`). It runs directly on your standard Fortnite installation without needing frozen retro game files.
 * **Dynamic AOB Pattern Scanning:** Instead of fragile static memory offsets that break every Tuesday update, our injection engine scans for memory byte signatures (AOB patterns) of `SSL_CTX_set_custom_verify` and `curl_easy_setopt`. When Epic releases weekly hotfixes, the hook resolves automatically without needing a new DLL.
 * **Selective Traffic Splitting:** The launcher only redirects `/fortnite/api/game/v2/profile/...` (Athena lockers and MCP) to `127.0.0.1:3551`. All party, voice, friend list, and matchmaking ticket traffic stays pointed to Epic Games official servers.
 
@@ -104,7 +104,7 @@ Your community members can configure and customize their private server backend,
 * **The UEFN Emote Bug:** In recent UEFN and custom creative builds, custom animations and emotes fail to play because custom servers omit the required montage replication bytecode and RPC reflection metadata (`UAnimMontage` / `FortniteEmoteMontage`).
 * **Project R Solution:** Our backend emulator automatically injects **synthetic montage replication reflection bytecode** and patches `UFortAbilitySystemComponent` RPCs on player spawn. Emotes, dances, jam tracks, and synced traversal animations now play instantly in custom UEFN/Creative sessions without failing or desyncing.
 
-### 🎥 Content Creator & Xenite In-Game Features (All Modes Supported)
+### 🎥 Content Creator / In-Game Features (All Modes Supported)
 * **Visible to Everyone In-Game & Lobby:** Your equipped skins, pickaxes, wraps, and emotes are broadcast via our custom profile spoofer and live XMPP so other players and squadmates see your full 3D loadout in-game and in the lobby.
 * **Custom Name Spoofer:** Set any client-side display name from the site (e.g. *Ninja*, *Mongraal*, or your dev tag). Only you see this on your screen—ideal for videos and trolling.
 * **Option to Disable Marks:** Toggle clean mode to hide developer marks and watermarks so your screen looks 100% like normal vanilla Fortnite for video recordings. You can also toggle between the new radial emote wheel and the classic menu.
