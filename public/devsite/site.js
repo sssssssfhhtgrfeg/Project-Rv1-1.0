@@ -323,10 +323,12 @@
       } else if (action === 'offline') {
         setMode('offline_single_player');
         paint();
+        closeMenu();
         toast('Offline Single Player selected');
       } else if (action === 'online') {
         setMode('online_multiplayer');
         paint();
+        closeMenu();
         toast('Online Multiplayer (Private LAN) selected');
       } else if (action === 'sync') {
         closeMenu();
