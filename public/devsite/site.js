@@ -216,5 +216,79 @@
     }
   });
 
+  function setMode(mode) {
+    state.mode = mode;
+    if (mode === 'online_multiplayer' && state.lanHostIp === '127.0.0.1') state.lanHostIp = '192.168.1.50';
+    if (mode === 'offline_single_player') state.lanHostIp = '127.0.0.1';
+    save(true);
+  }
+
+  // Hamburger menu drawer
+  var menuBtn = $('#menuBtn');
+  var menuDrawer = $('#siteMenu');
+  var menuBackdrop = $('#menuBackdrop');
+  var menuClose = $('#menuClose');
+
+  function openMenu() {
+    if (!menuDrawer || !menuBtn) return;
+    menuDrawer.classList.add('open');
+    menuDrawer.setAttribute('aria-hidden', 'false');
+    menuBtn.setAttribute('aria-expanded', 'true');
+    menuBtn.setAttribute('aria-label', 'Close menu');
+    document.body.classList.add('menu-open');
+    if (menuBackdrop) menuBackdrop.hidden = false;
+    if (menuClose) menuClose.focus();
+  }
+  function closeMenu() {
+    if (!menuDrawer || !menuBtn) return;
+    menuDrawer.classList.remove('open');
+    menuDrawer.setAttribute('aria-hidden', 'true');
+    menuBtn.setAttribute('aria-expanded', 'false');
+    menuBtn.setAttribute('aria-label', 'Open menu');
+    document.body.classList.remove('menu-open');
+    if (menuBackdrop) menuBackdrop.hidden = true;
+  }
+  if (menuBtn) menuBtn.addEventListener('click', function () {
+    if (menuDrawer && menuDrawer.classList.contains('open')) closeMenu(); else openMenu();
+  });
+  if (menuClose) menuClose.addEventListener('click', closeMenu);
+  if (menuBackdrop) menuBackdrop.addEventListener('click', closeMenu);
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && menuDrawer && menuDrawer.classList.contains('open')) {
+      closeMenu();
+      if (menuBtn) menuBtn.focus();
+    }
+  });
+  $all('[data-menu-link]').forEach(function (link) {
+    link.addEventListener('click', function () { closeMenu(); });
+  });
+  $all('[data-try]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var action = btn.getAttribute('data-try');
+      if (action === 'replay') {
+        closeMenu();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        replayIntro();
+        toast('Intro replayed');
+      } else if (action === 'offline') {
+        setMode('offline_single_player');
+        paint();
+        toast('Offline Single Player selected');
+      } else if (action === 'online') {
+        setMode('online_multiplayer');
+        paint();
+        toast('Online Multiplayer (Private LAN) selected');
+      } else if (action === 'sync') {
+        closeMenu();
+        var syncEl = $('#sync');
+        if (syncEl) syncEl.scrollIntoView({ behavior: 'smooth' });
+      } else if (action === 'copy') {
+        closeMenu();
+        var copyEl = $('#copySync');
+        if (copyEl) copyEl.click();
+      }
+    });
+  });
+
   paint();
 })();
