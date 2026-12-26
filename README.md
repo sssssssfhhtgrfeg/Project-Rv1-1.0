@@ -28,11 +28,7 @@
 
 ---
 
-## 🌐 Sites & Repositories
-- **Online Site (Multiplayer Portal):** [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/) *(Links straight to Offline Site)*
-- **Offline Standalone Site:** [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/) *(Also works straight from disk via `public/offline/index.html`)*
-- **GitHub Repository & Releases:** [github.com/sssssssfhhtgrfeg/Project-Rv1-1.0](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0)
-- **Zero-Backend Static Hosting:** Both sites are pure static builds deployed via GitHub Pages (`.github/workflows/deploy_pages.yml`).
+
 
 ---
 
