@@ -527,6 +527,9 @@ mod tests {
             5000,
             3,
         );
+        // Unlock All mode tops up the wallet (minimum 1,000,000 V-Bucks); keep the
+        // real starting balance so the test checks that a blocked purchase never changes it.
+        let starting_vbucks = vault.vbucks;
         let cfg = ProjectRConfig::default();
         let catalog = generate_shop_rotation(&cfg, &vault);
         let offer = &catalog.featured[0];
@@ -545,6 +548,6 @@ mod tests {
             },
         );
         assert!(err.is_err());
-        assert_eq!(vault.vbucks, 5000);
+        assert_eq!(vault.vbucks, starting_vbucks);
     }
 }

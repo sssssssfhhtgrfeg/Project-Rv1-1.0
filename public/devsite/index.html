@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Project R — Every era. One suite.</title>
+    <meta name="description" content="Project R V3.0.0: jump back through every era of Fortnite (OT1 to v44.10+) solo offline or with friends on your private LAN. Rust backend, C++20 gameserver, Dataminer Studio, Lobby Bots, and a Discord companion bot." />
+    <meta name="theme-color" content="#000000" />
+    <meta property="og:title" content="Project R — Every era. One suite." />
+    <meta property="og:description" content="Offline single-player and online private-LAN multiplayer for older builds, Dataminer Studio, local Lobby Bots, Portal Sync, and the Project R Discord bot." />
+    <meta property="og:type" content="website" />
+    <link rel="stylesheet" href="./site.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#top">Project <span>R</span></a>
+        <nav class="topnav" aria-label="Sections">
+          <a href="#modes">Modes</a>
+          <a href="#sync">Portal Sync</a>
+          <a href="#showcase">Showcase</a>
+          <a href="#bots">Lobby Bots</a>
+          <a href="#features">Features</a>
+          <a href="#download">Download</a>
+          <a class="pill-link" href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- HERO -->
+      <section class="hero" aria-label="Intro">
+        <video id="introVideo" muted playsinline loop preload="auto" poster="">
+          <source src="./media/intro.mp4" type="video/mp4" />
+        </video>
+        <div class="hero-inner">
+          <div class="eyebrow">Project R · V3.0.0 · Dataminer &amp; Showcase Suite</div>
+          <h1>Project R</h1>
+          <p class="tagline">Every era. One suite.</p>
+          <p class="sub">
+            Jump back through OT1 to v44.10+. Play solo offline on 127.0.0.1, or squad up with friends on your own private LAN.
+            Powered by a Rust backend, a C++20 gameserver, and a companion Discord bot.
+          </p>
+          <div class="hero-actions">
+            <button type="button" id="replayIntro" class="btn">&#9654;&nbsp; Replay intro</button>
+            <a class="btn ghost" href="#modes">Explore the suite</a>
+            <a class="btn ghost" href="#download">Get started</a>
+          </div>
+          <p class="hero-note">The intro plays again every time you open this page. Local-only sessions. No live Epic connection.</p>
+        </div>
+      </section>
+
+      <!-- OVERVIEW -->
+      <section class="band" id="overview">
+        <div class="wrap reveal">
+          <div class="kicker">Built for every era</div>
+          <h2 class="headline">From the first alpha<br /><span class="soft">to the latest season.</span></h2>
+          <p class="lede">
+            One self-hosted stack that speaks the languages of old and new Fortnite builds. Switch build versions, rotate items,
+            trigger live events, and dig through game files, all from your own machine.
+          </p>
+          <div class="chips" aria-label="Supported build eras">
+            <span class="chip on">OT1</span><span class="chip on">OT6.5</span><span class="chip on">OT10</span><span class="chip on">OT11</span>
+            <span class="chip">Chapter 1</span><span class="chip">Chapter 2</span><span class="chip">Chapter 3</span><span class="chip">Chapter 4</span>
+            <span class="chip">Chapter 5</span><span class="chip">Chapter 6</span><span class="chip on">v44.10+</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- MODES -->
+      <section class="band" id="modes">
+        <div class="wrap reveal">
+          <div class="kicker">Offline &amp; Online Multiplayer</div>
+          <h2 class="headline">Solo when you want.<br /><span class="soft">Squad up on your LAN.</span></h2>
+          <p class="lede">
+            Older builds work in two modes. Pick a mode below. Everything is saved on this page in your browser, so the site
+            remembers your choice next time.
+          </p>
+
+          <div class="mode-switch" role="radiogroup" aria-label="Game mode">
+            <label class="mode-opt" data-mode-card>
+              <input type="radio" name="mode" value="offline_single_player" />
+              <span class="tag blue">Offline</span>
+              <div class="m-title">Single Player</div>
+              <div class="m-sub">Zero internet needed. The backend listens on 127.0.0.1 and your vault lives in <code>offline_vault.redb</code>. Best for unlocking cosmetics, testing builds, and playing older versions solo.</div>
+            </label>
+            <label class="mode-opt" data-mode-card>
+              <input type="radio" name="mode" value="online_multiplayer" />
+              <span class="tag green">Online (Private LAN)</span>
+              <div class="m-title">Private LAN Multiplayer</div>
+              <div class="m-sub">Host a session on your own network so friends on PC, handheld, or a LAN-bridged console can join. Uses <code>online_vault.redb</code> so solo unlocks never leak into shared lobbies.</div>
+            </label>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="lanHost">Host LAN IPv4 (private address or 127.0.0.1)</label>
+              <input id="lanHost" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="192.168.1.50" />
+            </div>
+            <div class="field">
+              <label for="syncMode">Saved mode</label>
+              <select id="syncMode">
+                <option value="offline_single_player">Offline single player</option>
+                <option value="online_multiplayer">Online multiplayer (private LAN)</option>
+              </select>
+            </div>
+          </div>
+          <p class="mode-pill" id="modeSummary">Active mode: <b>Offline Single Player</b></p>
+
+          <div class="grid two section-pad-top">
+            <div class="card">
+              <span class="tag blue">Older builds included</span>
+              <h3>One launcher, every version</h3>
+              <p>The launcher picks the right launch flags and config for your chosen build, from OT1 alphas to current releases. Older builds can run fully offline or on your private LAN.</p>
+              <ul>
+                <li><strong>Offline:</strong> loopback HTTP <code>:3551</code> + XMPP <code>:3552</code>, no internet.</li>
+                <li><strong>LAN:</strong> set the host IPv4 and let the backend and XMPP bridge listen for your squad.</li>
+                <li><strong>Separate vaults:</strong> offline and online saves stay apart by design.</li>
+              </ul>
+            </div>
+            <div class="card">
+              <span class="tag orange">No live Epic connection</span>
+              <h3>Yours, on your network</h3>
+              <p>Project R does not connect to Epic's live services. There is no live crossplay, no live matchmaking, no live inventory injection, and no anti-cheat bypass. Private LAN only.</p>
+              <ul>
+                <li>Voice relay and party tools run on your own host.</li>
+                <li>Xbox and PS5 can join through the LAN bridge with your host IP.</li>
+                <li>Everything stops when you close the suite.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PORTAL SYNC -->
+      <section class="band" id="sync">
+        <div class="wrap reveal">
+          <div class="kicker">Portal Sync &amp; Discord</div>
+          <h2 class="headline">Tune it once.<br /><span class="soft">It follows you everywhere.</span></h2>
+          <p class="lede">
+            These are the same four creator toggles the portal, launcher, backend, hook, and gameserver share. Set them here and
+            they save in this browser. In the local portal, link Discord and they save to your vault on your machine.
+          </p>
+
+          <div class="grid two section-pad-top" style="align-items: start">
+            <div class="card glow">
+              <div class="toggle-list">
+                <div class="toggle-row">
+                  <div>
+                    <div class="t-name">Disable Marks (Clean HUD)</div>
+                    <div class="t-desc">Turns off player marks on the local player.</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" data-toggle="disableMarks" aria-label="Disable Marks" /><span></span></label>
+                </div>
+                <div class="toggle-row">
+                  <div>
+                    <div class="t-name">Classic Emote Wheel</div>
+                    <div class="t-desc">Uses the classic emote wheel on the local controller.</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" data-toggle="classicEmoteWheel" aria-label="Classic Emote Wheel" /><span></span></label>
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="fCrowns">Victory Crowns (0 – 99999)</label>
+                  <input id="fCrowns" type="number" min="0" max="99999" data-field="victoryCrowns" />
+                </div>
+                <div class="field">
+                  <label for="fRank">Ranked Rank (max 32 chars)</label>
+                  <input id="fRank" type="text" maxlength="32" data-field="rankedRank" placeholder="Unreal" />
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="fProg">Progression mode</label>
+                  <select id="fProg" data-field="progressionMode">
+                    <option value="unlock_all">Unlock All</option>
+                    <option value="progression">Progression</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="fVbucks">V-Bucks</label>
+                  <input id="fVbucks" type="number" min="0" max="99999999" data-field="vbucks" />
+                </div>
+                <div class="field">
+                  <label for="fBuild">Build version</label>
+                  <select id="fBuild" data-field="buildVersion">
+                    <option value="44.10">v44.10 (current)</option>
+                    <option value="38.00">v38</option>
+                    <option value="31.40">v31.40</option>
+                    <option value="27.11">v27.11</option>
+                    <option value="19.30">v19.30</option>
+                    <option value="OT11">OT11 alpha</option>
+                    <option value="OT6.5">OT6.5 alpha</option>
+                    <option value="OT1">OT1 alpha</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="fCreator">Support-A-Creator code</label>
+                  <input id="fCreator" type="text" maxlength="32" data-field="creatorCode" placeholder="your-code" />
+                </div>
+              </div>
+
+              <div class="sync-bar" aria-live="polite">
+                <span class="sync-dot" aria-hidden="true"></span>
+                <span class="sync-text"><b>Saved in this browser.</b> Changes save on every click. Use Copy JSON to move them to the local portal.</span>
+              </div>
+              <div class="hero-actions" style="margin-top: 16px">
+                <button type="button" class="btn" id="copySync">Copy sync JSON</button>
+                <button type="button" class="btn ghost" id="resetSite">Reset to defaults</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <span class="tag blue">Discord linking</span>
+              <h3>Link Discord on the local portal</h3>
+              <p>
+                Discord sign-in needs the local portal (<code>npm run dev</code> on port 3000). It can't run on a static page,
+                because there is no server here to keep secrets safe. When you link Discord on the local portal, your saved
+                toggles sync into your vault and reach the launcher, backend, hook, and gameserver.
+              </p>
+              <div class="terminal" style="margin-top: 18px" aria-label="Sync JSON preview"><span class="c-dim">// sync-preview.json</span>
+<pre id="syncPreview" style="margin: 6px 0 0; white-space: pre-wrap">{}</pre></div>
+              <div class="hero-actions" style="margin-top: 18px">
+                <a class="btn ghost" id="copyDiscord" href="https://discord.gg/EU5dTS8aTf" target="_blank" rel="noopener noreferrer">Join the Discord</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SHOWCASE -->
+      <section class="band" id="showcase">
+        <div class="wrap reveal">
+          <div class="kicker">Verified .png showroom</div>
+          <h2 class="headline">Pictures, not placeholders.</h2>
+          <p class="lede">
+            Every cosmetic in the suite is a real PNG. These eight renders are served from this site and export straight from the
+            local catalog cache. Click a name to open the full-size PNG.
+          </p>
+          <div class="showcase">
+            <div class="show-card rarity-dark">
+              <img src="./media/cosmetics/default.png" alt="Default outfit render" loading="lazy" />
+              <div class="s-name">Default</div>
+              <div class="s-meta"><span>Outfit · CID_001</span><a href="./media/cosmetics/default.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-legendary">
+              <img src="./media/cosmetics/renegade-raider.png" alt="Renegade Raider outfit render" loading="lazy" />
+              <div class="s-name">Renegade Raider</div>
+              <div class="s-meta"><span>Outfit · CID_028</span><a href="./media/cosmetics/renegade-raider.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-epic">
+              <img src="./media/cosmetics/eight-ball.png" alt="8-Ball outfit render" loading="lazy" />
+              <div class="s-name">8-Ball</div>
+              <div class="s-meta"><span>Outfit · CID_563</span><a href="./media/cosmetics/eight-ball.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-legendary">
+              <img src="./media/cosmetics/midas-gold.png" alt="Midas Gold outfit render" loading="lazy" />
+              <div class="s-name">Midas Gold</div>
+              <div class="s-meta"><span>Outfit · CID_690</span><a href="./media/cosmetics/midas-gold.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-epic">
+              <img src="./media/cosmetics/banana-gold.png" alt="Golden Banana Agent outfit render" loading="lazy" />
+              <div class="s-name">Banana Agent Gold</div>
+              <div class="s-meta"><span>Outfit · CID_694</span><a href="./media/cosmetics/banana-gold.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-rare">
+              <img src="./media/cosmetics/medieval.png" alt="Medieval outfit render" loading="lazy" />
+              <div class="s-name">Medieval</div>
+              <div class="s-meta"><span>Outfit · CID_035</span><a href="./media/cosmetics/medieval.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-rare">
+              <img src="./media/cosmetics/octane.png" alt="Octane car body render" loading="lazy" />
+              <div class="s-name">Octane Classic</div>
+              <div class="s-meta"><span>Car Body · Octane</span><a href="./media/cosmetics/octane.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-legendary">
+              <img src="./media/cosmetics/sparks-guitar.png" alt="Sparks guitar render" loading="lazy" />
+              <div class="s-name">Sparks Guitar</div>
+              <div class="s-meta"><span>Instrument · Classic</span><a href="./media/cosmetics/sparks-guitar.png" download>PNG</a></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LOBBY BOTS -->
+      <section class="band" id="bots">
+        <div class="wrap reveal">
+          <div class="kicker">Lobby Bots · Local backend</div>
+          <h2 class="headline">A full lobby,<br /><span class="soft">without a login.</span></h2>
+          <p class="lede">
+            Spawn virtual bots on your own backend with one click. Bots live in the local party engine and the local XMPP bridge,
+            so nothing touches Epic's live servers. Use the portal tab or the Discord <code>/bot</code> group.
+          </p>
+          <div class="bot-strip">
+            <div class="terminal" aria-label="Example bot session">
+<span class="c-dim"># Portal: Lobby Bots (Local) → Spawn Instant Virtual Bot</span><br />
+<span class="c-blue">&gt;</span> /bot spawn name: <span class="c-gold">"Renegade Bot"</span> preset: <span class="c-gold">"Gold Flex"</span><br />
+<span class="c-green">✔</span> bot_84949241 spawned · VIRTUAL · IdleInLobby · 24/7 worker<br />
+<span class="c-dim"># In local party chat</span><br />
+<span class="c-blue">&gt;</span> !skin Renegade Raider&nbsp;&nbsp;<span class="c-green">→ AthenaCharacter:CID_028_Athena_Commando_F</span><br />
+<span class="c-blue">&gt;</span> !emote Floss&nbsp;&nbsp;<span class="c-green">→ AthenaDance:EID_Floss</span><br />
+<span class="c-blue">&gt;</span> !level 321&nbsp;&nbsp;<span class="c-green">→ level 321 · crown wins 99 · platform WIN</span><br />
+<span class="c-blue">&gt;</span> !ready&nbsp;&nbsp;<span class="c-green">→ bot is Ready · leaves party on match launch (bot_lobby)</span>
+            </div>
+            <div class="card">
+              <span class="tag gold">Two modes</span>
+              <h3>Virtual or linked</h3>
+              <p><strong>Virtual</strong> needs zero setup. <strong>Linked</strong> stores a secondary account's device auth in an AES-256-GCM vault, encrypted at rest. Linked entries never open a live Epic connection.</p>
+              <ul>
+                <li><strong>Commands:</strong> <code>!skin !emote !backpack !pickaxe !kicks !wrap !level !crowns !platform !ready !unready !leave !promote !kick !playlist !preset !help</code></li>
+                <li><strong>Discord:</strong> <code>/bot spawn link unlink stop status skin backbling pickaxe emote kicks style party mode whitelist chat</code></li>
+                <li><strong>Data:</strong> isolated <code>lobby_bots.sqlite</code>, separate from player saves.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FEATURES -->
+      <section class="band" id="features">
+        <div class="wrap reveal">
+          <div class="kicker">Everything Project R can do</div>
+          <h2 class="headline">One suite.<br /><span class="soft">No loose ends.</span></h2>
+          <div class="grid three section-pad-top">
+            <div class="card"><div class="glyph">D</div><h3>Dataminer Studio</h3><p>Indexes <code>.pak</code> and <code>.utoc</code> containers, diffs assets against a baseline, exports Markdown and CSV reports, and hot-reloads AES keys without a restart.</p></div>
+            <div class="card"><div class="glyph">E</div><h3>Event &amp; Timeline Control</h3><p>Trigger live events like <code>Event_TheEnd_BlackHole</code>, <code>Event_Galactus_NexusWar</code>, or <code>Event_Winterfest_Blizzard</code> and override playlists in the calendar timeline.</p></div>
+            <div class="card"><div class="glyph">L</div><h3>Showcase Locker</h3><p>Unlock any cosmetic from OT1 to v44.10+, build loadouts, and view real PNG renders. Works from the portal or Discord without opening the game.</p></div>
+            <div class="card"><div class="glyph">S</div><h3>Item Shop &amp; V-Bucks</h3><p>Rotating shop backed by your local catalog, with daily and featured slots, bundles, and prices. Works offline; no real money involved.</p></div>
+            <div class="card"><div class="glyph">B</div><h3>Battle Royale &amp; Save the World</h3><p>Playlists for Solo, Duo, Trio, Squad, Zero Build, Reload, OG, Creative, and Save the World missions from Stonewood to Twine Peaks.</p></div>
+            <div class="card"><div class="glyph">C</div><h3>Creative 1.0 &amp; Playground</h3><p>Four starter islands, <code>.rv1map</code> sharing, auto-save, and a local island store. Import and export islands from the portal.</p></div>
+            <div class="card"><div class="glyph">G</div><h3>C++20 Gameserver</h3><p>Safe in-game reflection for spawns and emotes, portal-sync toggles, rewards at match end, and local emote playback that uses the proper UE parameter structs.</p></div>
+            <div class="card"><div class="glyph">P</div><h3>Portal Sync</h3><p>One set of settings flows from the site to the vault, launcher, Rust backend, hook, and gameserver. Pull and push from the launcher or the portal.</p></div>
+            <div class="card"><div class="glyph">X</div><h3>Voice &amp; Party</h3><p>Self-hosted voice relay with signed tokens and a party service, so your squad can talk without third-party voice servers.</p></div>
+            <div class="card"><div class="glyph">R</div><h3>Discord Companion Bot</h3><p>Rich Presence plus <code>/status</code>, <code>/stats</code>, <code>/shop</code>, <code>/locker</code>, <code>/stw</code>, <code>/season</code>, <code>/equip</code>, <code>/grant</code>, and the <code>/bot</code> group.</p></div>
+            <div class="card"><div class="glyph">M</div><h3>Multi-Era Backend</h3><p>A single Rust backend answers auth, MCP, XMPP, matchmaking, and EOS calls for builds from OT1 through v44.10+, offline or on your LAN.</p></div>
+            <div class="card"><div class="glyph">H</div><h3>Hardware Guides</h3><p>Step-by-step setup for Windows, Linux, SteamOS, Apple Silicon and Intel Macs, handhelds, and LAN-bridged Xbox and PS5.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DOWNLOAD -->
+      <section class="band" id="download">
+        <div class="wrap reveal">
+          <div class="kicker">Download &amp; run</div>
+          <h2 class="headline">Three steps to play.</h2>
+          <p class="lede">
+            Binaries come from the GitHub release workflow or a local build. The backend and bot are Rust; the gameserver and hook
+            build with MSVC in the included solution. The portal runs on Node.
+          </p>
+          <div class="section-pad-top">
+            <div class="dl-row">
+              <div class="d-left"><div class="d-ico">1</div><div><div class="d-name">Get the suite</div><div class="d-meta">Clone the repo or grab the release build, then run <code>ProjectR-Launcher</code>.</div></div></div>
+              <code>git clone https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0</code>
+            </div>
+            <div class="dl-row">
+              <div class="d-left"><div class="d-ico">2</div><div><div class="d-name">Start the local portal &amp; backend</div><div class="d-meta">Portal on <code>:3000</code>, backend on <code>:3551</code> and XMPP on <code>:3552</code>.</div></div></div>
+              <code>npm run dev &nbsp;·&nbsp; ./ProjectR-Backend</code>
+            </div>
+            <div class="dl-row">
+              <div class="d-left"><div class="d-ico">3</div><div><div class="d-name">Pick a build and play</div><div class="d-meta">Choose offline single-player or private LAN in the portal, then launch your game.</div></div></div>
+              <code>ProjectR-Launcher → Play Offline Session</code>
+            </div>
+          </div>
+          <div class="hero-actions" style="margin-top: 34px">
+            <a class="btn" href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0" target="_blank" rel="noopener noreferrer">Open GitHub repository</a>
+            <a class="btn ghost" href="https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/" target="_blank" rel="noopener noreferrer">Online site (GitHub Pages)</a>
+            <a class="btn ghost" href="https://discord.gg/EU5dTS8aTf" target="_blank" rel="noopener noreferrer">Join the Discord</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section class="band" id="faq">
+        <div class="wrap reveal">
+          <div class="kicker">Questions</div>
+          <h2 class="headline">Good to know.</h2>
+          <div class="section-pad-top">
+            <details class="faq">
+              <summary>Does Project R connect to Epic's live servers?</summary>
+              <p>No. The backend, gameserver, lobby bots, and this site are local or private-LAN only. There is no live Epic XMPP, no live matchmaking, and no anti-cheat bypass.</p>
+            </details>
+            <details class="faq">
+              <summary>Can I play older builds with friends?</summary>
+              <p>Yes. Older builds run offline single-player or online on your private LAN. Set the mode to Online Multiplayer, enter your private host IPv4, and let friends (or LAN-bridged consoles) point at your machine.</p>
+            </details>
+            <details class="faq">
+              <summary>Why can't I link Discord on this page?</summary>
+              <p>Discord sign-in needs the local portal on port 3000. A static page has no server to keep the login secret safe. This page still saves your settings in your browser.</p>
+            </details>
+            <details class="faq">
+              <summary>Do my offline unlocks touch online saves?</summary>
+              <p>No. Offline mode uses <code>offline_vault.redb</code> and online mode uses <code>online_vault.redb</code>. The two vaults stay strictly isolated.</p>
+            </details>
+            <details class="faq">
+              <summary>Are lobby bots real Epic accounts?</summary>
+              <p>By default bots are virtual: synthetic accounts that live on your local backend. You can link a secondary account's device auth into the encrypted vault, but linked bots also stay on the local backend and never open a live Epic connection.</p>
+            </details>
+            <details class="faq">
+              <summary>Where do I see the full feature list and API?</summary>
+              <p>The README covers every tab, command, endpoint, and environment variable. The local portal has the interactive versions of every feature.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- CLOSING -->
+      <section class="closing">
+        <div class="wrap reveal">
+          <h2>Your era.<br />Your rules.</h2>
+          <p>Build it locally. Play offline. Squad up on your LAN. Keep everything on your machine.</p>
+          <div class="hero-actions">
+            <button type="button" class="btn" id="replayIntroBottom" onclick="document.getElementById('replayIntro').click()">&#9654;&nbsp; Replay intro</button>
+            <a class="btn ghost" href="#download">Download &amp; run</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="foot-inner">
+        <div>Project R V3.0.0 · Dataminer &amp; Showcase Suite. Local and private-LAN use only.</div>
+        <div>
+          <a href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0" target="_blank" rel="noopener noreferrer">GitHub</a> ·
+          <a href="https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/" target="_blank" rel="noopener noreferrer">Online Site</a> ·
+          <a href="https://discord.gg/EU5dTS8aTf" target="_blank" rel="noopener noreferrer">Discord</a>
+        </div>
+      </div>
+    </footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="./site.js"></script>
+  </body>
+</html>

@@ -2,7 +2,7 @@
 
 **Jump back through every era of Fortnite — solo offline or on your private LAN, powered by Rust, C++20, and a sleek cross-platform suite.**
 
-**Links:** [Public Site](https://project-r-b6qqdc.freebuff.site) · [Online Site (GitHub Pages)](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/) · [Discord Server](https://discord.gg/EU5dTS8aTf) · [GitHub Repository](https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0)
+**Links:** [Online Site (GitHub Pages)](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/) · [Discord Server](https://discord.gg/EU5dTS8aTf) · [GitHub Repository](https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0)
 
 > **Discord login:** Discord sign-in runs on the local portal (`bun run dev` / `npm run dev` on port 3000). The static GitHub Pages site has no backend, so it cannot log in.
 
@@ -25,9 +25,24 @@
 - **🔑 Dynamic AES Keyring & Watcher:** Hot-reload master and per-pak GUID AES keys without restarting the server or client (`POST /api/admin/aes/reload`), complete with background file stabilization guards via `scripts/watch_new_season.py`.
 - **📅 Calendar Event & Timeline Simulator:** Toggle live events (`Event_TheEnd_BlackHole`, `Event_Device_Doomsday`, `Event_Galactus_NexusWar`, `Event_BigBang_Multiverse`, `Event_Winterfest_Blizzard`) and playlist overrides directly into `/fortnite/api/calendar/v1/timeline`.
 - **🔥 C++20 SEH-Safe Reflection Showcase Engine:** Instant in-game spawner (`!give`, `!skin`, `!emote`, `!event`, `!freeze`, `!freecam`, `!god`, `!dump`) backed by `GUObjectArray` reflection and exception-safe memory validation inside `ProjectR_GS.dll`.
-- **🕹️ Offline Single-Player & Private LAN:** Isolated `redb 2.1` vaults (`offline_vault.redb` vs. `online_vault.redb`) ensuring solo test modifications never leak into shared lobbies.
+- **🕹️ Offline Single-Player & Online Multiplayer (Private LAN) for Older Builds:** Older builds (`OT1` to `v44.10`) run solo offline on `127.0.0.1` or as online multiplayer on your own private LAN. Set the host IPv4 in the portal or dev site, and the backend plus XMPP bridge listen for your squad. Isolated `redb 2.1` vaults (`offline_vault.redb` vs. `online_vault.redb`) keep solo changes apart from shared lobbies. No live Epic connection.
 - **🤖 Discord Companion Bot & Web Portal:** Rich Presence, `/status`, `/stats`, `/shop`, `/locker`, `/stw`, and the V3.0.0 **Dataminer & Showcase Studio** tab.
 - **🦾 Lobby Bots (Local Backend):** **Lobby Bots (Local)** portal tab, `/bot` Discord command group, virtual bots, local party engine, presets, and an AES-256-GCM device-auth vault in `ProjectR_Data/lobby_bots.sqlite`. Local backend and local XMPP only.
+
+---
+
+## 🖥️ Dev Site (`public/devsite/`)
+
+The static **Dev Site** lives in `public/devsite/` and ships with the Pages build at `https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/devsite/`.
+
+* **Hero intro video:** `media/intro.mp4` starts from the first frame on every page load (muted loop), and the **Replay intro** button restarts it at any time.
+* **Modes:** pick **Offline Single Player** or **Online Multiplayer (Private LAN)** for older builds and set the private LAN host IPv4.
+* **Portal Sync preview:** the four creator toggles, progression mode, V-Bucks, build version, and creator code save in the browser (`localStorage`) and show the exact JSON to copy into the local portal.
+* **Showcase:** real `.png` cosmetic renders with rarity frames and PNG downloads.
+* **Lobby Bots, features, download steps, and FAQ:** the full Project R feature set in one page.
+* **Discord linking:** sign-in needs the local portal (`npm run dev` on port 3000). The static page cannot log in; it saves settings in the browser instead.
+
+To deploy the site to Freebuff Sites, keep `index.html`, `site.css`, `site.js`, and `media/` in `devsite-deploy/public/`, add a `worker.mjs` that serves `env.ASSETS`, and point the manifest at it.
 
 ---
 
