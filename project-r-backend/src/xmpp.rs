@@ -6,9 +6,45 @@ use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::{Arc, RwLock};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{info, warn};
+
+#[derive(Debug, Clone)]
+pub struct XmppChatLine {
+    pub from: String,
+    pub to: String,
+    pub body: String,
+}
+
+/// Build a chat message stanza. Used for replies to lobby-bot chat commands.
+pub fn build_chat_stanza(to_account: &str, from_jid: &str, body: &str) -> String {
+    let mut writer = Writer::new(Cursor::new(Vec::new()));
+    let to_jid = format!("{to_account}@projectr.local");
+    let mut msg = BytesStart::new("message");
+    msg.push_attribute(("from", from_jid));
+    msg.push_attribute(("to", to_jid.as_str()));
+    msg.push_attribute(("type", "chat"));
+    let _ = writer.write_event(Event::Start(msg));
+    let _ = writer.write_event(Event::Start(BytesStart::new("body")));
+    let _ = writer.write_event(Event::Text(BytesText::new(body)));
+    let _ = writer.write_event(Event::End(BytesEnd::new("body")));
+    let _ = writer.write_event(Event::End(BytesEnd::new("message")));
+    String::from_utf8(writer.into_inner().into_inner()).unwrap_or_default()
+}
+
+fn extract_attr(stanza: &str, name: &str) -> Option<String> {
+    for quote in ['"', '\''] {
+        let needle = format!("{name}={quote}");
+        if let Some(idx) = stanza.find(&needle) {
+            let rest = &stanza[idx + needle.len()..];
+            if let Some(end) = rest.find(quote) {
+                return Some(rest[..end].to_string());
+            }
+        }
+    }
+    None
+}
 
 #[derive(Debug, Clone)]
 pub struct XmppSessionToken {
@@ -239,6 +275,7 @@ async fn handle_xmpp_connection(
     mut refresh_rx: broadcast::Receiver<String>,
     allow_private_lan: bool,
     access_tokens: Arc<RwLock<HashMap<String, XmppSessionToken>>>,
+    chat_tx: mpsc::UnboundedSender<XmppChatLine>,
 ) {
     let peer_is_allowed = stream
         .peer_addr()
@@ -295,6 +332,22 @@ async fn handle_xmpp_connection(
                                         format!("<iq type='result' id='{iq_id}' from='projectr.local'/>")
                                     }
                                 }
+                                "message" => {
+                                    // Inbound party chat / whisper text goes to the lobby bot manager
+                                    // (local `!commands` only; nothing leaves this machine).
+                                    if let (Some(user), Some(body)) = (authenticated_user.as_ref(), auth_text.as_ref()) {
+                                        let clean = body.trim();
+                                        if !clean.is_empty() {
+                                            let to = extract_attr(&txt, "to").unwrap_or_default();
+                                            let _ = chat_tx.send(XmppChatLine {
+                                                from: user.clone(),
+                                                to,
+                                                body: clean.to_string(),
+                                            });
+                                        }
+                                    }
+                                    String::new()
+                                }
                                 "presence" => {
                                     if let Some(ref user) = authenticated_user {
                                         let stanza = build_presence_stanza(user, "ProjectR");
@@ -338,6 +391,7 @@ pub async fn run_xmpp_server(
     tx: broadcast::Sender<String>,
     allow_private_lan: bool,
     access_tokens: Arc<RwLock<HashMap<String, XmppSessionToken>>>,
+    chat_tx: mpsc::UnboundedSender<XmppChatLine>,
 ) -> Result<(), String> {
     let listener = TcpListener::bind(&addr)
         .await
@@ -355,6 +409,7 @@ pub async fn run_xmpp_server(
                     rx,
                     allow_private_lan,
                     access_tokens.clone(),
+                    chat_tx.clone(),
                 ));
             }
             Err(err) => {

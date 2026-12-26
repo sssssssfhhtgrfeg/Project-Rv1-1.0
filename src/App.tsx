@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bot,
   Check,
   Coins,
   Copy,
@@ -28,6 +29,7 @@ import { LockerCheckerPanel } from './components/LockerCheckerPanel';
 import { DataminerStudioPanel } from './components/DataminerStudioPanel';
 import { DevCommandCenter } from './components/DevCommandCenter';
 import { HybridDevHubPanel } from './components/HybridDevHubPanel';
+import { LobbyBotManagerPanel } from './components/LobbyBotManagerPanel';
 import { canonicalizeTemplateId, isCosmeticOwned, isTemplateIdMatch } from './lib/templateId';
 import {
   PROJECT_SITES,
@@ -84,7 +86,7 @@ interface SlashCommandOption {
 interface SlashCommandSpec {
   name: string;
   description: string;
-  category: 'Launcher' | 'Game & Locker' | 'Shop & STW' | 'Diagnostics';
+  category: 'Launcher' | 'Game & Locker' | 'Shop & STW' | 'Diagnostics' | 'Lobby Bots';
   example: string;
   options?: SlashCommandOption[];
 }
@@ -567,7 +569,7 @@ const CATEGORY_TO_SLOT: Partial<Record<string, keyof EquippedLoadout>> = {
   Sprite: 'sprite',
 };
 
-type ActiveView = 'download' | 'hybrid-dev' | 'locker-stats' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
+type ActiveView = 'download' | 'hybrid-dev' | 'lobby-bots' | 'locker-stats' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
 type CommandCategoryFilter = 'All' | SlashCommandSpec['category'];
 type LockerCategoryFilter =
   | 'All'
@@ -1301,6 +1303,18 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveView('lobby-bots')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                activeView === 'lobby-bots'
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                  : 'text-emerald-400 hover:text-emerald-200 hover:bg-emerald-950/40'
+              }`}
+            >
+              <Bot className="w-4 h-4 shrink-0 text-emerald-400" />
+              <span className="truncate">Lobby Bots (Local)</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveView('locker-stats')}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
                 activeView === 'locker-stats'
@@ -1431,6 +1445,8 @@ export default function App() {
                 ? 'One-Click Download & Install'
                 : activeView === 'hybrid-dev'
                   ? 'Portal Sync & Launcher Hub (Community Configuration)'
+                  : activeView === 'lobby-bots'
+                    ? 'Lobby Bot Manager (Local Backend)'
                   : activeView === 'locker-stats'
                     ? 'Locker, Career Stats & Item Shop (Syncs Without Game Open)'
                   : activeView === 'bot-linking'
@@ -3693,7 +3709,7 @@ export default function App() {
 
               <div className="border border-zinc-800 bg-zinc-950 rounded-lg overflow-hidden">
                 <div className="px-5 py-3 border-b border-zinc-800 flex flex-wrap items-center gap-4 bg-zinc-950/40">
-                  {(['All', 'Launcher', 'Game & Locker', 'Shop & STW', 'Diagnostics'] as CommandCategoryFilter[]).map(
+                  {(['All', 'Launcher', 'Game & Locker', 'Shop & STW', 'Diagnostics', 'Lobby Bots'] as CommandCategoryFilter[]).map(
                     (cat) => (
                       <button
                         key={cat}
@@ -3969,6 +3985,8 @@ export default function App() {
               onRefreshVault={loadVault}
               onMutateVault={mutateVault}
             />
+          ) : activeView === 'lobby-bots' ? (
+            <LobbyBotManagerPanel />
           ) : activeView === 'dataminer' ? (
             <DataminerStudioPanel
               ownedTemplateIds={ownedTemplateIds}
@@ -4008,6 +4026,11 @@ export default function App() {
                         <td className="py-3 px-5 font-medium text-white">Multi-Era HTTP/EOS MCP + XMPP</td>
                         <td className="py-3 px-4 text-white font-medium">Implemented</td>
                         <td className="py-3 px-5 text-zinc-300">Fully operational when launching the game. Local loopback server (:3551 / :3552) handles auth, EOS ticketing, and isolated redb 2.1 vaults without internet.</td>
+                      </tr>
+                      <tr className="hover:bg-zinc-900/30">
+                        <td className="py-3 px-5 font-medium text-white">Lobby Bots (Local Backend)</td>
+                        <td className="py-3 px-4 text-white font-medium">Implemented (local only)</td>
+                        <td className="py-3 px-5 text-zinc-300">Virtual bots, Tokio worker pool, local party engine, presets, AES-256-GCM device-auth vault, portal dashboard, WebSocket <span className="font-mono text-zinc-200">/ws/lobby-bots</span>, and Discord <span className="font-mono text-zinc-200">/bot</span> commands. Bots stay on 127.0.0.1, local XMPP and SQLite; no Epic live party connection.</td>
                       </tr>
                       <tr className="hover:bg-zinc-900/30">
                         <td className="py-3 px-5 font-medium text-white">Creative 1.0 &amp; Playground LTM Fallback</td>

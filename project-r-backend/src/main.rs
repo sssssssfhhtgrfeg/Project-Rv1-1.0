@@ -1,6 +1,7 @@
 mod catalog;
 mod db;
 mod legacy_importer;
+mod lobby_bot;
 mod mcp;
 mod portal_sync;
 mod services;
@@ -9,9 +10,10 @@ mod xmpp;
 mod dataminer;
 
 use axum::extract::{Path, Query, State};
+use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::IntoResponse;
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
 use db::VaultStore;
@@ -63,6 +65,7 @@ struct AppState {
     lan_host_ip: Arc<RwLock<String>>,
     dataminer: Arc<dataminer::DataminerEngine>,
     asset_resolver: Arc<services::asset_resolver::AssetResolverService>,
+    lobby_bots: Arc<lobby_bot::LobbyBotManager>,
 }
 
 fn verify_admin_header(headers: &HeaderMap) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
@@ -4020,6 +4023,403 @@ async fn dataminer_events_trigger(
     }
 }
 
+// ---------------------------------------------------------------------------
+// ProjectR-LobbyBot (local backend only: virtual bots, encrypted vault, local parties)
+// ---------------------------------------------------------------------------
+
+fn lobby_bot_field<'a>(payload: &'a serde_json::Value, names: &[&str]) -> Option<&'a str> {
+    names
+        .iter()
+        .find_map(|name| payload.get(*name).and_then(|value| value.as_str()))
+}
+
+async fn lobby_bots_snapshot(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    Json(state.lobby_bots.snapshot_json())
+}
+
+async fn lobby_bots_catalog(
+    Query(params): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let q = params.get("q").map(String::as_str).unwrap_or("");
+    let category = params.get("category").map(String::as_str);
+    let limit = params
+        .get("limit")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(40)
+        .clamp(1, 100);
+    let items = state.lobby_bots.search_catalog(q, category, limit);
+    Json(json!({ "query": q, "count": items.len(), "items": items }))
+}
+
+async fn lobby_bots_presets_list(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    Json(json!({ "presets": state.lobby_bots.presets_list() }))
+}
+
+async fn lobby_bots_presets_save(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    let name = payload
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let cosmetics: lobby_bot::EquippedCosmetics = match payload.get("cosmetics") {
+        Some(value) => match serde_json::from_value(value.clone()) {
+            Ok(c) => c,
+            Err(e) => return api_error(StatusCode::BAD_REQUEST, format!("Invalid cosmetics: {e}")),
+        },
+        None => lobby_bot::EquippedCosmetics::default(),
+    };
+    let settings: Option<lobby_bot::BotSettings> = match payload.get("settings") {
+        Some(value) if !value.is_null() => match serde_json::from_value(value.clone()) {
+            Ok(s) => Some(s),
+            Err(e) => return api_error(StatusCode::BAD_REQUEST, format!("Invalid settings: {e}")),
+        },
+        _ => None,
+    };
+    match state.lobby_bots.preset_save(&name, cosmetics, settings) {
+        Ok(preset) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "preset": preset })),
+        ),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn lobby_bots_spawn(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    let mode = match lobby_bot_field(&payload, &["mode"])
+        .unwrap_or("virtual")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "virtual" => lobby_bot::BotMode::Virtual,
+        "linked" => lobby_bot::BotMode::Linked,
+        other => {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                format!("Unknown mode '{other}'. Use 'virtual' or 'linked'."),
+            )
+        }
+    };
+    let display_name = lobby_bot_field(&payload, &["display_name", "displayName", "name"]);
+    let vault_id = lobby_bot_field(&payload, &["vault_id", "vaultId"]);
+    let preset_id = lobby_bot_field(&payload, &["preset_id", "presetId", "preset"]);
+    let owner = lobby_bot_field(&payload, &["owner_user_id", "ownerUserId", "owner"]);
+    match state
+        .lobby_bots
+        .spawn(mode, display_name, vault_id, preset_id, owner)
+    {
+        Ok(bot) => (
+            StatusCode::OK,
+            Json(json!({
+                "ok": true,
+                "bot": bot,
+                "localOnly": true,
+                "liveConnected": false,
+                "snapshot": state.lobby_bots.snapshot_json(),
+            })),
+        ),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn lobby_bots_stop(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    match state.lobby_bots.stop(&id) {
+        Ok(bot) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "bot": bot, "snapshot": state.lobby_bots.snapshot_json() })),
+        ),
+        Err(e) => api_error(StatusCode::NOT_FOUND, e),
+    }
+}
+
+async fn lobby_bots_resume(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    match state.lobby_bots.resume(&id) {
+        Ok(bot) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "bot": bot, "snapshot": state.lobby_bots.snapshot_json() })),
+        ),
+        Err(e) => api_error(StatusCode::NOT_FOUND, e),
+    }
+}
+
+async fn lobby_bots_delete(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    match state.lobby_bots.remove(&id) {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "snapshot": state.lobby_bots.snapshot_json() })),
+        ),
+        Err(e) => api_error(StatusCode::NOT_FOUND, e),
+    }
+}
+
+async fn lobby_bots_patch_cosmetics(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    match state.lobby_bots.patch_cosmetics(&id, &payload) {
+        Ok(bot) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "bot": bot, "snapshot": state.lobby_bots.snapshot_json() })),
+        ),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn lobby_bots_patch_settings(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    match state.lobby_bots.patch_settings(&id, &payload) {
+        Ok(bot) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "bot": bot, "snapshot": state.lobby_bots.snapshot_json() })),
+        ),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn lobby_bots_party_action(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    let action = payload
+        .get("action")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let target = lobby_bot_field(&payload, &["target", "targetAccountId", "target_account_id"]);
+    let actor = lobby_bot_field(&payload, &["actor", "actorAccountId", "actor_account_id", "from"]);
+    match state.lobby_bots.party_action(&id, action, target, actor) {
+        Ok(snapshot) => (StatusCode::OK, Json(snapshot)),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn lobby_bots_event(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    let event = payload
+        .get("event")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let from_account = lobby_bot_field(&payload, &["fromAccount", "from_account", "account", "from"])
+        .unwrap_or("local_player");
+    let from_name = lobby_bot_field(&payload, &["fromName", "from_name", "name"]);
+    let result = match event.as_str() {
+        "party_invite" | "invite" => state.lobby_bots.on_party_invite(&id, from_account, from_name),
+        "friend_request" | "friend" => state.lobby_bots.on_friend_request(&id, from_account, from_name),
+        "match_launch" | "launch" => state.lobby_bots.on_match_launch(&id),
+        "randomize" | "randomize_flex" => state.lobby_bots.randomize_flex(&id).map(|bot| {
+            json!({ "ok": true, "bot": bot, "snapshot": state.lobby_bots.snapshot_json() })
+        }),
+        other => Err(format!(
+            "Unknown local event '{other}'. Use party_invite, friend_request, match_launch or randomize."
+        )),
+    };
+    match result {
+        Ok(value) => (StatusCode::OK, Json(value)),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn lobby_bots_chat(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    let message = payload
+        .get("message")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let from = lobby_bot_field(&payload, &["from", "fromAccount", "from_account", "account"])
+        .unwrap_or("local_player");
+    match state.lobby_bots.chat_with_bot(&id, from, message) {
+        Ok(reply) => (
+            StatusCode::OK,
+            Json(json!({
+                "ok": true,
+                "reply": reply,
+                "snapshot": state.lobby_bots.snapshot_json(),
+            })),
+        ),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn lobby_bots_vault_list(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    Json(json!({
+        "entries": state.lobby_bots.vault_list(),
+        "vaultLocked": state.lobby_bots.vault_locked(),
+        "vaultKeyEnv": lobby_bot::VAULT_KEY_ENV,
+        "vaultKeyHint": lobby_bot::VAULT_KEY_HINT,
+        "vaultKeyError": state.lobby_bots.vault_key_error(),
+        "localOnly": true,
+    }))
+}
+
+async fn lobby_bots_vault_link(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    let label = lobby_bot_field(&payload, &["label"]).unwrap_or("").trim().to_string();
+    let account_id = lobby_bot_field(&payload, &["account_id", "accountId"])
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let device_id = lobby_bot_field(&payload, &["device_id", "deviceId"])
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let secret = lobby_bot_field(&payload, &["secret"]).unwrap_or("").trim().to_string();
+    if let Err(e) = lobby_bot::validate_device_auth_format(&account_id, &device_id, &secret) {
+        return api_error(StatusCode::BAD_REQUEST, e);
+    }
+    if let Err(e) = lobby_bot::validate_device_auth_with_epic(&account_id, &device_id, &secret).await {
+        return api_error(StatusCode::BAD_REQUEST, e);
+    }
+    let owner = lobby_bot_field(&payload, &["owner_user_id", "ownerUserId", "owner"]);
+    match state
+        .lobby_bots
+        .vault_link(&label, &account_id, &device_id, &secret, owner)
+    {
+        Ok(entry) => (
+            StatusCode::OK,
+            Json(json!({
+                "ok": true,
+                "entry": entry,
+                "vault": state.lobby_bots.vault_list(),
+                "localOnly": true,
+            })),
+        ),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn lobby_bots_vault_delete(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    match state.lobby_bots.vault_delete(&id) {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "vault": state.lobby_bots.vault_list() })),
+        ),
+        Err(e) => api_error(StatusCode::NOT_FOUND, e),
+    }
+}
+
+async fn ws_lobby_bots(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| lobby_bots_ws_socket(socket, state.lobby_bots.clone()))
+}
+
+async fn lobby_bots_ws_socket(mut socket: WebSocket, manager: Arc<lobby_bot::LobbyBotManager>) {
+    let mut rx = manager.subscribe();
+    let snapshot = manager.snapshot_json().to_string();
+    if socket.send(WsMessage::Text(snapshot)).await.is_err() {
+        return;
+    }
+    loop {
+        tokio::select! {
+            event = rx.recv() => {
+                match event {
+                    Ok(text) => {
+                        if socket.send(WsMessage::Text(text)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        let fresh = manager.snapshot_json().to_string();
+                        if socket.send(WsMessage::Text(fresh)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+            inbound = socket.recv() => {
+                match inbound {
+                    Some(Ok(WsMessage::Close(_))) | None => break,
+                    Some(Err(_)) => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
 fn build_http_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -4137,6 +4537,25 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/api/dataminer/baseline/commit", post(dataminer_baseline_commit))
         .route("/api/dataminer/events/discovered", get(dataminer_events_get))
         .route("/api/dataminer/events/trigger", post(dataminer_events_trigger))
+        .route("/api/lobby-bots", get(lobby_bots_snapshot))
+        .route("/api/lobby-bots/catalog", get(lobby_bots_catalog))
+        .route(
+            "/api/lobby-bots/presets",
+            get(lobby_bots_presets_list).post(lobby_bots_presets_save),
+        )
+        .route("/api/lobby-bots/vault", get(lobby_bots_vault_list))
+        .route("/api/lobby-bots/vault/link", post(lobby_bots_vault_link))
+        .route("/api/lobby-bots/vault/:id", delete(lobby_bots_vault_delete))
+        .route("/api/lobby-bots/spawn", post(lobby_bots_spawn))
+        .route("/api/lobby-bots/:id", delete(lobby_bots_delete))
+        .route("/api/lobby-bots/:id/stop", post(lobby_bots_stop))
+        .route("/api/lobby-bots/:id/resume", post(lobby_bots_resume))
+        .route("/api/lobby-bots/:id/cosmetics", patch(lobby_bots_patch_cosmetics))
+        .route("/api/lobby-bots/:id/settings", patch(lobby_bots_patch_settings))
+        .route("/api/lobby-bots/:id/party/action", post(lobby_bots_party_action))
+        .route("/api/lobby-bots/:id/events", post(lobby_bots_event))
+        .route("/api/lobby-bots/:id/chat", post(lobby_bots_chat))
+        .route("/ws/lobby-bots", get(ws_lobby_bots))
         .layer(CorsLayer::permissive())
         .with_state(state)
 }
@@ -4182,6 +4601,25 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
         .route("/api/dataminer/baseline/commit", post(dataminer_baseline_commit))
         .route("/api/dataminer/events/discovered", get(dataminer_events_get))
         .route("/api/dataminer/events/trigger", post(dataminer_events_trigger))
+        .route("/api/lobby-bots", get(lobby_bots_snapshot))
+        .route("/api/lobby-bots/catalog", get(lobby_bots_catalog))
+        .route(
+            "/api/lobby-bots/presets",
+            get(lobby_bots_presets_list).post(lobby_bots_presets_save),
+        )
+        .route("/api/lobby-bots/vault", get(lobby_bots_vault_list))
+        .route("/api/lobby-bots/vault/link", post(lobby_bots_vault_link))
+        .route("/api/lobby-bots/vault/:id", delete(lobby_bots_vault_delete))
+        .route("/api/lobby-bots/spawn", post(lobby_bots_spawn))
+        .route("/api/lobby-bots/:id", delete(lobby_bots_delete))
+        .route("/api/lobby-bots/:id/stop", post(lobby_bots_stop))
+        .route("/api/lobby-bots/:id/resume", post(lobby_bots_resume))
+        .route("/api/lobby-bots/:id/cosmetics", patch(lobby_bots_patch_cosmetics))
+        .route("/api/lobby-bots/:id/settings", patch(lobby_bots_patch_settings))
+        .route("/api/lobby-bots/:id/party/action", post(lobby_bots_party_action))
+        .route("/api/lobby-bots/:id/events", post(lobby_bots_event))
+        .route("/api/lobby-bots/:id/chat", post(lobby_bots_chat))
+        .route("/ws/lobby-bots", get(ws_lobby_bots))
         .layer(CorsLayer::permissive())
         .with_state(state)
 }
@@ -4224,6 +4662,20 @@ async fn main() {
         updated_at: Utc::now(),
     };
     let asset_resolver = Arc::new(services::asset_resolver::AssetResolverService::new(store.clone()));
+    let lobby_bots_db = StdPath::new("ProjectR_Data").join("lobby_bots.sqlite");
+    let (bot_chat_tx, mut bot_chat_rx) = tokio::sync::mpsc::unbounded_channel::<xmpp::XmppChatLine>();
+    let lobby_bots = match lobby_bot::LobbyBotManager::open(
+        &lobby_bots_db,
+        Some(asset_resolver.clone()),
+        Some(xmpp_tx.clone()),
+    ) {
+        Ok(manager) => manager,
+        Err(e) => {
+            error!("[ProjectR-Backend] Failed to open lobby bot database: {e}");
+            std::process::exit(1);
+        }
+    };
+    lobby_bots.resume_workers();
     let state = Arc::new(AppState {
         active_build_version: Arc::new(RwLock::new(config.project.build_version.clone())),
         remote_launcher: Arc::new(RwLock::new(initial_launcher_state)),
@@ -4237,6 +4689,18 @@ async fn main() {
         server_pool: Arc::new(RwLock::new(HashMap::new())),
         dataminer: Arc::new(dataminer::DataminerEngine::new("ProjectR_Data", "config")),
         asset_resolver,
+        lobby_bots,
+    });
+
+    // Local XMPP party chat / whisper commands -> lobby bot manager.
+    let chat_state = state.clone();
+    tokio::spawn(async move {
+        while let Some(line) = bot_chat_rx.recv().await {
+            if let Some(reply) = chat_state.lobby_bots.handle_chat_line(&line.from, &line.body) {
+                let stanza = xmpp::build_chat_stanza(&line.from, "party-service@projectr.local", &reply);
+                chat_state.lobby_bots.send_xmpp(&stanza);
+            }
+        }
     });
 
     let http_addr = config.http_bind_addr();
@@ -4279,6 +4743,7 @@ async fn main() {
             xmpp_tx,
             allow_private_lan,
             state.xmpp_access_tokens.clone(),
+            bot_chat_tx,
         ) => {
             if let Err(e) = res { error!("[ProjectR-Backend] XMPP server exited: {e}"); }
         }

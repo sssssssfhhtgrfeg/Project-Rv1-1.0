@@ -27,6 +27,7 @@
 - **🔥 C++20 SEH-Safe Reflection Showcase Engine:** Instant in-game spawner (`!give`, `!skin`, `!emote`, `!event`, `!freeze`, `!freecam`, `!god`, `!dump`) backed by `GUObjectArray` reflection and exception-safe memory validation inside `ProjectR_GS.dll`.
 - **🕹️ Offline Single-Player & Private LAN:** Isolated `redb 2.1` vaults (`offline_vault.redb` vs. `online_vault.redb`) ensuring solo test modifications never leak into shared lobbies.
 - **🤖 Discord Companion Bot & Web Portal:** Rich Presence, `/status`, `/stats`, `/shop`, `/locker`, `/stw`, and the V3.0.0 **Dataminer & Showcase Studio** tab.
+- **🦾 Lobby Bots (Local Backend):** **Lobby Bots (Local)** portal tab, `/bot` Discord command group, virtual bots, local party engine, presets, and an AES-256-GCM device-auth vault in `ProjectR_Data/lobby_bots.sqlite`. Local backend and local XMPP only.
 
 ---
 
@@ -71,9 +72,44 @@ Four creator toggles are shared by the web site, the launcher, the Rust backend,
 
 ---
 
+## 🦾 Lobby Bots (Local Backend Only)
+
+`ProjectR-LobbyBot` adds local lobby bots to the portal and the backend.
+
+| Piece | Path | What it does |
+| --- | --- | --- |
+| Backend module | `project-r-backend/src/lobby_bot.rs` | Virtual bot accounts, Tokio worker pool, local party engine, chat commands, presets, AES-256-GCM vault, REST API and `WS /ws/lobby-bots` |
+| SQLite store | `ProjectR_Data/lobby_bots.sqlite` | Isolated tables `lobby_bots`, `bot_device_auth_vault`, `bot_presets` (+ `lobby_bot_migrations`). Player vaults are never touched |
+| Portal proxy | `server/lobbyBotsProxy.ts` | Same-origin `/api/lobby-bots/*` and `/api/assets/png/*` passthrough to the local backend |
+| Portal page | `src/components/LobbyBotManagerPanel.tsx` | **Lobby Bots (Local)** tab: spawn modal, vault drawer, fleet cards, locker and style customizer, JSON presets, party chat |
+| Discord commands | `server/lobbyBotDiscord.ts`, `server.ts` | `/bot spawn`, `link`, `unlink`, `stop`, `status`, `skin`, `backbling`, `pickaxe`, `emote`, `kicks`, `style`, `party`, `mode`, `whitelist`, `chat`, plus `[Ready Up]`, `[Stop Emote]`, `[Randomize Flex]`, `[Leave Party]` buttons |
+
+**What bots can do:** spawn virtual accounts (`bot_<short>@projectr.local`) with zero setup; join, ready, unready, promote, kick and leave local parties; auto-accept friend requests and party invites (with whitelist); leave the party at match launch in `bot_lobby` mode; set the private-server playlist and AI fill; change cosmetics by name, bare id or template id; set level, crown wins and platform badge; save and share JSON presets; and answer party chat commands.
+
+**Party chat / whisper commands:** `!skin`, `!emote`, `!stopemote`, `!backpack`, `!pickaxe`, `!kicks`, `!wrap`, `!level`, `!crowns`, `!platform`, `!ready`, `!unready`, `!leave`, `!promote`, `!kick`, `!playlist`, `!preset save|load`, `!help`.
+
+**REST API (`:3553` admin / proxied on the portal as `/api/lobby-bots`):**
+- `GET /api/lobby-bots`, `GET /api/lobby-bots/catalog`, `GET|POST /api/lobby-bots/presets`
+- `POST /api/lobby-bots/spawn`, `POST /api/lobby-bots/:id/stop`, `POST /api/lobby-bots/:id/resume`, `DELETE /api/lobby-bots/:id`
+- `PATCH /api/lobby-bots/:id/cosmetics`, `PATCH /api/lobby-bots/:id/settings`, `POST /api/lobby-bots/:id/party/action`, `POST /api/lobby-bots/:id/events`, `POST /api/lobby-bots/:id/chat`
+- `POST /api/lobby-bots/vault/link`, `GET /api/lobby-bots/vault`, `DELETE /api/lobby-bots/vault/:id`
+- `GET /ws/lobby-bots` (WebSocket snapshot stream)
+
+**Backend environment variables:**
+- `LOBBY_BOT_VAULT_KEY` — 32 random bytes as 64 hex characters (`openssl rand -hex 32`) or base64. It unlocks the AES-256-GCM vault. Without it, vault linking stays locked.
+- `LOBBY_BOT_EPIC_CLIENT_ID` / `LOBBY_BOT_EPIC_CLIENT_SECRET` — optional OAuth client that allows the `device_auth` grant. The backend calls Epic's standard token endpoint once to validate a linked account and never stores the token.
+- `PROJECTR_ADMIN_SECRET` — optional shared secret for the loopback admin API. Set the same value for the backend and the portal so the proxy sends `X-ProjectR-Admin-Secret`.
+
+**How to change bot behavior:** change values live in the **Lobby Bots (Local)** tab or with `/bot ...` in Discord. For code changes, edit `project-r-backend/src/lobby_bot.rs` (settings, automation, chat commands, catalog) or `src/components/LobbyBotManagerPanel.tsx` (UI).
+
+**Limits:** bots exist on the local backend, the local XMPP bridge (`:3552`) and the dashboard only. Linked device-auth entries are stored encrypted but are not used to connect to Epic's live XMPP or live parties. The offline client has no friend or party roster service, so bots show up in the dashboard, local party engine and local XMPP presence, not as retail Fortnite friends.
+
+---
+
 ## 🚫 Scope and Limits (No List)
 1. **No hybrid launcher / no live bypass:** There is no `ProjectR-Hybrid-Launcher.exe`, no OpenSSL pinning bypass, and no "kick-bypass" handshake. The desktop launcher is `ProjectR-Launcher`, and it starts offline / loopback sessions.
 2. **No live retail crossplay:** There is no live Epic XMPP party, no "Switch 2 / console crossplay", and no live-server traffic splitting. `project-r-hook` redirects Epic/XMPP/EAC hosts to `127.0.0.1` (or your private LAN host) for offline / private sessions only.
 3. **No live bytecode injection:** Emotes run through local UE reflection in `ProjectR_GS.dll` (`InitializeAbilitySystem` + `ServerPlayEmoteItem` / `PlayEmoteItem`). There is no synthetic montage bytecode injection, and nothing is sent to Epic's live UEFN servers.
 4. **No guarantee on client HUD hooks:** The four toggles are synced end-to-end (site → vault → launcher → backend → hook → gameserver) and the backend profile values are deterministic. The reflection names used for Disable Marks, Classic Emote Wheel and the Ranked display are best effort per game build; the gameserver reports each one in `ProjectR_GS_GetPortalSyncReportJson`.
 5. **No pre-built binaries here:** This repository does not ship built `ProjectR-Launcher.exe`, `ProjectR-Backend.exe`, `ProjectR_Hook.dll` or `ProjectR_GS.dll` from this change. Build them with `.github/workflows/build_release.yml` or locally (`cargo build --release`, MSVC `project-r-gameserver.sln`).
+6. **No live Epic lobby bots:** `/bot`, the **Lobby Bots (Local)** tab and the REST API run bots on the local backend and local XMPP bridge only. Linked device-auth entries stay encrypted in SQLite and are never used to join Epic's live XMPP, live parties or live matchmaking. Nothing changes what live players see, and there is no anti-cheat bypass.

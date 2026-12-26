@@ -33,6 +33,7 @@ import {
   saveTimelineOverrides,
 } from './dataminerRoutes.ts';
 import { isOwnerDiscordUser } from './devConsole.ts';
+import { runBotButtonAction, runBotSlashCommand } from './lobbyBotDiscord.ts';
 import {
   FORTNITE_PNGS,
   getChapterPngUrl,
@@ -70,6 +71,7 @@ export function getBotGatewayStatus(): BotGatewayStatus {
 interface InteractionOption {
   name: string;
   value?: string | number | boolean;
+  options?: InteractionOption[];
 }
 
 function optStr(options: InteractionOption[], name: string): string | undefined {
@@ -1133,6 +1135,96 @@ export function startDiscordBotGateway(token: string) {
           const invoker = memberObj.user?.username || rootUser.username || 'DiscordUser';
 
           const commandName = cmdData.name || '';
+
+          // `/bot` group: local lobby bots (subcommands arrive as options[0] with their own options).
+          if (commandName === 'bot') {
+            gatewayStatus.handledInteractions += 1;
+            const sub = options[0];
+            const subName = String(sub?.name || 'status').toLowerCase();
+            const subOptions = Array.isArray(sub?.options) ? sub.options || [] : [];
+            const isPublicStatus = subName === 'status';
+            const sensitive = subName === 'link' || subName === 'unlink';
+            if (!isPublicStatus && !isAuthorizedDiscordAdmin({ member: memberObj, user: rootUser })) {
+              void fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  type: 4,
+                  data: {
+                    flags: 64,
+                    embeds: [
+                      {
+                        title: 'Permission Denied',
+                        description:
+                          '`/bot` management commands require Discord Administrator permission, `DISCORD_OWNER_ID`, or membership in `PROJECTR_DEV_DISCORD_IDS`.',
+                        color: 0xdc2626,
+                      },
+                    ],
+                  },
+                }),
+              }).catch(() => {});
+              return;
+            }
+            void (async () => {
+              const sendError = async (message: string) => {
+                const payload = {
+                  embeds: [
+                    {
+                      title: 'Lobby Bot Error',
+                      description: message.slice(0, 1800),
+                      color: 0xdc2626,
+                    },
+                  ],
+                };
+                if (sensitive) {
+                  await fetch(`${DISCORD_API_BASE}/webhooks/${applicationId}/${interactionToken}/messages/@original`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                  }).catch(() => {});
+                } else {
+                  await fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ type: 4, data: { flags: 64, ...payload } }),
+                  }).catch(() => {});
+                }
+              };
+              try {
+                if (sensitive) {
+                  // Defer immediately (ephemeral) so the OAuth check in the backend never hits Discord's 3s limit.
+                  await fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ type: 5, data: { flags: 64 } }),
+                  });
+                }
+                const result = await runBotSlashCommand(subName, subOptions, invoker);
+                const dataPayload = {
+                  ...(sensitive || result.ephemeral ? { flags: 64 } : {}),
+                  embeds: [result.embed],
+                  ...(result.components ? { components: result.components } : {}),
+                };
+                if (sensitive) {
+                  await fetch(`${DISCORD_API_BASE}/webhooks/${applicationId}/${interactionToken}/messages/@original`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(dataPayload),
+                  });
+                } else {
+                  await fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ type: 4, data: dataPayload }),
+                  });
+                }
+              } catch (err) {
+                await sendError(err instanceof Error ? err.message : String(err));
+              }
+            })();
+            return;
+          }
+
           if (
             isOwnerOnlyCommand(commandName) &&
             !isStrictOwnerDiscordUser({ member: memberObj, user: rootUser })
@@ -1385,6 +1477,52 @@ export function startDiscordBotGateway(token: string) {
             }).catch((err) => {
               console.warn('Interaction callback error:', err instanceof Error ? err.message : err);
             });
+          }
+        } else if (eventType === 'INTERACTION_CREATE' && data['type'] === 3) {
+          // Message component (button) interactions: lobby bot fleet controls.
+          const interactionId = String(data['id'] || '');
+          const interactionToken = String(data['token'] || '');
+          const componentData = (data['data'] || {}) as { custom_id?: string };
+          const customId = String(componentData.custom_id || '');
+          const memberObj = (data['member'] || {}) as {
+            permissions?: string;
+            user?: { id?: string; username?: string };
+          };
+          const rootUser = (data['user'] || {}) as { id?: string; username?: string };
+          const invoker = memberObj.user?.username || rootUser.username || 'DiscordUser';
+          if (customId.startsWith('bot:')) {
+            gatewayStatus.handledInteractions += 1;
+            const parts = customId.split(':');
+            const action = parts[1] || '';
+            const botId = parts[2] || '';
+            const allowed = isAuthorizedDiscordAdmin({ member: memberObj, user: rootUser });
+            void (async () => {
+              let embed: DiscordEmbedPayload;
+              if (!allowed) {
+                embed = {
+                  title: 'Permission Denied',
+                  description:
+                    'Lobby bot buttons require Discord Administrator permission, `DISCORD_OWNER_ID`, or membership in `PROJECTR_DEV_DISCORD_IDS`.',
+                  color: 0xdc2626,
+                };
+              } else {
+                try {
+                  const result = await runBotButtonAction(action, botId, invoker);
+                  embed = result.embed;
+                } catch (err) {
+                  embed = {
+                    title: 'Lobby Bot Error',
+                    description: (err instanceof Error ? err.message : String(err)).slice(0, 1800),
+                    color: 0xdc2626,
+                  };
+                }
+              }
+              await fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: 4, data: { flags: 64, embeds: [embed] } }),
+              }).catch(() => {});
+            })();
           }
         }
       }

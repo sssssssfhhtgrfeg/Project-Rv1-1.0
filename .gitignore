@@ -92,6 +92,7 @@ Release/
 # Local runtime state, vaults, OAuth state & downloaded cosmetic caches
 cache/
 ProjectR_Data/
+Islands/
 *.redb
 *.sqlite
 *.sqlite3

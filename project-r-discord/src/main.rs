@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 mod locker_image;
 
 use futures_util::{SinkExt, StreamExt};
@@ -5,6 +7,7 @@ use project_r_shared::{
     generate_device_engine_ini, is_private_lan_ipv4, is_supported_build_version, ProjectRConfig,
     TargetDevicePlatform,
 };
+
 use reqwest::Client;
 use serde_json::{json, Value};
 use std::io::{Read, Write};

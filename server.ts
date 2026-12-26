@@ -59,6 +59,7 @@ import { getBotGatewayStatus, startDiscordBotGateway } from './server/discordGat
 import { localVoiceRelay } from './server/voiceRelay.ts';
 import { setupDataminerRoutes } from './server/dataminerRoutes.ts';
 import { isOwnerDiscordUser, setupDevRoutes } from './server/devConsole.ts';
+import { registerLobbyBotRoutes } from './server/lobbyBotsProxy.ts';
 
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
@@ -101,7 +102,7 @@ interface SlashCommandSpec {
   name: string;
   description: string;
   type: 1;
-  category: 'Launcher' | 'Game & Locker' | 'Shop & STW' | 'Diagnostics';
+  category: 'Launcher' | 'Game & Locker' | 'Shop & STW' | 'Diagnostics' | 'Lobby Bots';
   example: string;
   options?: Array<Record<string, unknown>>;
 }
@@ -827,6 +828,199 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
     category: 'Shop & STW',
     example: '/stw-claim-daily',
   },
+  {
+    name: 'bot',
+    description: 'Local lobby bots: spawn, gear up, party control and device-auth vault',
+    type: 1,
+    category: 'Lobby Bots',
+    example: '/bot spawn mode:virtual name:Helper',
+    options: [
+      {
+        name: 'spawn',
+        description: 'Spawn a lobby bot on the local backend',
+        type: 1,
+        options: [
+          {
+            name: 'mode',
+            description: 'Bot mode (default: virtual, zero setup)',
+            type: 3,
+            required: false,
+            choices: [
+              { name: 'Virtual (zero setup)', value: 'virtual' },
+              { name: 'Linked (vault account)', value: 'linked' },
+            ],
+          },
+          { name: 'name', description: 'Bot display name', type: 3, required: false },
+          { name: 'vault_label', description: 'Vault label or id (linked mode)', type: 3, required: false },
+          { name: 'preset', description: 'Preset name or id', type: 3, required: false },
+        ],
+      },
+      {
+        name: 'link',
+        description: 'Link and encrypt Epic device auth (admin only, ephemeral)',
+        type: 1,
+        options: [
+          { name: 'label', description: 'Vault label', type: 3, required: true },
+          { name: 'account_id', description: 'Epic account id', type: 3, required: true },
+          { name: 'device_id', description: 'Device auth device id', type: 3, required: true },
+          { name: 'secret', description: 'Device auth secret', type: 3, required: true },
+        ],
+      },
+      {
+        name: 'unlink',
+        description: 'Wipe a stored device auth entry (admin only, ephemeral)',
+        type: 1,
+        options: [{ name: 'label', description: 'Vault label or id', type: 3, required: true }],
+      },
+      {
+        name: 'stop',
+        description: 'Stop a lobby bot',
+        type: 1,
+        options: [{ name: 'bot_id', description: 'Bot id or name (default: first bot)', type: 3, required: false }],
+      },
+      { name: 'status', description: 'Show the local lobby bot fleet', type: 1 },
+      {
+        name: 'skin',
+        description: 'Change the bot outfit',
+        type: 1,
+        options: [
+          { name: 'query', description: 'Cosmetic name, bare id or template id', type: 3, required: true },
+          { name: 'bot_id', description: 'Bot id or name', type: 3, required: false },
+        ],
+      },
+      {
+        name: 'backbling',
+        description: 'Change the bot back bling',
+        type: 1,
+        options: [
+          { name: 'query', description: 'Cosmetic name, bare id or template id', type: 3, required: true },
+          { name: 'bot_id', description: 'Bot id or name', type: 3, required: false },
+        ],
+      },
+      {
+        name: 'pickaxe',
+        description: 'Change the bot pickaxe',
+        type: 1,
+        options: [
+          { name: 'query', description: 'Cosmetic name, bare id or template id', type: 3, required: true },
+          { name: 'bot_id', description: 'Bot id or name', type: 3, required: false },
+        ],
+      },
+      {
+        name: 'emote',
+        description: 'Change the bot emote',
+        type: 1,
+        options: [
+          { name: 'query', description: 'Cosmetic name, bare id or template id', type: 3, required: true },
+          { name: 'bot_id', description: 'Bot id or name', type: 3, required: false },
+        ],
+      },
+      {
+        name: 'kicks',
+        description: 'Change the bot kicks',
+        type: 1,
+        options: [
+          { name: 'query', description: 'Cosmetic name, bare id or template id', type: 3, required: true },
+          { name: 'bot_id', description: 'Bot id or name', type: 3, required: false },
+        ],
+      },
+      {
+        name: 'style',
+        description: 'Set bot level, crown wins and platform badge',
+        type: 1,
+        options: [
+          { name: 'level', description: 'Level 1 - 1000', type: 4, required: false, min_value: 1, max_value: 1000 },
+          { name: 'crowns', description: 'Crown wins 0 - 9999', type: 4, required: false, min_value: 0, max_value: 9999 },
+          {
+            name: 'platform',
+            description: 'Platform badge',
+            type: 3,
+            required: false,
+            choices: [
+              { name: 'Windows', value: 'WIN' },
+              { name: 'PlayStation 5', value: 'PS5' },
+              { name: 'Xbox Series X|S', value: 'XSX' },
+              { name: 'Switch', value: 'SWT' },
+              { name: 'iOS', value: 'IOS' },
+              { name: 'Android', value: 'AND' },
+            ],
+          },
+          { name: 'bot_id', description: 'Bot id or name', type: 3, required: false },
+        ],
+      },
+      {
+        name: 'party',
+        description: 'Remote party control for a local bot',
+        type: 1,
+        options: [
+          {
+            name: 'action',
+            description: 'Party action',
+            type: 3,
+            required: true,
+            choices: [
+              { name: 'Ready', value: 'ready' },
+              { name: 'Unready', value: 'unready' },
+              { name: 'Leave', value: 'leave' },
+              { name: 'Promote', value: 'promote' },
+              { name: 'Kick', value: 'kick' },
+              { name: 'Join', value: 'join' },
+            ],
+          },
+          { name: 'target', description: 'Target account (or leader for join)', type: 3, required: false },
+          { name: 'bot_id', description: 'Bot id or name', type: 3, required: false },
+        ],
+      },
+      {
+        name: 'mode',
+        description: 'Set bot automation mode',
+        type: 1,
+        options: [
+          {
+            name: 'mode',
+            description: 'Automation mode',
+            type: 3,
+            required: true,
+            choices: [
+              { name: 'Bot Lobby (leave on launch)', value: 'bot_lobby' },
+              { name: 'Stay in Match', value: 'stay_in_match' },
+              { name: 'AFK Hub', value: 'afkhub' },
+            ],
+          },
+          { name: 'bot_id', description: 'Bot id or name', type: 3, required: false },
+        ],
+      },
+      {
+        name: 'whitelist',
+        description: 'Manage the bot whitelist',
+        type: 1,
+        options: [
+          {
+            name: 'action',
+            description: 'Whitelist action',
+            type: 3,
+            required: true,
+            choices: [
+              { name: 'Add', value: 'add' },
+              { name: 'Remove', value: 'remove' },
+              { name: 'List', value: 'list' },
+            ],
+          },
+          { name: 'username', description: 'Username for add/remove', type: 3, required: false },
+          { name: 'bot_id', description: 'Bot id or name', type: 3, required: false },
+        ],
+      },
+      {
+        name: 'chat',
+        description: 'Send a party chat command to the bot',
+        type: 1,
+        options: [
+          { name: 'message', description: 'Chat line or !command', type: 3, required: true },
+          { name: 'bot_id', description: 'Bot id or name', type: 3, required: false },
+        ],
+      },
+    ],
+  },
 ];
 
 function readProjectRTomlClientId(): string {
@@ -899,6 +1093,8 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.path.startsWith('/api/projectr')) return true;
   if (req.path.startsWith('/api/voice/')) return true;
   if (req.path.startsWith('/api/dataminer')) return true;
+  if (req.path.startsWith('/api/lobby-bots')) return true;
+  if (req.method === 'GET' && req.path.startsWith('/api/assets/png/')) return true;
   if (req.path.startsWith('/api/admin/aes')) return true;
   return PUBLIC_API_PATHS.has(req.path);
 }
@@ -2407,6 +2603,7 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 localVoiceRelay.registerHttpRoutes(app);
+registerLobbyBotRoutes(app);
 setupDevRoutes(app);
 
 async function startServer() {
