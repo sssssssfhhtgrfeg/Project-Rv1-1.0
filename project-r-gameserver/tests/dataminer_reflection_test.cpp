@@ -22,6 +22,20 @@ int main() {
     assert(skin_res.resolved_class_path.find("CID_CyberRenegade") != std::string::npos);
     std::cout << "[TEST] !skin executed: " << skin_res.message << "\n";
 
+    // Test !emote
+    auto emote_res = engine.ExecuteCommand("!emote Floss");
+    assert(emote_res.success);
+    assert(emote_res.resolved_class_path.find("EID_Floss") != std::string::npos);
+    std::cout << "[TEST] !emote executed: " << emote_res.message << "\n";
+
+    // Test !freecam
+    auto freecam_res = engine.ExecuteCommand("!freecam");
+    assert(freecam_res.success);
+    assert(engine.IsFreecamActive());
+    engine.ExecuteCommand("!freecam");
+    assert(!engine.IsFreecamActive());
+    std::cout << "[TEST] !freecam toggled successfully.\n";
+
     // Test !event
     auto event_res = engine.ExecuteCommand("!event Event_TheEnd_BlackHole 3");
     assert(event_res.success);

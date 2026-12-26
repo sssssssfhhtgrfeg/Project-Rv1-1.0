@@ -324,9 +324,16 @@ bool McpLoadoutApplier::ApplyLoadoutToUe5(const LockerLoadoutState& loadout,
     const auto applied = ProjectR::UE5::McpLoadoutApplier::ApplyToPlayerState(ps, req, caps);
 
     if (!trigger_emote.empty()) {
+        ProjectR::UE5::UObject* pawn = nullptr;
+        (void)ref.ReadPropertyBytes(pc, "Pawn", &pawn, sizeof(pawn));
+        if (pawn) {
+            (void)ref.InvokeNamedFunction(pawn, "InitializeAbilitySystem");
+        }
         const std::string emote_bare = ExtractBareTemplateId(trigger_emote);
         if (ProjectR::UE5::UObject* emote_def = ref.FindObjectByFullName(emote_bare)) {
-            (void)ref.InvokeNamedFunction(pc, "ServerPlayEmoteItem", emote_def);
+            if (!ref.InvokeNamedFunction(pc, "ServerPlayEmoteItem", emote_def) && pawn) {
+                (void)ref.InvokeNamedFunction(pawn, "PlayEmoteItem", emote_def);
+            }
         }
     }
     return applied.slots_applied > 0 || !trigger_emote.empty();
