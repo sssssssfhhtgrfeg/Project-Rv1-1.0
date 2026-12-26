@@ -344,6 +344,7 @@ export function getPlatformPngUrl(device: string): string {
   if (clean.includes('xbox')) return hydrateFortniteGgForStaticKey('cid_971_athena_commando_m_jupiter_s0z6m', FORTNITE_PNGS.masterChief);
   if (clean.includes('ps5')) return hydrateFortniteGgForStaticKey('character_fearlessflighthero', FORTNITE_PNGS.spiderMan);
   if (clean.includes('chromebook') || clean.includes('linux')) return getChapterPngUrl(8);
+  if (clean.includes('switch')) return hydrateFortniteGgForStaticKey('cid_044_athena_commando_f_scipop', FORTNITE_PNGS.briteBomber);
   if (clean.includes('mac')) return hydrateFortniteGgForStaticKey('cid_044_athena_commando_f_scipop', FORTNITE_PNGS.briteBomber);
   return hydrateFortniteGgForStaticKey('cid_883_athena_commando_m_chonejonesy', FORTNITE_PNGS.jonesy);
 }

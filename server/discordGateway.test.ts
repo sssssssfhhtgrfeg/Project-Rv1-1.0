@@ -155,6 +155,7 @@ test('vaultStore validation helpers accept valid builds, LAN IPs, and device ali
   assert.equal(normalizeDeviceId('steamdeck'), 'handheld_linux');
   assert.equal(normalizeDeviceId('ps5'), 'ps5_jailbroken');
   assert.equal(normalizeDeviceId('crostini'), 'chromebook');
+  assert.equal(normalizeDeviceId('switch2'), 'switch2_party_bridge');
   assert.equal(normalizeDeviceId('unknown_toaster'), null);
 });
 

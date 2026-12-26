@@ -89,6 +89,12 @@ export interface PortalVaultState {
   botCount: number;
   launcherPendingAction: string | null;
   sessionActive: boolean;
+  secondaryLauncherPendingAction: string | null;
+  secondaryLauncherActive: boolean;
+  disableMarks?: boolean;
+  classicEmoteWheel?: boolean;
+  victoryCrowns?: number;
+  rankedRank?: string;
   lastModifiedBy: string;
   updatedAt: string;
   stats: PlayerCareerStats;
@@ -710,6 +716,7 @@ const VALID_DEVICES = new Set([
   'mac_apple',
   'xbox_dev_mode',
   'ps5_jailbroken',
+  'switch2_party_bridge',
 ]);
 
 export function normalizeDeviceId(raw: string): string | null {
@@ -724,6 +731,7 @@ export function normalizeDeviceId(raw: string): string | null {
   if (v === 'mac' || v === 'macos') return 'mac_apple';
   if (v === 'xbox' || v === 'xbox_dev') return 'xbox_dev_mode';
   if (v === 'ps5') return 'ps5_jailbroken';
+  if (v === 'switch' || v === 'switch2' || v === 'nintendo' || v === 'nintendo_switch' || v === 'switch_bridge') return 'switch2_party_bridge';
   return null;
 }
 
@@ -760,6 +768,12 @@ function createDefaultVault(): PortalVaultState {
     botCount: 99,
     launcherPendingAction: null,
     sessionActive: false,
+    secondaryLauncherPendingAction: null,
+    secondaryLauncherActive: false,
+    disableMarks: false,
+    classicEmoteWheel: false,
+    victoryCrowns: 99,
+    rankedRank: 'Unreal #1',
     lastModifiedBy: 'System',
     updatedAt: new Date().toISOString(),
     stats: {

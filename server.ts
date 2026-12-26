@@ -247,6 +247,37 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
     ],
   },
   {
+    name: 'launcher-hybrid',
+    description: 'Control ProjectR-Hybrid-Launcher.exe (DLL memory injection & XMPP live lobby routing)',
+    type: 1,
+    category: 'Launcher',
+    example: '/launcher-hybrid action:launch mode:hybrid',
+    options: [
+      {
+        name: 'action',
+        description: 'Hybrid Launcher action',
+        type: 3,
+        required: true,
+        choices: [
+          { name: 'Status & Injection Check', value: 'status' },
+          { name: 'Launch Hybrid Client', value: 'launch' },
+          { name: 'Stop Hybrid Session', value: 'stop' },
+          { name: 'Bypass Anti-Cheat & Pinning', value: 'bypass' },
+        ],
+      },
+      {
+        name: 'mode',
+        description: 'Routing mode',
+        type: 3,
+        required: false,
+        choices: [
+          { name: 'Hybrid (Live Party + Custom Locker Backend)', value: 'hybrid' },
+          { name: 'Full Offline Private Server', value: 'offline' },
+        ],
+      },
+    ],
+  },
+  {
     name: 'locker',
     description: 'Generate an AK47 × Fortnite.gg locker collage PNG (or toggle unlock_all/progression)',
     type: 1,
@@ -784,7 +815,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'stw-autosquad',
-    description: 'Auto-configure and optimize all 8 Survivor Squads with matching mythic leads and trap durability for PL 145',
+    description: 'Auto-configure and optimize all 8 Survivor Squads for PL 145',
     type: 1,
     category: 'Shop & STW',
     example: '/stw-autosquad',
@@ -1089,6 +1120,108 @@ app.post('/api/vault/preset/load', (req, res) => {
     vault: enrichVaultWithIcons(result.vault),
     ...buildSpritePayload(result.vault),
   });
+});
+
+app.get('/api/vault/launcher-hybrid', (_req, res) => {
+  const v = getVault();
+  res.json({
+    ok: true,
+    active: v.secondaryLauncherActive,
+    pendingAction: v.secondaryLauncherPendingAction,
+    buildVersion: v.buildVersion,
+    progressionMode: v.progressionMode,
+    vbucks: v.vbucks,
+    equipped: v.equipped,
+    targetDevice: v.targetDevice,
+    lanHostIp: v.lanHostIp,
+  });
+});
+
+app.post('/api/vault/launcher-hybrid', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (!hasExactJsonKeys(req.body, ['action', 'mode']) || typeof req.body.action !== 'string') {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const action = req.body.action.trim().toLowerCase();
+  if (!['status', 'launch', 'stop', 'bypass'].includes(action)) {
+    res.status(400).json({ error: 'Action must be status, launch, stop, or bypass.' });
+    return;
+  }
+  const updated = updateVault((v) => {
+    v.secondaryLauncherPendingAction = action;
+    if (action === 'launch' || action === 'bypass') v.secondaryLauncherActive = true;
+    if (action === 'stop') v.secondaryLauncherActive = false;
+  }, 'Web Portal');
+  res.json({
+    ok: true,
+    action,
+    active: updated.secondaryLauncherActive,
+    pendingAction: updated.secondaryLauncherPendingAction,
+    vault: enrichVaultWithIcons(updated),
+  });
+});
+
+app.post('/api/vault/launcher', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (!hasExactJsonKeys(req.body, ['action', 'playlist', 'bots', 'buildVersion']) || typeof req.body.action !== 'string') {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const action = req.body.action.trim().toLowerCase();
+  if (!['status', 'launch', 'stop'].includes(action)) {
+    res.status(400).json({ error: 'Action must be status, launch, or stop.' });
+    return;
+  }
+  const playlist = typeof req.body.playlist === 'string' ? req.body.playlist.trim() : undefined;
+  const bots = typeof req.body.bots === 'number' ? req.body.bots : undefined;
+  const buildVersion = typeof req.body.buildVersion === 'string' ? req.body.buildVersion.trim() : undefined;
+
+  const updated = updateVault((v) => {
+    v.launcherPendingAction = action;
+    if (playlist) v.playlistId = playlist;
+    if (bots !== undefined) v.botCount = Math.max(0, Math.min(99, Math.trunc(bots)));
+    if (buildVersion && isSupportedBuildVersion(buildVersion)) v.buildVersion = buildVersion;
+    if (action === 'launch') v.sessionActive = true;
+    if (action === 'stop') v.sessionActive = false;
+  }, 'Web Portal');
+  res.json({
+    ok: true,
+    action,
+    sessionActive: updated.sessionActive,
+    pendingAction: updated.launcherPendingAction,
+    vault: enrichVaultWithIcons(updated),
+  });
+});
+
+app.post('/api/vault/hybrid-config', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (!hasExactJsonKeys(req.body, ['displayName', 'disableMarks', 'classicEmoteWheel', 'victoryCrowns', 'rankedRank'])) {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const body = req.body as Record<string, unknown>;
+  const updated = updateVault((v) => {
+    if (typeof body.displayName === 'string') {
+      const name = body.displayName.trim();
+      if (name.length > 0 && name.length <= 32) v.displayName = name;
+    }
+    if (typeof body.disableMarks === 'boolean') v.disableMarks = body.disableMarks;
+    if (typeof body.classicEmoteWheel === 'boolean') v.classicEmoteWheel = body.classicEmoteWheel;
+    if (typeof body.victoryCrowns === 'number') v.victoryCrowns = Math.max(0, Math.min(99999, Math.trunc(body.victoryCrowns)));
+    if (typeof body.rankedRank === 'string') v.rankedRank = body.rankedRank.trim();
+  }, 'Web Portal');
+  void syncVaultAthenaFile().catch(() => {});
+  res.json({ ok: true, vault: enrichVaultWithIcons(updated) });
 });
 
 app.post('/api/vault/mode', (req, res) => {

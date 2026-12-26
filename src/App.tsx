@@ -21,11 +21,13 @@ import {
   Trash2,
   Trophy,
   Users,
+  Zap,
 } from 'lucide-react';
 import { isTrustedOAuthOrigin } from './lib/oauthOrigin';
 import { LockerCheckerPanel } from './components/LockerCheckerPanel';
 import { DataminerStudioPanel } from './components/DataminerStudioPanel';
 import { DevCommandCenter } from './components/DevCommandCenter';
+import { HybridDevHubPanel } from './components/HybridDevHubPanel';
 import { canonicalizeTemplateId, isCosmeticOwned, isTemplateIdMatch } from './lib/templateId';
 import {
   PROJECT_SITES,
@@ -231,6 +233,12 @@ interface PortalVaultState {
   botCount: number;
   launcherPendingAction: string | null;
   sessionActive: boolean;
+  secondaryLauncherPendingAction?: string | null;
+  secondaryLauncherActive?: boolean;
+  disableMarks?: boolean;
+  classicEmoteWheel?: boolean;
+  victoryCrowns?: number;
+  rankedRank?: string;
   lastModifiedBy: string;
   updatedAt: string;
   stats: {
@@ -559,7 +567,7 @@ const CATEGORY_TO_SLOT: Partial<Record<string, keyof EquippedLoadout>> = {
   Sprite: 'sprite',
 };
 
-type ActiveView = 'download' | 'locker-stats' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
+type ActiveView = 'download' | 'hybrid-dev' | 'locker-stats' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
 type CommandCategoryFilter = 'All' | SlashCommandSpec['category'];
 type LockerCategoryFilter =
   | 'All'
@@ -798,7 +806,7 @@ export default function App() {
   }, [loadStatus, loadVault]);
 
   useEffect(() => {
-    if (activeView !== 'locker-stats' && activeView !== 'dataminer') return;
+    if (activeView !== 'locker-stats' && activeView !== 'dataminer' && activeView !== 'hybrid-dev') return;
     const id = window.setInterval(() => {
       void loadVault();
     }, 10000);
@@ -1281,6 +1289,18 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveView('hybrid-dev')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                activeView === 'hybrid-dev'
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                  : 'text-amber-400 hover:text-amber-200 hover:bg-amber-950/40'
+              }`}
+            >
+              <Zap className="w-4 h-4 shrink-0 text-amber-400" />
+              <span className="truncate">Hybrid Dev &amp; Launcher</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveView('locker-stats')}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
                 activeView === 'locker-stats'
@@ -1409,8 +1429,10 @@ export default function App() {
             <span className="font-medium text-white">
               {activeView === 'download'
                 ? 'One-Click Download & Install'
-                : activeView === 'locker-stats'
-                  ? 'Locker, Career Stats & Item Shop (Syncs Without Game Open)'
+                : activeView === 'hybrid-dev'
+                  ? 'Hybrid Dev & Launcher Hub (Community Configuration & Live XMPP)'
+                  : activeView === 'locker-stats'
+                    ? 'Locker, Career Stats & Item Shop (Syncs Without Game Open)'
                   : activeView === 'bot-linking'
                     ? 'Discord Bot Linking & Server Invite'
                     : activeView === 'slash-commands'
@@ -3941,6 +3963,12 @@ export default function App() {
                 </div>
               )}
             </section>
+          ) : activeView === 'hybrid-dev' ? (
+            <HybridDevHubPanel
+              vault={vault}
+              onRefreshVault={loadVault}
+              onMutateVault={mutateVault}
+            />
           ) : activeView === 'dataminer' ? (
             <DataminerStudioPanel
               ownedTemplateIds={ownedTemplateIds}
