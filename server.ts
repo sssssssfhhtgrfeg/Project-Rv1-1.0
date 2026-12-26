@@ -2481,8 +2481,10 @@ export class ErrorOverlay extends HTMLElement {}
     });
   }
 
-  const httpServer = app.listen(port, '127.0.0.1', () => {
-    console.log(`Project R Discord Portal listening on http://127.0.0.1:${port}`);
+  // HOST lets a preview/dev proxy reach the portal (default stays loopback).
+  const bindHost = (process.env['HOST'] || '127.0.0.1').trim() || '127.0.0.1';
+  const httpServer = app.listen(port, bindHost, () => {
+    console.log(`Project R Discord Portal listening on http://${bindHost}:${port}`);
     void syncVaultAthenaFile().catch(() => {});
 
     const clientId = (process.env['DISCORD_CLIENT_ID'] || '').trim();

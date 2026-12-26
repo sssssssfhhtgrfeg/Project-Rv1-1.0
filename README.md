@@ -2,6 +2,10 @@
 
 **Jump back through every era of Fortnite — solo offline or on your private LAN, powered by Rust, C++20, and a sleek cross-platform suite.**
 
+**Links:** [Public Site](https://project-r-b6qqdc.freebuff.site) · [Online Site (GitHub Pages)](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/) · [Discord Server](https://discord.gg/EU5dTS8aTf) · [GitHub Repository](https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0)
+
+> **Discord login:** Discord sign-in runs on the local portal (`bun run dev` / `npm run dev` on port 3000). The static GitHub Pages site has no backend, so it cannot log in.
+
 ![Release](https://img.shields.io/badge/Release-V3.0.0-ff6b35?style=for-the-badge)
 ![Build](https://img.shields.io/badge/Build-2026.03.00-2563eb?style=for-the-badge)
 ![Rust](https://img.shields.io/badge/Rust-Workspace-dea584?style=for-the-badge&logo=rust&logoColor=white)
