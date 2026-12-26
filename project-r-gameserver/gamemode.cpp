@@ -3,6 +3,7 @@
 #include "src/commands/McpLoadoutApplier.hpp"
 #include "src/creative/CreativeMinigameController.hpp"
 #include "src/creative/CreativeVolumeManager.hpp"
+#include "src/portal/CreatorPreferences.hpp"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <algorithm>
@@ -225,6 +226,10 @@ bool GameModeManager::Start(const MatchConfig& cfg) {
 
     InitializeMatchWorld(reflection.Capabilities());
 
+    // Apply the four portal toggles (Disable Marks, Classic Emote Wheel, Victory Crowns,
+    // Ranked Rank) to the local offline / Creative session.
+    (void)ProjectR::Portal::RefreshPortalSyncAndApply();
+
     if (is_stw) {
         StwManager::Instance().ConfigureMission(CurrentPlaylist(), 140);
     } else {
@@ -438,6 +443,8 @@ void GameModeManager::EnsurePlayersPossessedAndLoadoutApplied(const ProjectR::UE
         if (pawn) {
             (void)ref.InvokeNamedFunction(pawn, "InitializeAbilitySystem");
         }
+        // Re-apply the portal toggles once the local player state and pawn exist.
+        (void)ProjectR::Portal::RefreshPortalSyncAndApply();
         g_loadout_applied.store(true);
     }
 }

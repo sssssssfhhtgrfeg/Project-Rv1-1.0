@@ -729,6 +729,18 @@ fn apply_projectr_env(
         .env("PROJECTR_HTTP_PORT", cfg.network.http_eos_port.to_string())
         .env("PROJECTR_XMPP_PORT", cfg.network.xmpp_ws_port.to_string())
         .env("PROJECTR_UDP_PORT", cfg.network.gameserver_udp_port.to_string());
+    // Pass the four portal toggles (Disable Marks, Classic Emote Wheel, Victory Crowns,
+    // Ranked Rank) to the client process. The hook and gameserver read this JSON first.
+    if let Ok(snap) = crate::portal_sync::read_local_portal_vault_file() {
+        let payload = serde_json::json!({
+            "disableMarks": snap.disable_marks,
+            "classicEmoteWheel": snap.classic_emote_wheel,
+            "victoryCrowns": snap.victory_crowns,
+            "rankedRank": snap.ranked_rank.trim()
+        })
+        .to_string();
+        cmd.env("PROJECTR_PORTAL_SYNC_JSON", payload);
+    }
 }
 
 #[cfg(windows)]

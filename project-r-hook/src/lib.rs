@@ -4,6 +4,7 @@
 pub mod hooks_bypass;
 pub mod hooks_isolation;
 pub mod hooks_network;
+pub mod portal_sync;
 pub mod shield_guard;
 pub mod trainer;
 
@@ -17,6 +18,7 @@ static INITIALIZED: AtomicBool = AtomicBool::new(false);
 static ACTIVE_HOOK_COUNT: AtomicUsize = AtomicUsize::new(0);
 static TARGET_URL: OnceLock<CString> = OnceLock::new();
 static TRAINER_JSON: OnceLock<std::sync::Mutex<CString>> = OnceLock::new();
+static PORTAL_SYNC_JSON: OnceLock<std::sync::Mutex<CString>> = OnceLock::new();
 
 fn resolve_target_url() -> &'static CString {
     TARGET_URL.get_or_init(|| {
@@ -31,6 +33,7 @@ pub extern "C" fn ProjectR_Hook_Init() -> bool {
         return true;
     }
     let _ = resolve_target_url();
+    let _ = portal_sync::refresh();
 
     #[cfg(windows)]
     unsafe {
@@ -61,7 +64,7 @@ pub extern "C" fn ProjectR_Hook_GetTargetUrl() -> *const c_char {
 
 #[no_mangle]
 pub extern "C" fn ProjectR_Hook_VerifyExports() -> u32 {
-    10 // Number of ProjectR_Hook_* exported symbols (V3.0.0 Dataminer & Showcase Suite)
+    12 // Number of ProjectR_Hook_* exported symbols (incl. PortalSync get/refresh + DllMain)
 }
 
 #[no_mangle]
@@ -110,6 +113,30 @@ pub extern "C" fn ProjectR_Hook_GetTrainerStateJson() -> *const c_char {
         return guard.as_ptr();
     }
     b"{}\0".as_ptr() as *const c_char
+}
+
+fn portal_sync_json_ptr(refresh: bool) -> *const c_char {
+    let lock = PORTAL_SYNC_JSON
+        .get_or_init(|| std::sync::Mutex::new(CString::new("{}").unwrap()));
+    if refresh {
+        let _ = portal_sync::refresh();
+    }
+    let json = portal_sync::snapshot_json();
+    if let Ok(mut guard) = lock.lock() {
+        *guard = CString::new(json).unwrap_or_else(|_| CString::new("{}").unwrap());
+        return guard.as_ptr();
+    }
+    b"{}\0".as_ptr() as *const c_char
+}
+
+#[no_mangle]
+pub extern "C" fn ProjectR_Hook_GetPortalSyncJson() -> *const c_char {
+    portal_sync_json_ptr(false)
+}
+
+#[no_mangle]
+pub extern "C" fn ProjectR_Hook_RefreshPortalSync() -> *const c_char {
+    portal_sync_json_ptr(true)
 }
 
 #[cfg(windows)]

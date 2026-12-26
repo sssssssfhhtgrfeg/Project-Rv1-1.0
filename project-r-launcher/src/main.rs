@@ -325,6 +325,9 @@ impl ProjectRLauncherApp {
     }
 
     fn start_session_with_current(&mut self) {
+        // Refresh the local vault file and push the four portal toggles to the local backend
+        // before the client process starts (it receives PROJECTR_PORTAL_SYNC_JSON from it).
+        self.sync_portal_to_backend_now();
         self.config.platform.target_device = self.target_device;
         self.config.platform.lan_host_ip = self.lan_host_ip.clone();
         self.config.platform.lan_bridge_enabled = self.target_device.requires_lan_bridge();

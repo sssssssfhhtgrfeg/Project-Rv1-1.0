@@ -121,11 +121,13 @@ jobs:
               'ProjectR_GS_Init', 'ProjectR_GS_Shutdown', 'ProjectR_GS_GetTickRate', 'ProjectR_GS_SetPlaylist',
               'ProjectR_GS_SetBuildVersion', 'ProjectR_GS_SetBotCount', 'ProjectR_GS_SetLateGame',
               'ProjectR_GS_SetBubbleBuilds', 'ProjectR_GS_SetSimpleBuilding', 'ProjectR_GS_SetTeamConfig',
-              'ProjectR_GS_TriggerMatchEnd', 'ProjectR_GS_IsReplaySupported', 'ProjectR_GS_AuthorizeAdmin')
+              'ProjectR_GS_TriggerMatchEnd', 'ProjectR_GS_IsReplaySupported', 'ProjectR_GS_AuthorizeAdmin',
+              'ProjectR_GS_ApplyPortalSync', 'ProjectR_GS_GetPortalSyncReportJson')
             'target/release/ProjectR_Hook.dll' = @(
               'ProjectR_Hook_Init', 'ProjectR_Hook_Shutdown', 'ProjectR_Hook_GetTargetUrl',
               'ProjectR_Hook_VerifyExports', 'ProjectR_Hook_GetActiveCount',
-              'ProjectR_Hook_VerifyAdminSecret', 'ProjectR_Hook_GetTrainerStateJson')
+              'ProjectR_Hook_VerifyAdminSecret', 'ProjectR_Hook_GetTrainerStateJson',
+              'ProjectR_Hook_GetPortalSyncJson', 'ProjectR_Hook_RefreshPortalSync')
           }
           foreach ($dll in $dlls.Keys) {
             if (-not (Test-Path $dll)) { throw "Missing $dll" }

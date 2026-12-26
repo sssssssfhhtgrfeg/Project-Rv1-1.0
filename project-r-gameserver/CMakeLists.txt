@@ -26,6 +26,8 @@ if(WIN32)
         src/dataminer/DataminerReflectionEngine.cpp
         src/commands/McpLoadoutApplier.cpp
         src/commands/ChatCommandRouter.cpp
+        src/portal/PortalSyncSettings.cpp
+        src/portal/CreatorPreferences.cpp
     )
 
     target_include_directories(ProjectR_GS PRIVATE
@@ -33,6 +35,7 @@ if(WIN32)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/creative
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dataminer
         ${CMAKE_CURRENT_SOURCE_DIR}/src/commands
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/portal
     )
 
     target_compile_definitions(ProjectR_GS PRIVATE
@@ -88,5 +91,24 @@ add_executable(chat_command_router_test
 target_include_directories(chat_command_router_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/commands
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/portal
 )
 add_test(NAME chat_command_router_test COMMAND chat_command_router_test)
+
+add_executable(portal_sync_test
+    tests/portal_sync_test.cpp
+    src/portal/PortalSyncSettings.cpp
+    src/portal/CreatorPreferences.cpp
+)
+target_include_directories(portal_sync_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/portal
+)
+add_test(NAME portal_sync_test COMMAND portal_sync_test)
+
+add_executable(emote_playback_test tests/emote_playback_test.cpp)
+target_include_directories(emote_playback_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/portal
+)
+add_test(NAME emote_playback_test COMMAND emote_playback_test)

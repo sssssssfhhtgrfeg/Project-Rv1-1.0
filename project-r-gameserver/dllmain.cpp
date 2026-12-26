@@ -2,6 +2,7 @@
 #include "src/commands/ChatCommandRouter.hpp"
 #include "src/creative/CreativeMinigameController.hpp"
 #include "src/creative/CreativeVolumeManager.hpp"
+#include "src/portal/CreatorPreferences.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -109,6 +110,18 @@ __declspec(dllexport) bool ProjectR_GS_IsReplaySupported() {
 
 __declspec(dllexport) bool ProjectR_GS_AuthorizeAdmin(const char* secret) {
     return secret && ProjectR::Server::ServerShield::Instance().AuthorizeAdminSecret(secret);
+}
+
+__declspec(dllexport) bool ProjectR_GS_ApplyPortalSync() {
+    const auto report = ProjectR::Portal::RefreshPortalSyncAndApply();
+    return report.disable_marks_applied || report.classic_emote_wheel_applied ||
+           report.victory_crowns_applied || report.ranked_rank_applied;
+}
+
+__declspec(dllexport) const char* ProjectR_GS_GetPortalSyncReportJson() {
+    static thread_local std::string report_json;
+    report_json = ProjectR::Portal::PortalSyncReportJson(ProjectR::Portal::RefreshPortalSyncAndApply());
+    return report_json.c_str();
 }
 
 __declspec(dllexport) bool ProjectR_GS_Creative_StartMinigame(uint32_t volume_id, const char* host_account_id) {

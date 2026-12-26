@@ -596,7 +596,6 @@ pub fn write_creative_manifest_file(
     Ok(out_path)
 }
 
-#[cfg(test)]
 pub fn serialize_actors_msgpack(actors: &[SerializedActor]) -> Result<Vec<u8>, String> {
     rmp_serde::to_vec_named(actors).map_err(|e| format!("Msgpack serialization error: {e}"))
 }

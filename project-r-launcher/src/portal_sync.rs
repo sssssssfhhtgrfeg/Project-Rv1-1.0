@@ -397,7 +397,34 @@ pub fn sync_snapshot_to_rust_backend(
         vec![("X-ProjectR-Admin-Secret", admin_secret.trim())]
     };
 
+    // Keep the shared vault file current so the hook and gameserver can read the
+    // four creator toggles even when the web portal is offline.
+    let _ = write_local_portal_vault_file(snap);
+
     let mut applied_steps = 0u32;
+    let mut toggles_synced = false;
+
+    let portal_body = json!({
+        "displayName": snap.display_name.trim(),
+        "disableMarks": snap.disable_marks,
+        "classicEmoteWheel": snap.classic_emote_wheel,
+        "victoryCrowns": snap.victory_crowns,
+        "rankedRank": snap.ranked_rank.trim()
+    })
+    .to_string();
+    if let Ok(r) = http_request_with_headers(
+        admin_addr,
+        "POST",
+        "/api/projectr/portal/sync",
+        Some(&portal_body),
+        &headers,
+        Duration::from_millis(800),
+    ) {
+        if r.status == 200 {
+            applied_steps += 1;
+            toggles_synced = true;
+        }
+    }
 
     if !snap.build_version.trim().is_empty() {
         let body = json!({ "build_version": snap.build_version.trim() }).to_string();
@@ -484,8 +511,13 @@ pub fn sync_snapshot_to_rust_backend(
         Err("Local Rust backend is not running on 127.0.0.1:3551/:3553 (settings kept in launcher & portal).".to_string())
     } else {
         Ok(format!(
-            "Synced {applied_steps} settings (v{}, {}, {} V-Bucks, equipped loadout) to local Rust backend.",
-            snap.build_version, mode_str, snap.vbucks
+            "Synced {applied_steps} settings (v{}, {}, {} V-Bucks, {} crowns, '{}' rank, toggles {}) to local Rust backend.",
+            snap.build_version,
+            mode_str,
+            snap.vbucks,
+            snap.victory_crowns,
+            snap.ranked_rank.trim(),
+            if toggles_synced { "synced" } else { "not synced" }
         ))
     }
 }

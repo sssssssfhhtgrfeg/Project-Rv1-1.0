@@ -1297,7 +1297,7 @@ export default function App() {
               }`}
             >
               <Zap className="w-4 h-4 shrink-0 text-amber-400" />
-              <span className="truncate">Hybrid Dev &amp; Launcher</span>
+              <span className="truncate">Portal Sync &amp; Launcher</span>
             </button>
             <button
               type="button"
@@ -1430,7 +1430,7 @@ export default function App() {
               {activeView === 'download'
                 ? 'One-Click Download & Install'
                 : activeView === 'hybrid-dev'
-                  ? 'Hybrid Dev & Launcher Hub (Community Configuration & Live XMPP)'
+                  ? 'Portal Sync & Launcher Hub (Community Configuration)'
                   : activeView === 'locker-stats'
                     ? 'Locker, Career Stats & Item Shop (Syncs Without Game Open)'
                   : activeView === 'bot-linking'

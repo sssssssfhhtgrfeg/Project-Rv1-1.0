@@ -95,6 +95,9 @@
     <ClInclude Include="src\creative\CreativeMinigameController.hpp" />
     <ClInclude Include="src\commands\McpLoadoutApplier.hpp" />
     <ClInclude Include="src\commands\ChatCommandRouter.hpp" />
+    <ClInclude Include="src\portal\EmotePlayback.hpp" />
+    <ClInclude Include="src\portal\PortalSyncSettings.hpp" />
+    <ClInclude Include="src\portal\CreatorPreferences.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="dllmain.cpp" />
@@ -110,6 +113,8 @@
     <ClCompile Include="src\creative\CreativeMinigameController.cpp" />
     <ClCompile Include="src\commands\McpLoadoutApplier.cpp" />
     <ClCompile Include="src\commands\ChatCommandRouter.cpp" />
+    <ClCompile Include="src\portal\PortalSyncSettings.cpp" />
+    <ClCompile Include="src\portal\CreatorPreferences.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

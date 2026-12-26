@@ -1,4 +1,5 @@
 #include "DataminerReflectionEngine.hpp"
+#include "../portal/EmotePlayback.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -201,10 +202,14 @@ ShowcaseCommandResult DataminerReflectionEngine::CommandEmote(const std::string&
         if (ProjectR::UE5::UObject* emote_def = FindObjectSafe(clean_id)) {
             bool invoked = false;
             if (pc) {
-                invoked = ref.InvokeNamedFunction(pc, "ServerPlayEmoteItem", emote_def);
+                // ServerPlayEmoteItem(FortItemDefinition* EmoteAsset, float RandomNumber) takes a
+                // params struct, not the asset pointer itself.
+                auto params = ProjectR::UE5::MakeServerPlayEmoteItemParams(emote_def, 0.0f);
+                invoked = ref.InvokeNamedFunction(pc, "ServerPlayEmoteItem", &params);
             }
             if (!invoked && target_pawn && IsValidMemoryRead(target_pawn, sizeof(ProjectR::UE5::UObject))) {
-                (void)ref.InvokeNamedFunction(target_pawn, "PlayEmoteItem", emote_def);
+                auto params = ProjectR::UE5::MakePlayEmoteItemParams(emote_def);
+                (void)ref.InvokeNamedFunction(target_pawn, "PlayEmoteItem", &params);
             }
         }
         if (target_pawn && IsValidMemoryRead(target_pawn, sizeof(ProjectR::UE5::UObject))) {

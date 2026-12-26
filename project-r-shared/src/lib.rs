@@ -1522,6 +1522,63 @@ pub struct LockerV4Loadout {
     pub updated_at: DateTime<Utc>,
 }
 
+/// Creator toggles shared by the web portal (`portal_vault.json`), the launcher,
+/// the Rust backend, the hook and the gameserver.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalSyncSettings {
+    #[serde(default)]
+    pub disable_marks: bool,
+    #[serde(default)]
+    pub classic_emote_wheel: bool,
+    #[serde(default = "default_portal_victory_crowns")]
+    pub victory_crowns: u32,
+    #[serde(default = "default_portal_ranked_rank")]
+    pub ranked_rank: String,
+}
+
+pub fn default_portal_victory_crowns() -> u32 {
+    99
+}
+
+pub fn default_portal_ranked_rank() -> String {
+    "Unreal #1".to_string()
+}
+
+impl Default for PortalSyncSettings {
+    fn default() -> Self {
+        Self {
+            disable_marks: false,
+            classic_emote_wheel: false,
+            victory_crowns: default_portal_victory_crowns(),
+            ranked_rank: default_portal_ranked_rank(),
+        }
+    }
+}
+
+impl PortalSyncSettings {
+    pub fn sanitized(mut self) -> Self {
+        self.victory_crowns = self.victory_crowns.min(99_999);
+        self.ranked_rank = sanitize_portal_ranked_rank(&self.ranked_rank);
+        self
+    }
+}
+
+pub fn sanitize_portal_ranked_rank(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(32)
+        .collect();
+    let cleaned = cleaned.trim().to_string();
+    if cleaned.is_empty() {
+        default_portal_ranked_rank()
+    } else {
+        cleaned
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountVault {
     pub account_id: String,
@@ -1542,6 +1599,8 @@ pub struct AccountVault {
     pub purchase_history: Vec<PurchaseHistoryEntry>,
     pub quests: Vec<QuestProgress>,
     pub stw_missions: Vec<StwMissionNode>,
+    #[serde(default)]
+    pub portal_sync: PortalSyncSettings,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

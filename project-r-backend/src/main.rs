@@ -2,6 +2,7 @@ mod catalog;
 mod db;
 mod legacy_importer;
 mod mcp;
+mod portal_sync;
 mod services;
 mod shop_ai;
 mod xmpp;
@@ -17,15 +18,17 @@ use db::VaultStore;
 use project_r_shared::{
     constant_time_eq, generate_device_engine_ini, is_dev_privileged, is_private_lan_ipv4,
     is_supported_build_version, resolve_era_capability, season_num_from_version,
-    supported_season_presets, AccountVault, AdminLockerCommand, AdminModeToggleRequest,
-    AdminSeasonRequest, CatalogFilterMode, LauncherRemoteRequest, LauncherRemoteState,
-    LockerV4Loadout, MatchRewardRequest, McpItem, McpProfileChange, McpProfileId, McpResponse,
-    ProjectRConfig, ProgressionMode, PurchaseCatalogRequest, RefundMtxRequest, ShieldIntegrityReport,
-    ShieldStatus, ShieldTelemetryEvent, TargetDevicePlatform, VariantSelection, DEV_ROLE_LABEL,
-    PROJECTR_V3_VERSION,
+    serialize_actors_msgpack, supported_season_presets, AccountVault, AdminLockerCommand,
+    AdminModeToggleRequest, AdminSeasonRequest, CatalogFilterMode, CreativeIslandActorsPayload,
+    CreativeIslandSlot, LauncherRemoteRequest, LauncherRemoteState, LockerV4Loadout,
+    MatchRewardRequest, McpItem, McpProfileChange, McpProfileId, McpResponse, ProjectRConfig,
+    ProgressionMode, PurchaseCatalogRequest, RefundMtxRequest, ShieldIntegrityReport, ShieldStatus,
+    ShieldTelemetryEvent, TargetDevicePlatform, VariantSelection, CREATIVE_MAX_ISLAND_SLOTS,
+    DEV_ROLE_LABEL, PROJECTR_V3_VERSION,
 };
 use serde::Deserialize;
 use serde_json::json;
+use sha2::Digest;
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::Path as StdPath;
@@ -469,7 +472,8 @@ fn enrich_shop_catalog_json(
 
                 let primary_tid = entry.template_ids.first().map(String::as_str).unwrap_or("");
                 let primary_bare = primary_tid.split(':').last().unwrap_or(primary_tid).trim();
-                let canonical_bare = services::asset_resolver::resolve_legacy_alias(&primary_bare.to_ascii_lowercase());
+                let primary_lower = primary_bare.to_ascii_lowercase();
+                let canonical_bare = services::asset_resolver::resolve_legacy_alias(&primary_lower);
                 let manifest = if !primary_bare.is_empty() {
                     asset_resolver
                         .search_cosmetics(canonical_bare, None, false, 1)
@@ -509,7 +513,8 @@ fn enrich_shop_catalog_json(
                     .iter()
                     .map(|tid| {
                         let bare = tid.split(':').last().unwrap_or(tid).trim();
-                        let canon = services::asset_resolver::resolve_legacy_alias(&bare.to_ascii_lowercase());
+                        let bare_lower = bare.to_ascii_lowercase();
+                        let canon = services::asset_resolver::resolve_legacy_alias(&bare_lower);
                         let item_cat = services::asset_resolver::normalize_category_dir(tid);
                         let item_gg = asset_resolver.lookup_gg_id(canon);
                         json!({
@@ -1276,6 +1281,11 @@ async fn mcp_client_command(
             let Some(mut profile) = vault.profiles.get(parsed_profile.as_str()).cloned() else {
                 return api_error(StatusCode::NOT_FOUND, "Profile not found");
             };
+            portal_sync::fill_missing_profile_attributes(
+                &mut profile,
+                parsed_profile,
+                &vault.portal_sync,
+            );
             profile.version = client_ver.clone();
             if parsed_profile == McpProfileId::Athena {
                 if let Some(attrs) = profile.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
@@ -1771,6 +1781,61 @@ async fn admin_vault_snapshot(
     }
 }
 
+async fn get_portal_sync(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = query
+        .get("account_id")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .to_string();
+    match state.store.get_or_create_account(&account_id, "ProjectRUser") {
+        Ok(vault) => (StatusCode::OK, Json(portal_sync::describe(&account_id, &vault))),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn post_portal_sync(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
+    }
+    let account_id = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .to_string();
+    let mut profiles_updated = false;
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        vault.portal_sync = portal_sync::merge_settings(&vault.portal_sync, &payload);
+        profiles_updated = portal_sync::apply_to_profiles(vault);
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            if profiles_updated {
+                let _ = state.xmpp_tx.send(xmpp::build_profile_refresh_stanza(
+                    &account_id,
+                    "PortalSync",
+                ));
+            }
+            let mut body = portal_sync::describe(&account_id, &vault);
+            if let Some(obj) = body.as_object_mut() {
+                obj.insert("profilesUpdated".to_string(), json!(profiles_updated));
+            }
+            (StatusCode::OK, Json(body))
+        }
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
 async fn admin_import_legacy(
     headers: HeaderMap,
     State(state): State<Arc<AppState>>,
@@ -1952,7 +2017,8 @@ async fn asset_manifest_get(
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
     let bare = template_id.split(':').last().unwrap_or(&template_id).trim();
-    let canonical = services::asset_resolver::resolve_legacy_alias(&bare.to_ascii_lowercase());
+    let bare_lower = bare.to_ascii_lowercase();
+    let canonical = services::asset_resolver::resolve_legacy_alias(&bare_lower);
     let variant_tags: Vec<String> = params
         .get("variants")
         .map(|s| s.split(',').map(|t| t.trim().to_string()).collect())
@@ -3665,10 +3731,10 @@ async fn island_publish_mnemonic(
     if let Err(e) = state.store.save_creative_island(&owner, &slot) {
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
-    Json(json!({ "published": true, "mnemonic": slot.island_code }))
+    (StatusCode::OK, Json(json!({ "published": true, "mnemonic": slot.island_code })))
 }
 
-async fn admin_islands_health(State(state): State<Arc<AppState>>): impl IntoResponse {
+async fn admin_islands_health(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let mode = state.config.project.mode.clone();
     let cl = state.active_build_version.read().map(|v| v.clone()).unwrap_or_default();
     let islands = state.store.list_creative_islands("ProjectR_OfflineUser").unwrap_or_default();
@@ -3677,12 +3743,12 @@ async fn admin_islands_health(State(state): State<Arc<AppState>>): impl IntoResp
         "mode": mode,
         "clientVersion": cl,
         "loadedIslandsCount": islands.len(),
-        "databasePath": project_r_shared::resolve_isolated_db_path(&state.config).to_string_lossy(),
+        "databasePath": db::resolve_isolated_db_path(&state.config).to_string_lossy(),
         "timestamp": Utc::now()
     }))
 }
 
-async fn admin_rescan_islands(State(state): State<Arc<AppState>>): impl IntoResponse {
+async fn admin_rescan_islands(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let count = match project_r_shared::ensure_default_offline_islands("Islands/Offline") {
         Ok(blueprints) => {
             let mut c = 0;
@@ -3699,7 +3765,7 @@ async fn admin_rescan_islands(State(state): State<Arc<AppState>>): impl IntoResp
                         "rounds": bp.minigame_settings.rounds,
                         "time_limit_seconds": bp.minigame_settings.time_limit_sec,
                     }),
-                    actors_blob: project_r_shared::serialize_actors_msgpack(&bp.actors).unwrap_or_default(),
+                    actors_blob: serialize_actors_msgpack(&bp.actors).unwrap_or_default(),
                     published: true,
                     deleted: false,
                     deleted_at: None,
@@ -3722,8 +3788,8 @@ async fn island_export_rv1map(
 ) -> impl IntoResponse {
     let resolved = match state.store.resolve_mnemonic(&mnemonic) {
         Ok(Some(pair)) => pair,
-        Ok(None) => return api_error(StatusCode::NOT_FOUND, "Mnemonic not found"),
-        Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "Mnemonic not found").into_response(),
+        Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     };
     let (owner, slot) = resolved;
     let actors = slot.decode_actors_payload().unwrap_or_default();
@@ -3841,12 +3907,12 @@ async fn island_import_rv1map(
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
 
-    Json(json!({
+    (StatusCode::OK, Json(json!({
         "imported": true,
         "mnemonic": slot.island_code,
         "title": slot.title,
         "owner": owner
-    }))
+    })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -4046,6 +4112,10 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/api/projectr/stw/outpost", post(stw_outpost_save))
         .route("/api/projectr/stw/outpost/:account_id", get(stw_outpost_get))
         .route("/api/projectr/locker/equip", post(projectr_locker_equip))
+        .route(
+            "/api/projectr/portal/sync",
+            get(get_portal_sync).post(post_portal_sync),
+        )
         .route("/api/projectr/locker/grant_all_clean", post(projectr_locker_grant_all_clean))
         .route("/api/projectr/locker/convert_hero", post(projectr_locker_convert_hero))
         .route(
@@ -4090,6 +4160,10 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
         .route("/api/projectr/admin/locker/:action", post(admin_locker_named_action))
         .route("/api/projectr/admin/mode", post(admin_toggle_progression))
         .route("/api/projectr/admin/vault", get(admin_vault_snapshot))
+        .route(
+            "/api/projectr/portal/sync",
+            get(get_portal_sync).post(post_portal_sync),
+        )
         .route("/api/projectr/shop/rotate", post(rotate_shop_now))
         .route("/api/projectr/match/reward", post(match_reward))
         .route("/api/projectr/gameplay/progress", post(gameplay_progress))

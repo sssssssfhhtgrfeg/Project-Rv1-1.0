@@ -176,13 +176,13 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
       if (resp.ok && data.ok) {
         setFeedback({
           ok: true,
-          text: `Hybrid Launcher: Action "${action.toUpperCase()}" successfully queued!`,
+          text: `Launcher action "${action.toUpperCase()}" queued for ProjectR-Launcher.`,
         });
         await onRefreshVault();
       } else {
         setFeedback({
           ok: false,
-          text: data.error || 'Failed to update hybrid launcher state.',
+          text: data.error || 'Failed to update launcher state.',
         });
       }
     } catch {
@@ -246,7 +246,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
       if (resp.ok && data.ok) {
         setFeedback({
           ok: true,
-          text: 'In-game customization saved! Custom name, crowns, ranks, and UI mode updated.',
+          text: 'Saved to portal_vault.json and forwarded to the local backend. Launch or sync from ProjectR-Launcher to apply.',
         });
         await onRefreshVault();
       } else {
@@ -310,15 +310,17 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full border border-amber-500/40 bg-amber-500/10 text-xs font-semibold uppercase tracking-wider text-amber-300">
               <Zap className="w-3.5 h-3.5 text-amber-400" />
-              Community Dev Configuration Hub (2026 Hybrid)
+              Community Dev Configuration Hub (Portal Sync)
             </div>
             <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Hybrid Dev Launcher &amp; Live Server Hub
+              Portal Sync &amp; Local Backend Hub
             </h1>
             <p className="text-xs sm:text-sm text-zinc-300 max-w-2xl leading-relaxed">
-              Configure your profile spoofing, unlock presets, in-game crowns/ranks, and live party routing here on the web before launching{' '}
-              <span className="font-mono text-amber-300">ProjectR-Hybrid-Launcher.exe</span>. All changes sync in real-time
-              to your local backend with zero VPN and full Nintendo Switch 2 / Console party crossplay.
+              Configure unlock presets, the four creator toggles (Disable Marks, Classic Emote Wheel, Victory Crowns, Ranked Rank)
+              and session settings here before launching{' '}
+              <span className="font-mono text-amber-300">ProjectR-Launcher</span>. Changes are saved to{' '}
+              <span className="font-mono text-amber-300">ProjectR_Data/portal_vault.json</span> and sync to your local backend
+              (offline / private LAN only).
             </p>
           </div>
 
@@ -335,7 +337,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
         {/* Live Architecture Status Bar */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-5 border-t border-zinc-800/80">
           <div className="rounded-lg border border-zinc-800 bg-black/60 p-3">
-            <div className="text-[11px] font-mono text-zinc-400">HYBRID LAUNCHER</div>
+            <div className="text-[11px] font-mono text-zinc-400">PORTAL SYNC (LAUNCHER)</div>
             <div className="flex items-center gap-1.5 mt-1 font-semibold text-sm">
               <span
                 className={`w-2 h-2 rounded-full ${
@@ -354,9 +356,9 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
           <div className="rounded-lg border border-zinc-800 bg-black/60 p-3">
             <div className="text-[11px] font-mono text-zinc-400">TARGET FORTNITE CLIENT</div>
             <div className="font-semibold text-sm text-cyan-300 mt-1 truncate">
-              {vault?.buildVersion ? `v${vault.buildVersion} (Latest Live)` : 'Latest Live (Ch6+)'}
+              {vault?.buildVersion ? `v${vault.buildVersion} (Local)` : 'v44.10 (Local)'}
             </div>
-            <div className="text-[10px] text-zinc-500 mt-0.5">Dynamic AOB Pattern Scan</div>
+            <div className="text-[10px] text-zinc-500 mt-0.5">Offline build (OT1 - v44.10)</div>
           </div>
 
           <div className="rounded-lg border border-zinc-800 bg-black/60 p-3">
@@ -366,9 +368,9 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
           </div>
 
           <div className="rounded-lg border border-zinc-800 bg-black/60 p-3">
-            <div className="text-[11px] font-mono text-zinc-400">XMPP PARTY &amp; FRIENDS</div>
-            <div className="font-semibold text-sm text-purple-300 mt-1">Epic Live Servers</div>
-            <div className="text-[10px] text-zinc-500 mt-0.5">Switch 2 &amp; Console Crossplay</div>
+            <div className="text-[11px] font-mono text-zinc-400">LOCAL XMPP</div>
+            <div className="font-semibold text-sm text-emerald-300 mt-1">127.0.0.1:3552</div>
+            <div className="text-[10px] text-zinc-500 mt-0.5">Loopback / private LAN only</div>
           </div>
         </div>
       </div>
@@ -405,10 +407,10 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <Play className="w-4 h-4 text-amber-400" />
-            <h2 className="text-sm font-semibold text-white">Interactive Launcher Actions</h2>
+            <h2 className="text-sm font-semibold text-white">Launcher &amp; Sync Actions</h2>
           </div>
           <span className="text-xs text-zinc-400">
-            Click to launch or inject directly from your browser before starting the game
+            The desktop ProjectR-Launcher picks up queued actions (offline / loopback sessions)
           </span>
         </div>
 
@@ -420,7 +422,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
             className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-semibold text-xs transition-colors shadow-lg shadow-emerald-950/40"
           >
             <Play className="w-4 h-4 fill-black" />
-            {loadingAction === 'launch' ? 'Starting Hybrid...' : 'Launch Hybrid Dev Client'}
+            {loadingAction === 'launch' ? 'Queuing Launch...' : 'Launch Local Session'}
           </button>
 
           <button
@@ -430,7 +432,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
             className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg border border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-50 text-amber-300 font-semibold text-xs transition-colors"
           >
             <ShieldCheck className="w-4 h-4" />
-            {loadingAction === 'bypass' ? 'Handshaking...' : 'Engage Kick-Bypass Handshake'}
+            {loadingAction === 'bypass' ? 'Syncing...' : 'Sync Portal \u2192 Local Backend'}
           </button>
 
           <button
@@ -453,7 +455,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
             <h2 className="text-sm font-semibold text-white">Content Creator &amp; In-Game Functionality Suite</h2>
           </div>
           <span className="text-xs text-zinc-400">
-            Visible in-game &amp; in-lobby • Perfect for videos &amp; trolling
+            Saved to portal_vault.json • Applied by the local backend &amp; gameserver
           </span>
         </div>
 
@@ -499,7 +501,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
               </button>
             </div>
             <p className="text-[11px] text-zinc-400">
-              Hides hybrid developer watermarks so your HUD looks 100% like normal vanilla Fortnite for recording videos.
+              Sets disableMarks. The gameserver asks the local HUD to hide marks (bShowPlayerMarks / bShowMarks / bShowDevMarks); exact HUD properties vary by game build.
             </p>
           </div>
 
@@ -523,7 +525,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
               </button>
             </div>
             <p className="text-[11px] text-zinc-400">
-              Switch between modern Chapter 5/6 radial wheel and the classic OG emote menu interface in-game.
+              Sets classicEmoteWheel. The gameserver requests the classic emote menu on the local controller (best effort per build).
             </p>
           </div>
 
@@ -534,7 +536,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
               <span>Victory Crowns Count</span>
             </div>
             <p className="text-[11px] text-zinc-400">
-              Displays on your Crowning Achievement emote and victory crown pillow in-game.
+              Sets victoryCrowns (0-99999). Synced to athena.crown_wins and common_core.victory_crowns in your local profile and to the gameserver crown counter.
             </p>
             <div className="flex items-center gap-2">
               <input
@@ -556,7 +558,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
               <span>In-Game Ranked Tier</span>
             </div>
             <p className="text-[11px] text-zinc-400">
-              Shows on your player card, matchmaking badge, and back bling styles in all modes.
+              Sets rankedRank. Synced to ranked_rank / ranked_tier in your local athena and common_core profiles and to the gameserver ranked display.
             </p>
             <select
               value={rankedRankInput}
@@ -576,7 +578,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
             <div className="space-y-1">
               <div className="text-xs font-semibold text-cyan-200">Sync In-Game Settings</div>
               <p className="text-[11px] text-zinc-400">
-                Pushes your custom name, victory crowns, marks toggle, and rank badge straight to the profile spoofer.
+                Saves the four toggles to portal_vault.json and forwards them to the local backend (POST /api/projectr/portal/sync).
               </p>
             </div>
             <button
@@ -599,7 +601,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
             <Gamepad2 className="w-4 h-4 text-emerald-400" />
             <h2 className="text-sm font-semibold text-white">Full Game Mode Compatibility Matrix</h2>
           </div>
-          <span className="text-xs font-mono text-emerald-400">100% In-Game Functionality Verified</span>
+          <span className="text-xs font-mono text-emerald-400">Synced to local profile &amp; gameserver</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -612,7 +614,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-zinc-400 leading-relaxed">
-              Main focus: All skins, wraps, pickaxes display. Emotes play cleanly via our synthetic montage replication fix.
+              Local offline / Creative focus: skins, wraps and pickaxes apply through UE reflection. Emotes use InitializeAbilitySystem + ServerPlayEmoteItem with a proper params struct.
             </p>
           </div>
 
@@ -625,7 +627,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-zinc-400 leading-relaxed">
-              Unreal rank badges, 99 victory crowns, and custom loadouts show in lobby and matches with friend reconnect handshake.
+              Crown count and ranked tier come from your local profile attributes; the gameserver also tries the crown / ranked reflection setters (best effort).
             </p>
           </div>
 
@@ -807,12 +809,12 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
                 <option value="linux_desktop">Linux Desktop (Ubuntu / Arch / Fedora)</option>
                 <option value="chromebook">Chromebook (Crostini Linux Container)</option>
                 <option value="mac_apple">Mac Apple Silicon (M1–M6+ CrossOver/Wine)</option>
-                <option value="switch2_party_bridge">Nintendo Switch 2 (Live Party Crossplay Bridge)</option>
+                <option value="switch2_party_bridge">Nintendo Switch 2 (Private LAN Bridge)</option>
                 <option value="ps5_jailbroken">PlayStation 5 (Itemzflow loose-folder)</option>
                 <option value="xbox_dev_mode">Xbox Series X/S (Dev Mode)</option>
               </select>
               <p className="text-[11px] text-zinc-500">
-                Auto-configures loopback hooks, wine DLL overrides, and party bridge routing for your hardware.
+                Writes loopback hook, Wine DLL override and private LAN bridge settings for your hardware. No live Epic party routing.
               </p>
             </div>
           </div>
@@ -887,16 +889,16 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
           <div className="flex items-center gap-2 text-purple-400">
             <Wifi className="w-4 h-4" />
             <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
-              Nintendo Switch 2 &amp; Crossplay
+              Private LAN Bridge (No Live Crossplay)
             </h3>
           </div>
           <p className="text-xs text-zinc-300 leading-relaxed">
-            <strong>Can you join your friend on Switch 2? Yes!</strong> Your hybrid dev client maintains a direct live connection to Epic Games XMPP party services.
+            <strong>No live Epic XMPP or console crossplay.</strong> Project R sessions are offline / loopback. The hook redirects Epic, XMPP and EAC hosts to 127.0.0.1 or your own private LAN host.
           </p>
           <ul className="text-[11px] text-zinc-400 space-y-1 list-disc pl-4">
-            <li>Friend requests &amp; party invites work across Switch 2, PS5, Xbox &amp; PC.</li>
-            <li>Your friend on Switch 2 sees your 3D custom skin and emotes in the lobby.</li>
-            <li>Voice chat and text party messages route seamlessly.</li>
+            <li>LAN bridge target: point a supported device at your private host (:3551 HTTP, :3552 XMPP).</li>
+            <li>No Epic account login, friend list, or live party traffic leaves your network.</li>
+            <li>Not affiliated with Epic Games. Use only with your own local builds.</li>
           </ul>
         </div>
 
@@ -909,12 +911,12 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
             </h3>
           </div>
           <p className="text-xs text-zinc-300 leading-relaxed">
-            <strong>Fixed the 2026 UEFN emote desync bug:</strong> Other private servers fail because custom UEFN maps lack montage replication bytecode.
+            <strong>Local emote path fixed:</strong> the gameserver now calls InitializeAbilitySystem, then ServerPlayEmoteItem with the proper {'{ EmoteAsset, RandomNumber }'} params struct (PlayEmoteItem fallback).
           </p>
           <ul className="text-[11px] text-zinc-400 space-y-1 list-disc pl-4">
-            <li>Injects synthetic montage replication bytecode on player spawn.</li>
-            <li>Dances, traversal emotes, and Jam Tracks play properly.</li>
-            <li>Custom creative islands fully render all cosmetics.</li>
+            <li>No synthetic bytecode injection and no live-server patching.</li>
+            <li>Works only in local offline / Creative showcase sessions.</li>
+            <li>Check ProjectR_GS_GetPortalSyncReportJson and the gameserver log for results.</li>
           </ul>
         </div>
 
@@ -927,12 +929,12 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
             </h3>
           </div>
           <p className="text-xs text-zinc-300 leading-relaxed">
-            <strong>Zero VPN required &amp; no corrupt data kicks:</strong> Project R runs on a local loopback backend (<code className="text-emerald-300">127.0.0.1:3551</code>).
+            <strong>No VPN required:</strong> Project R runs on a local loopback backend (<code className="text-emerald-300">127.0.0.1:3551</code>).
           </p>
           <ul className="text-[11px] text-zinc-400 space-y-1 list-disc pl-4">
-            <li>No Cloudflare/Proton VPN needed (ISP cannot block localhost).</li>
-            <li>Automated blacklist strips invalid placeholder recruit skins.</li>
-            <li>No &quot;Corrupt Data&quot; or 4x &quot;Xenite Error&quot; join loops.</li>
+            <li>No Cloudflare/Proton VPN needed (localhost is never blocked by an ISP).</li>
+            <li>Placeholder recruit skins stay blacklisted in the vault.</li>
+            <li>Offline sessions use only your local backend and gameserver.</li>
           </ul>
         </div>
       </div>
@@ -943,7 +945,7 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
           <div className="flex items-center gap-2">
             <Terminal className="w-4 h-4 text-zinc-400" />
             <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
-              Discord Slash Commands for Hybrid Dev
+              Discord Slash Commands
             </h3>
           </div>
           <span className="text-[11px] text-zinc-500">Run directly in your community server</span>
@@ -951,20 +953,20 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
           <div className="flex items-center justify-between p-2 rounded bg-black border border-zinc-800">
-            <span className="text-cyan-300">/launcher-hybrid action:launch mode:hybrid</span>
+            <span className="text-cyan-300">/launcher-hybrid action:launch mode:local</span>
             <button
               type="button"
-              onClick={() => handleCopy('/launcher-hybrid action:launch mode:hybrid', 'c1')}
+              onClick={() => handleCopy('/launcher-hybrid action:launch mode:local', 'c1')}
               className="text-zinc-400 hover:text-white p-1"
             >
               {copiedCmd === 'c1' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
             </button>
           </div>
           <div className="flex items-center justify-between p-2 rounded bg-black border border-zinc-800">
-            <span className="text-cyan-300">/launcher-hybrid action:bypass</span>
+            <span className="text-cyan-300">/launcher-hybrid action:stop</span>
             <button
               type="button"
-              onClick={() => handleCopy('/launcher-hybrid action:bypass', 'c2')}
+              onClick={() => handleCopy('/launcher-hybrid action:stop', 'c2')}
               className="text-zinc-400 hover:text-white p-1"
             >
               {copiedCmd === 'c2' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}

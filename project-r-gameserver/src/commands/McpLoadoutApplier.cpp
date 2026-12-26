@@ -1,4 +1,5 @@
 #include "McpLoadoutApplier.hpp"
+#include "../portal/EmotePlayback.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -304,6 +305,14 @@ bool McpLoadoutApplier::ApplyLoadoutToUe5(const LockerLoadoutState& loadout,
     (void)ref.ReadPropertyBytes(pc, "PlayerState", &ps, sizeof(ps));
     if (!ps) return false;
 
+    // Initialize the AbilitySystemComponent before cosmetics and emotes so local offline
+    // and Creative showcase pawns can play emote montages.
+    ProjectR::UE5::UObject* pawn = nullptr;
+    (void)ref.ReadPropertyBytes(pc, "Pawn", &pawn, sizeof(pawn));
+    if (pawn) {
+        (void)ref.InvokeNamedFunction(pawn, "InitializeAbilitySystem");
+    }
+
     ProjectR::UE5::LoadoutSlotRequest req;
     req.character_id = ExtractBareTemplateId(loadout.character_id);
     req.backpack_id = ExtractBareTemplateId(loadout.backpack_id);
@@ -323,20 +332,21 @@ bool McpLoadoutApplier::ApplyLoadoutToUe5(const LockerLoadoutState& loadout,
     const auto caps = ProjectR::UE5::ResolveEraCapabilities(build_version);
     const auto applied = ProjectR::UE5::McpLoadoutApplier::ApplyToPlayerState(ps, req, caps);
 
+    bool emote_played = false;
     if (!trigger_emote.empty()) {
-        ProjectR::UE5::UObject* pawn = nullptr;
-        (void)ref.ReadPropertyBytes(pc, "Pawn", &pawn, sizeof(pawn));
-        if (pawn) {
-            (void)ref.InvokeNamedFunction(pawn, "InitializeAbilitySystem");
-        }
         const std::string emote_bare = ExtractBareTemplateId(trigger_emote);
         if (ProjectR::UE5::UObject* emote_def = ref.FindObjectByFullName(emote_bare)) {
-            if (!ref.InvokeNamedFunction(pc, "ServerPlayEmoteItem", emote_def) && pawn) {
-                (void)ref.InvokeNamedFunction(pawn, "PlayEmoteItem", emote_def);
+            // ServerPlayEmoteItem(FortItemDefinition* EmoteAsset, float RandomNumber) takes a
+            // params struct, not the asset pointer itself.
+            auto server_params = ProjectR::UE5::MakeServerPlayEmoteItemParams(emote_def, 0.0f);
+            emote_played = ref.InvokeNamedFunction(pc, "ServerPlayEmoteItem", &server_params);
+            if (!emote_played && pawn) {
+                auto local_params = ProjectR::UE5::MakePlayEmoteItemParams(emote_def);
+                emote_played = ref.InvokeNamedFunction(pawn, "PlayEmoteItem", &local_params);
             }
         }
     }
-    return applied.slots_applied > 0 || !trigger_emote.empty();
+    return applied.slots_applied > 0 || emote_played;
 #else
     (void)loadout;
     (void)build_version;

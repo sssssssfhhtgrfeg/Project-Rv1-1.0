@@ -434,6 +434,9 @@ pub fn build_default_vault(
                         "solid_gold_peely_level": if mode == ProgressionMode::UnlockAll { 350 } else { 0 },
                         "scratched_8ball_percent": if mode == ProgressionMode::UnlockAll { 100 } else { 0 },
                         "progression_mode": mode,
+                        "crown_wins": 99,
+                        "ranked_rank": "Unreal #1",
+                        "ranked_tier": "Unreal #1",
                         "favorite_character": default_char,
                         "favorite_backpack": "",
                         "favorite_pickaxe": "AthenaPickaxe:DefaultPickaxe",
@@ -653,6 +656,7 @@ pub fn build_default_vault(
         purchase_history: Vec::new(),
         quests: preseeded_quests(),
         stw_missions: preseeded_stw_missions(),
+        portal_sync: project_r_shared::PortalSyncSettings::default(),
         created_at: now,
         updated_at: now,
     }

@@ -440,14 +440,14 @@ export function runCommandAgainstVault(
       if (action === 'status') {
         const v = getVault();
         return {
-          title: 'ProjectR-Hybrid-Launcher V3.0.0 (Memory Injection & XMPP Hybrid)',
+          title: 'ProjectR-Launcher (Portal Sync & Local Backend)',
           description: [
-            `**Mode:** \`${mode.toUpperCase()}\` (Hybrid XMPP Live Party + Custom Profile Backend)`,
+            `**Mode:** \`${mode.toUpperCase()}\` (Local Portal Sync + Offline Session)`,
             `**Session Active:** \`${v.secondaryLauncherActive ? 'Running' : 'Stopped'}\``,
             `**Pending Action:** \`${v.secondaryLauncherPendingAction || 'none'}\``,
-            `**SSL Bypass & Hook:** \`OpenSSL Pinning Stripped via Memory DLL Injection\``,
-            `**Kick-Bypass Logic:** \`Alternate Friend-List Reconnect & Session Handshake Active\``,
-            `**Anti-Cheat Validation:** \`Client-side cosmetic ownership check mocked to 100% unlocked\``,
+            `**Sync Path:** \`portal_vault.json -> launcher -> POST /api/projectr/portal/sync\``,
+            `**Toggles:** \`disableMarks=${v.disableMarks ? 'on' : 'off'}, classicEmoteWheel=${v.classicEmoteWheel ? 'on' : 'off'}, victoryCrowns=${v.victoryCrowns ?? 99}, rankedRank=${v.rankedRank || 'Unreal #1'}\``,
+            `**Routing:** \`Loopback only (127.0.0.1:3551 HTTP / :3552 XMPP / :3553 Admin)\``,
           ].join('\n'),
           color: COLOR_GOLD,
           thumbnail: { url: FORTNITE_PNGS.theScientist },
@@ -460,12 +460,12 @@ export function runCommandAgainstVault(
         if (action === 'stop') v.secondaryLauncherActive = false;
       }, actor);
       return {
-        title: `Hybrid Launcher: ${action.toUpperCase()}`,
+        title: `Launcher Action Queued: ${action.toUpperCase()}`,
         description: [
-          `**Action Executed:** \`${action}\``,
+          `**Action Queued:** \`${action}\``,
           `**Routing Mode:** \`${mode}\``,
-          `**DLL Injection Status:** \`Injected into FortniteClient-Win64-Shipping.exe\``,
-          `**XMPP Lobby:** \`Connected to Epic Live Party with Custom Backend Spoofing\``,
+          `**Launcher:** \`ProjectR-Launcher picks up the action on its next poll\``,
+          `**Scope:** \`Offline / private loopback sessions only - no live Epic party routing\``,
         ].join('\n'),
         color: COLOR_GREEN,
         thumbnail: { url: FORTNITE_PNGS.theScientist },

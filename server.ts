@@ -248,30 +248,30 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'launcher-hybrid',
-    description: 'Control ProjectR-Hybrid-Launcher.exe (DLL memory injection & XMPP live lobby routing)',
+    description: 'Control ProjectR-Launcher (portal sync to local backend, offline session start/stop)',
     type: 1,
     category: 'Launcher',
-    example: '/launcher-hybrid action:launch mode:hybrid',
+    example: '/launcher-hybrid action:launch mode:local',
     options: [
       {
         name: 'action',
-        description: 'Hybrid Launcher action',
+        description: 'Launcher action',
         type: 3,
         required: true,
         choices: [
-          { name: 'Status & Injection Check', value: 'status' },
-          { name: 'Launch Hybrid Client', value: 'launch' },
-          { name: 'Stop Hybrid Session', value: 'stop' },
-          { name: 'Bypass Anti-Cheat & Pinning', value: 'bypass' },
+          { name: 'Status Check', value: 'status' },
+          { name: 'Launch Local Session', value: 'launch' },
+          { name: 'Stop Local Session', value: 'stop' },
+          { name: 'Sync Portal to Local Backend', value: 'bypass' },
         ],
       },
       {
         name: 'mode',
-        description: 'Routing mode',
+        description: 'Session mode label',
         type: 3,
         required: false,
         choices: [
-          { name: 'Hybrid (Live Party + Custom Locker Backend)', value: 'hybrid' },
+          { name: 'Portal Sync (Local Backend)', value: 'hybrid' },
           { name: 'Full Offline Private Server', value: 'offline' },
         ],
       },
@@ -1200,6 +1200,35 @@ app.post('/api/vault/launcher', (req, res) => {
   });
 });
 
+/**
+ * Forward the four creator toggles to the local Rust backend (best effort).
+ * The backend stores them in the redb vault and applies them to the athena/common_core
+ * profile attributes; the hook and gameserver read the same JSON shape.
+ */
+function forwardPortalSyncToBackend(v: {
+  disableMarks?: boolean;
+  classicEmoteWheel?: boolean;
+  victoryCrowns?: number;
+  rankedRank?: string;
+}): void {
+  const adminAddr = (process.env.PROJECTR_ADMIN_ADDR || '127.0.0.1:3553').trim();
+  const secret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (secret) headers['X-ProjectR-Admin-Secret'] = secret;
+  const payload = {
+    disableMarks: v.disableMarks === true,
+    classicEmoteWheel: v.classicEmoteWheel === true,
+    victoryCrowns: typeof v.victoryCrowns === 'number' ? Math.max(0, Math.min(99999, Math.trunc(v.victoryCrowns))) : 99,
+    rankedRank: typeof v.rankedRank === 'string' && v.rankedRank.trim() ? v.rankedRank.trim().slice(0, 32) : 'Unreal #1',
+  };
+  void fetch(`http://${adminAddr}/api/projectr/portal/sync`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(800),
+  }).catch(() => {});
+}
+
 app.post('/api/vault/hybrid-config', (req, res) => {
   if (!isAllowedRequestOrigin(req.headers.origin)) {
     res.status(403).json({ error: 'Forbidden origin' });
@@ -1218,9 +1247,10 @@ app.post('/api/vault/hybrid-config', (req, res) => {
     if (typeof body.disableMarks === 'boolean') v.disableMarks = body.disableMarks;
     if (typeof body.classicEmoteWheel === 'boolean') v.classicEmoteWheel = body.classicEmoteWheel;
     if (typeof body.victoryCrowns === 'number') v.victoryCrowns = Math.max(0, Math.min(99999, Math.trunc(body.victoryCrowns)));
-    if (typeof body.rankedRank === 'string') v.rankedRank = body.rankedRank.trim();
+    if (typeof body.rankedRank === 'string') v.rankedRank = body.rankedRank.trim().slice(0, 32) || 'Unreal #1';
   }, 'Web Portal');
   void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend(updated);
   res.json({ ok: true, vault: enrichVaultWithIcons(updated) });
 });
 

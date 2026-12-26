@@ -475,7 +475,7 @@ impl AssetResolverService {
             store,
             cache_root: PathBuf::from(PNG_CACHE_ROOT),
             gg_map: Arc::new(RwLock::new(initial_gg)),
-            manifest_cache,
+            manifest_cache: manifest_cache.into(),
             memory_pngs: Arc::new(DashMap::new()),
         }
     }
