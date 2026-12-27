@@ -520,7 +520,8 @@ GitHub Pages publishes two static sites, both with the playing hero video (`publ
 - **Shared assets:** `public/site-media/` holds the hero video, showcase PNGs, shared CSS and shared JS.
 - **Discord linking:** sign-in needs the local portal (`npm run dev` on port 3000). The static pages cannot log in; they save settings in the browser instead.
 - **Local preview:** run the portal (`npm run dev`) and open `http://localhost:3000/offline/index.html` or `http://localhost:3000/multiplayer/index.html`.
-- **Pages build:** `.github/workflows/deploy_pages.yml` copies only `public/multiplayer/`, `public/offline/` and `public/site-media/` into the Pages artifact, with a root redirect to `/multiplayer/`. The full portal and any local-only pages stay off GitHub Pages.
+- **Dev Site (`/devsite/`):** static control page with the playing hero video, Portal Sync preview, showcase PNGs and the three-dot suite menu that deep-links into the local portal (`http://127.0.0.1:3000/?view=...`). Source: `public/devsite/`.
+- **Pages build:** `.github/workflows/deploy_pages.yml` copies `public/multiplayer/`, `public/offline/`, `public/devsite/` and `public/site-media/` into the Pages artifact, with a root redirect to `/multiplayer/`. The full portal source and backend stay off GitHub Pages.
 
 ---
 
