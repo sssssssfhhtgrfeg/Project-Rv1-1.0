@@ -19,16 +19,24 @@ export type LockerCategoryFilter =
   | 'back_blings'
   | 'pickaxes'
   | 'gliders'
+  | 'contrails'
   | 'emotes'
+  | 'sprays'
+  | 'emoticons'
+  | 'toys'
   | 'wraps'
   | 'kicks'
   | 'sidekicks'
   | 'vehicles'
   | 'instruments'
+  | 'auras'
   | 'jam_tracks'
   | 'lego'
   | 'fall_guys'
   | 'sprites'
+  | 'music_packs'
+  | 'loading_screens'
+  | 'banners'
   | 'extras';
 export type LockerSortMode = 'rarity' | 'price' | 'season' | 'alphabetical';
 
@@ -57,15 +65,23 @@ export type CanonicalCategory =
   | 'Back Blings'
   | 'Pickaxes'
   | 'Gliders'
+  | 'Contrails'
   | 'Emotes'
+  | 'Sprays'
+  | 'Emoticons'
+  | 'Toys'
   | 'Wraps'
   | 'Kicks'
   | 'Sidekicks'
   | 'Vehicles'
   | 'Instruments'
+  | 'Auras'
   | 'Jam Tracks'
   | 'LEGO'
   | 'Fall Guys'
+  | 'Music Packs'
+  | 'Loading Screens'
+  | 'Banners'
   | 'Extras';
 
 export interface ResolvedLockerEntry {
@@ -87,6 +103,7 @@ export interface LockerRenderRequest {
   exclusivesOnly?: boolean;
   displayNameOverride?: string;
   footerText?: string;
+  preserveFullResolution?: boolean;
 }
 
 export interface LockerSummary {
@@ -103,16 +120,24 @@ export interface LockerSummary {
     backBlings: number;
     pickaxes: number;
     gliders: number;
+    contrails: number;
     emotes: number;
+    sprays: number;
+    emoticons: number;
+    toys: number;
     wraps: number;
     kicks: number;
     sidekicks: number;
     vehicles: number;
     instruments: number;
+    auras: number;
     jamTracks: number;
     lego: number;
     fallGuys: number;
     sprites: number;
+    musicPacks: number;
+    loadingScreens: number;
+    banners: number;
     extras: number;
     exclusives: number;
   };
@@ -139,7 +164,7 @@ const META_CACHE_FILE = path.join(CACHE_DIR, 'metadata_index.json');
 const ATHENA_EXPORT_FILE = path.resolve('ProjectR_Data', 'athena.json');
 const MAX_DISCORD_BYTES = 7.8 * 1024 * 1024;
 const INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const META_SCHEMA_VERSION = 9;
+const META_SCHEMA_VERSION = 12;
 
 export interface ExclusiveStyleRule {
   id: string;
@@ -447,14 +472,22 @@ function backendTypeToCategory(backendType: string, templateId = ''): CanonicalC
   }
   if (bt === 'athenapickaxe' || tid.startsWith('athenapickaxe:')) return 'Pickaxes';
   if (bt === 'athenaglider' || tid.startsWith('athenaglider:')) return 'Gliders';
+  if (bt === 'athenaskydivecontrail' || tid.startsWith('athenaskydivecontrail:')) return 'Contrails';
   if (bt === 'athenadance' || tid.startsWith('athenadance:')) return 'Emotes';
+  if (bt === 'athenaspray' || tid.startsWith('athenaspray:')) return 'Sprays';
+  if (bt === 'athenaemoji' || tid.startsWith('athenaemoji:')) return 'Emoticons';
+  if (bt === 'athenatoy' || tid.startsWith('athenatoy:')) return 'Toys';
   if (bt === 'athenaitemwrap' || tid.startsWith('athenaitemwrap:')) return 'Wraps';
   if (bt.includes('shoe') || tid.startsWith('cosmeticshoes:')) return 'Kicks';
   if (bt.includes('vehicle') || tid.startsWith('vehiclecosmetics')) return 'Vehicles';
   if (bt === 'sparkssong' || tid.startsWith('sparkssong:')) return 'Jam Tracks';
+  if (bt === 'sparksaura' || tid.startsWith('sparksaura:')) return 'Auras';
   if (bt.startsWith('sparks') || tid.startsWith('sparks')) return 'Instruments';
   if (bt.startsWith('juno') || tid.startsWith('juno')) return 'LEGO';
   if (bt === 'beanoutfit' || tid.startsWith('beanoutfit:')) return 'Fall Guys';
+  if (bt === 'athenamusicpack' || tid.startsWith('athenamusicpack:')) return 'Music Packs';
+  if (bt === 'athenaloadingscreen' || tid.startsWith('athenaloadingscreen:')) return 'Loading Screens';
+  if (bt === 'bannertoken' || tid.startsWith('bannertoken:')) return 'Banners';
   return 'Extras';
 }
 
@@ -481,8 +514,13 @@ function inferPriceVbucks(
   if (category === 'Kicks') return 1000;
   if (category === 'Vehicles') return 1500;
   if (category === 'Instruments') return 800;
+  if (category === 'Auras') return 500;
   if (category === 'Jam Tracks') return 500;
   if (category === 'LEGO') return 500;
+  if (category === 'Contrails') return 400;
+  if (category === 'Music Packs') return 200;
+  if (category === 'Sprays' || category === 'Emoticons' || category === 'Toys' || category === 'Banners') return 200;
+  if (category === 'Loading Screens') return 200;
   return 500;
 }
 
@@ -746,7 +784,7 @@ export function isUnreleasedBlacklisted(
     return true;
   }
 
-  // 5. NPC-only, test, dev, blank assets
+  // 5. NPC-only, test, dev, blank, placeholder, TBD, and duplicate internal assets
   if (
     idLower.startsWith('cid_npc_') ||
     idLower.startsWith('bid_npc_') ||
@@ -761,8 +799,44 @@ export function isUnreleasedBlacklisted(
     nameLower === 'null' ||
     nameLower === 'blank' ||
     nameLower === 'default decal' ||
-    nameLower === 'test'
+    nameLower === 'test' ||
+    nameLower === 'test spray' ||
+    /^[!?.\s]+$/.test(nameLower) ||
+    /^set_\d+_[a-z]{2}$/i.test(nameLower)
   ) {
+    return true;
+  }
+  // Internal duplicate pet actors (real Back Bling Pets are AthenaPetCarrier; Sidekicks are CosmeticCompanion)
+  if (btLower === 'athenapet') {
+    return true;
+  }
+  // TBD, test, proxy, basic default, and Switch/Mobile/LOD/Cinematic duplicates
+  if (
+    /(^|[_-])tbd([_-]|$)/i.test(idLower) ||
+    /(forswitchlod|_lod\d|_3l_|jonesy3l|_cine$|_grapplerasset$)/i.test(idLower) ||
+    /(proxytest|teststaticparts|spid_000_testspray|spid_001_basicbanner|musicpack_000_default|musicpack_000_stw_default|glider_wealthlambfateuniversal)/i.test(idLower) ||
+    /_proto$/i.test(idLower)
+  ) {
+    return true;
+  }
+  // Non-Jam-Track placeholder IDs (real Festival Jam Tracks legitimately use sid_placeholder_*)
+  if (btLower !== 'sparkssong' && !idLower.startsWith('sid_placeholder_') && /placeholder/i.test(idLower)) {
+    return true;
+  }
+  // Duplicate Party Royale / audio / sync / follower / owned / Creative-copy variants
+  if (
+    (btLower === 'athenadance' || idLower.startsWith('eid_')) &&
+    /(raisin|_sync|_follower|_owned|_onlyintro|_infinitetolerance|_joinadhocsquads?|_papayacomms|_creativefloat|_copy|_fe)$/i.test(idLower)
+  ) {
+    return true;
+  }
+  if (idLower.startsWith('eid_generic_hifive_')) {
+    return true;
+  }
+  if (btLower === 'athenamusicpack' && /raisin$/i.test(idLower)) {
+    return true;
+  }
+  if (btLower === 'athenatoy' && /_creative$/i.test(idLower)) {
     return true;
   }
 
@@ -779,6 +853,7 @@ export function isUnreleasedBlacklisted(
 
 function reclassifyIndexEntries(index: CompactMetaIndex): void {
   if (!index?.itemsById) return;
+  const hasAuthoritativeBanners = Boolean(index.sectionCounts?.banners && index.sectionCounts.banners > 0);
   for (const m of Object.values(index.itemsById)) {
     m.category = backendTypeToCategory(m.backendType, m.templateId);
     const excl = detectExclusive(m.id, m.name);
@@ -787,8 +862,11 @@ function reclassifyIndexEntries(index: CompactMetaIndex): void {
     applyFortniteGgIconUrls(m);
     if (
       m.isReleased &&
-      (isUnreleasedBlacklisted(m.id, m.name, '', m.backendType, m.rarity) ||
-        isInternalIconlessAsset(m.id, m.name, m.backendType, Boolean(m.iconUrl)))
+      (!m.iconUrl ||
+        !m.name?.trim() ||
+        isUnreleasedBlacklisted(m.id, m.name, '', m.backendType, m.rarity) ||
+        isInternalIconlessAsset(m.id, m.name, m.backendType, Boolean(m.iconUrl)) ||
+        (hasAuthoritativeBanners && m.id.toLowerCase().startsWith('bannertoken_')))
     ) {
       m.isReleased = false;
     }
@@ -842,6 +920,7 @@ export interface CosmeticSectionCounts {
   lego: number;
   legoKits: number;
   beans: number;
+  banners?: number;
 }
 
 export interface CosmeticCategoryCounts {
@@ -849,16 +928,24 @@ export interface CosmeticCategoryCounts {
   backBlings: number;
   pickaxes: number;
   gliders: number;
+  contrails: number;
   emotes: number;
+  sprays: number;
+  emoticons: number;
+  toys: number;
   wraps: number;
   kicks: number;
   sidekicks: number;
   vehicles: number;
   instruments: number;
+  auras: number;
   jamTracks: number;
   lego: number;
   fallGuys: number;
   sprites: number;
+  musicPacks: number;
+  loadingScreens: number;
+  banners: number;
   extras: number;
   exclusives: number;
 }
@@ -910,7 +997,7 @@ interface FortniteApiUnifiedResponse {
 }
 
 function emptySectionCounts(): CosmeticSectionCounts {
-  return { br: 0, tracks: 0, instruments: 0, cars: 0, lego: 0, legoKits: 0, beans: 0 };
+  return { br: 0, tracks: 0, instruments: 0, cars: 0, lego: 0, legoKits: 0, beans: 0, banners: 0 };
 }
 
 function emptyCategoryCounts(): CosmeticCategoryCounts {
@@ -919,16 +1006,24 @@ function emptyCategoryCounts(): CosmeticCategoryCounts {
     backBlings: 0,
     pickaxes: 0,
     gliders: 0,
+    contrails: 0,
     emotes: 0,
+    sprays: 0,
+    emoticons: 0,
+    toys: 0,
     wraps: 0,
     kicks: 0,
     sidekicks: 0,
     vehicles: 0,
     instruments: 0,
+    auras: 0,
     jamTracks: 0,
     lego: 0,
     fallGuys: 0,
     sprites: 0,
+    musicPacks: 0,
+    loadingScreens: 0,
+    banners: 0,
     extras: 0,
     exclusives: 0,
   };
@@ -1059,6 +1154,64 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
       ) {
         reclassifyIndexEntries(parsed);
         parsed.schemaVersion = META_SCHEMA_VERSION;
+        const hasBannersCatalog = Boolean(parsed.sectionCounts?.banners && parsed.sectionCounts.banners > 0);
+        if (!hasBannersCatalog) {
+          try {
+            const bResp = await fetch('https://fortnite-api.com/v1/banners', {
+              headers: { 'User-Agent': 'ProjectR-LockerChecker/1.0' },
+              signal: AbortSignal.timeout(12000),
+            });
+            if (bResp.ok) {
+              const bJson = (await bResp.json()) as {
+                data?: Array<{
+                  id?: string;
+                  name?: string;
+                  category?: string;
+                  introduction?: { chapter?: string; season?: string; text?: string; backendValue?: number };
+                  images?: { smallIcon?: string; icon?: string };
+                }>;
+              };
+              let addedBanners = 0;
+              for (const raw of bJson.data || []) {
+                if (!raw.id) continue;
+                const lower = raw.id.toLowerCase();
+                if (parsed.itemsById[lower]) continue;
+                const iconUrl = raw.images?.smallIcon || raw.images?.icon || null;
+                if (!iconUrl) continue;
+                const seasonNum = resolveIntroSeasonNum(raw.introduction);
+                parsed.itemsById[lower] = {
+                  id: raw.id,
+                  templateId: `BannerToken:${raw.id}`,
+                  name: (raw.name || raw.id).trim(),
+                  backendType: 'BannerToken',
+                  category: 'Banners',
+                  rarity: 'common',
+                  series: raw.category || null,
+                  iconUrl,
+                  fallbackIconUrl: raw.images?.icon || null,
+                  seasonNum,
+                  introductionText: raw.introduction?.text || `Season ${seasonNum}`,
+                  priceVbucks: 200,
+                  styleCount: 0,
+                  exclusive: false,
+                  ogReason: null,
+                  isReleased: true,
+                };
+                addedBanners += 1;
+              }
+              parsed.sectionCounts = {
+                ...emptySectionCounts(),
+                ...(parsed.sectionCounts || {}),
+                banners: (bJson.data || []).length || addedBanners,
+              };
+              const srcSet = new Set(parsed.sources || []);
+              srcSet.add('https://fortnite-api.com/v1/banners');
+              parsed.sources = Array.from(srcSet);
+            }
+          } catch {
+            // Keep existing index if banners endpoint is unreachable
+          }
+        }
         metaIndexMem = parsed;
         try {
           fs.writeFileSync(META_CACHE_FILE, JSON.stringify(parsed));
@@ -1336,6 +1489,57 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
       }
     }
 
+    // Enrich with full Fortnite Banners catalog (~1,043 banners vs ~95 BannerToken items in /br)
+    try {
+      const bResp = await fetch('https://fortnite-api.com/v1/banners', {
+        headers: { 'User-Agent': 'ProjectR-LockerChecker/1.0' },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (bResp.ok) {
+        const bJson = (await bResp.json()) as {
+          data?: Array<{
+            id?: string;
+            name?: string;
+            category?: string;
+            introduction?: { chapter?: string; season?: string; text?: string; backendValue?: number };
+            images?: { smallIcon?: string; icon?: string };
+          }>;
+        };
+        if (Array.isArray(bJson.data) && bJson.data.length > 0) {
+          sources.push('https://fortnite-api.com/v1/banners');
+          for (const raw of bJson.data) {
+            if (!raw.id) continue;
+            const lower = raw.id.toLowerCase();
+            if (itemsById[lower]) continue;
+            const iconUrl = raw.images?.smallIcon || raw.images?.icon || null;
+            if (!iconUrl) continue;
+            const seasonNum = resolveIntroSeasonNum(raw.introduction);
+            registerItem({
+              id: raw.id,
+              templateId: `BannerToken:${raw.id}`,
+              name: (raw.name || raw.id).trim(),
+              backendType: 'BannerToken',
+              category: 'Banners',
+              rarity: 'common',
+              series: raw.category || null,
+              iconUrl,
+              fallbackIconUrl: raw.images?.icon || null,
+              seasonNum,
+              introductionText: raw.introduction?.text || `Season ${seasonNum}`,
+              priceVbucks: 200,
+              styleCount: 0,
+              exclusive: false,
+              ogReason: null,
+              isReleased: true,
+            });
+            sectionCounts.banners = (sectionCounts.banners || 0) + 1;
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('Could not refresh fortnite-api.com banners:', err instanceof Error ? err.message : err);
+    }
+
     const index: CompactMetaIndex = {
       schemaVersion: META_SCHEMA_VERSION,
       fetchedAt: new Date().toISOString(),
@@ -1344,6 +1548,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
       sectionCounts,
       sources,
     };
+    reclassifyIndexEntries(index);
 
     if (Object.keys(itemsById).length > 100) {
       try {
@@ -1407,8 +1612,20 @@ export function getCosmeticCacheStats(): {
           case 'Gliders':
             byCategory.gliders += 1;
             break;
+          case 'Contrails':
+            byCategory.contrails += 1;
+            break;
           case 'Emotes':
             byCategory.emotes += 1;
+            break;
+          case 'Sprays':
+            byCategory.sprays += 1;
+            break;
+          case 'Emoticons':
+            byCategory.emoticons += 1;
+            break;
+          case 'Toys':
+            byCategory.toys += 1;
             break;
           case 'Wraps':
             byCategory.wraps += 1;
@@ -1425,6 +1642,9 @@ export function getCosmeticCacheStats(): {
           case 'Instruments':
             byCategory.instruments += 1;
             break;
+          case 'Auras':
+            byCategory.auras += 1;
+            break;
           case 'Jam Tracks':
             byCategory.jamTracks += 1;
             break;
@@ -1433,6 +1653,15 @@ export function getCosmeticCacheStats(): {
             break;
           case 'Fall Guys':
             byCategory.fallGuys += 1;
+            break;
+          case 'Music Packs':
+            byCategory.musicPacks += 1;
+            break;
+          case 'Loading Screens':
+            byCategory.loadingScreens += 1;
+            break;
+          case 'Banners':
+            byCategory.banners += 1;
             break;
           case 'Extras':
             byCategory.extras += 1;
@@ -1917,7 +2146,7 @@ function importFromAthenaJson(
 
   const entries: ResolvedLockerEntry[] = [];
   const seen = new Set<string>();
-  const SUPPORTED_PREFIX = /^(AthenaCharacter|AthenaBackpack|AthenaPickaxe|AthenaGlider|AthenaDance|AthenaItemWrap|AthenaSpray|AthenaLoadingScreen|AthenaEmoji|AthenaSkyDiveContrail|AthenaMusicPack|AthenaToy|AthenaPetCarrier|AthenaPet|CosmeticShoes|CosmeticCompanion|VehicleCosmetics|Sparks|BannerToken|JunoBuildingProp|JunoOutfitStyle|BeanOutfit)/i;
+  const SUPPORTED_PREFIX = /^(AthenaCharacter|AthenaBackpack|AthenaPickaxe|AthenaGlider|AthenaDance|AthenaItemWrap|AthenaSpray|AthenaLoadingScreen|AthenaEmoji|AthenaSkyDiveContrail|AthenaMusicPack|AthenaToy|AthenaPetCarrier|AthenaPet|CosmeticShoes|CosmeticCompanion|VehicleCosmetics|Sparks|BannerToken|JunoBuildingSet|JunoBuildingProp|JunoOutfitStyle|BeanOutfit)/i;
 
   for (const obj of Object.values(itemsMap)) {
     const tid = obj?.templateId;
@@ -2026,7 +2255,11 @@ function importFromAccountVault(index: CompactMetaIndex): {
       // Include any extra custom granted items that aren't already in the released index
       for (const item of vault.grantedItems) {
         const meta = lookupCosmetic(index, item.templateId, item);
-        if (!meta.isReleased) {
+        if (
+          !meta.isReleased ||
+          !meta.iconUrl ||
+          isUnreleasedBlacklisted(meta.id, meta.name, '', meta.backendType, meta.rarity)
+        ) {
           unreleasedExcluded += 1;
           continue;
         }
@@ -2115,11 +2348,15 @@ async function fetchAndCacheIcon(
     aliasId !== meta.id.toLowerCase() ? `https://fortnite-api.com/images/cosmetics/br/${aliasId}/icon.png` : null,
   ].filter((u): u is string => Boolean(u));
   const urls = [...new Set(candidates)];
+  if (urls.length === 0) {
+    failedIconCache.set(safeName, Date.now());
+    return { buffer: null, hit: true };
+  }
   for (const url of urls) {
     try {
       const resp = await fetch(url, {
         headers: { 'User-Agent': 'ProjectR-LockerChecker/1.0' },
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(3000),
       });
       if (!resp.ok) continue;
       const arr = Buffer.from(await resp.arrayBuffer());
@@ -2335,24 +2572,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
 
   const unreleasedExcluded = imported.unreleasedExcluded || 0;
   const allEntries = imported.entries;
-  const counts = {
-    outfits: 0,
-    backBlings: 0,
-    pickaxes: 0,
-    gliders: 0,
-    emotes: 0,
-    wraps: 0,
-    kicks: 0,
-    sidekicks: 0,
-    vehicles: 0,
-    instruments: 0,
-    jamTracks: 0,
-    lego: 0,
-    fallGuys: 0,
-    sprites: 0,
-    extras: 0,
-    exclusives: 0,
-  };
+  const counts = emptyCategoryCounts();
   let totalValueVbucks = 0;
 
   for (const e of allEntries) {
@@ -2372,8 +2592,20 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
       case 'Gliders':
         counts.gliders += 1;
         break;
+      case 'Contrails':
+        counts.contrails += 1;
+        break;
       case 'Emotes':
         counts.emotes += 1;
+        break;
+      case 'Sprays':
+        counts.sprays += 1;
+        break;
+      case 'Emoticons':
+        counts.emoticons += 1;
+        break;
+      case 'Toys':
+        counts.toys += 1;
         break;
       case 'Wraps':
         counts.wraps += 1;
@@ -2390,6 +2622,9 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
       case 'Instruments':
         counts.instruments += 1;
         break;
+      case 'Auras':
+        counts.auras += 1;
+        break;
       case 'Jam Tracks':
         counts.jamTracks += 1;
         break;
@@ -2398,6 +2633,15 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
         break;
       case 'Fall Guys':
         counts.fallGuys += 1;
+        break;
+      case 'Music Packs':
+        counts.musicPacks += 1;
+        break;
+      case 'Loading Screens':
+        counts.loadingScreens += 1;
+        break;
+      case 'Banners':
+        counts.banners += 1;
         break;
       case 'Extras':
         counts.extras += 1;
@@ -2420,8 +2664,16 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
         return e.meta.category === 'Pickaxes';
       case 'gliders':
         return e.meta.category === 'Gliders';
+      case 'contrails':
+        return e.meta.category === 'Contrails';
       case 'emotes':
         return e.meta.category === 'Emotes';
+      case 'sprays':
+        return e.meta.category === 'Sprays';
+      case 'emoticons':
+        return e.meta.category === 'Emoticons';
+      case 'toys':
+        return e.meta.category === 'Toys';
       case 'wraps':
         return e.meta.category === 'Wraps';
       case 'kicks':
@@ -2432,6 +2684,8 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
         return e.meta.category === 'Vehicles';
       case 'instruments':
         return e.meta.category === 'Instruments';
+      case 'auras':
+        return e.meta.category === 'Auras';
       case 'jam_tracks':
         return e.meta.category === 'Jam Tracks';
       case 'lego':
@@ -2440,46 +2694,164 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
         return e.meta.category === 'Fall Guys';
       case 'sprites':
         return isSpriteRelatedCosmetic(e.meta);
+      case 'music_packs':
+        return e.meta.category === 'Music Packs';
+      case 'loading_screens':
+        return e.meta.category === 'Loading Screens';
+      case 'banners':
+        return e.meta.category === 'Banners';
       case 'extras':
-        return e.meta.category === 'Extras';
+        return (
+          e.meta.category === 'Extras' ||
+          e.meta.category === 'Contrails' ||
+          e.meta.category === 'Sprays' ||
+          e.meta.category === 'Emoticons' ||
+          e.meta.category === 'Toys' ||
+          e.meta.category === 'Music Packs' ||
+          e.meta.category === 'Loading Screens' ||
+          e.meta.category === 'Banners'
+        );
     }
   };
 
   const filtered = allEntries.filter(matchesFilter);
 
   // Show EVERYTHING matching the selected category/chapter/season — never slice or drop items!
-  // Main categories first (Outfits -> Extras), plus Exclusive & Rare Highlights when exclusives exist.
+  // Every Fortnite locker category gets its own labeled section, plus Exclusive & Sprites highlights.
   const sections: Array<{ title: string; items: ResolvedLockerEntry[]; totalCount: number; accent: string }> = [];
   if (categoryFilter === 'all' && !exclusivesOnly) {
-    const orderedCats: Array<{ cat: CanonicalCategory; accent: string }> = [
-      { cat: 'Outfits', accent: '#38bdf8' },
-      { cat: 'Back Blings', accent: '#a78bfa' },
-      { cat: 'Pickaxes', accent: '#f59e0b' },
-      { cat: 'Gliders', accent: '#34d399' },
-      { cat: 'Emotes', accent: '#f472b6' },
-      { cat: 'Wraps', accent: '#60a5fa' },
-      { cat: 'Kicks', accent: '#fb923c' },
-      { cat: 'Sidekicks', accent: '#10b981' },
-      { cat: 'Vehicles', accent: '#22d3ee' },
-      { cat: 'Instruments', accent: '#ec4899' },
-      { cat: 'Jam Tracks', accent: '#c084fc' },
-      { cat: 'LEGO', accent: '#facc15' },
-      { cat: 'Fall Guys', accent: '#fb7185' },
-      { cat: 'Extras', accent: '#94a3b8' },
+    const orderedSections: Array<{
+      label: string;
+      accent: string;
+      match: (m: CosmeticMetadata) => boolean;
+    }> = [
+      { label: 'Outfits', accent: '#38bdf8', match: (m) => m.category === 'Outfits' },
+      { label: 'Back Blings', accent: '#a78bfa', match: (m) => m.category === 'Back Blings' },
+      { label: 'Pickaxes', accent: '#f59e0b', match: (m) => m.category === 'Pickaxes' },
+      { label: 'Gliders', accent: '#34d399', match: (m) => m.category === 'Gliders' },
+      { label: 'Contrails', accent: '#2dd4bf', match: (m) => m.category === 'Contrails' },
+      { label: 'Emotes', accent: '#f472b6', match: (m) => m.category === 'Emotes' },
+      { label: 'Sprays', accent: '#fb7185', match: (m) => m.category === 'Sprays' },
+      { label: 'Emoticons', accent: '#fbbf24', match: (m) => m.category === 'Emoticons' },
+      { label: 'Toys', accent: '#a3e635', match: (m) => m.category === 'Toys' },
+      { label: 'Wraps', accent: '#60a5fa', match: (m) => m.category === 'Wraps' },
+      { label: 'Kicks', accent: '#fb923c', match: (m) => m.category === 'Kicks' },
+      {
+        label: 'Sidekicks (Companions)',
+        accent: '#10b981',
+        match: (m) => m.category === 'Sidekicks' && m.backendType.toLowerCase() === 'cosmeticcompanion',
+      },
+      {
+        label: 'Pets & Carriers',
+        accent: '#059669',
+        match: (m) => m.category === 'Sidekicks' && m.backendType.toLowerCase() !== 'cosmeticcompanion',
+      },
+      {
+        label: 'Car Bodies',
+        accent: '#22d3ee',
+        match: (m) => m.category === 'Vehicles' && m.backendType.toLowerCase() === 'vehiclecosmetics_body',
+      },
+      {
+        label: 'Car Decals',
+        accent: '#06b6d4',
+        match: (m) => m.category === 'Vehicles' && m.backendType.toLowerCase() === 'vehiclecosmetics_skin',
+      },
+      {
+        label: 'Car Wheels',
+        accent: '#0891b2',
+        match: (m) => m.category === 'Vehicles' && m.backendType.toLowerCase() === 'vehiclecosmetics_wheel',
+      },
+      {
+        label: 'Rocket Boosts',
+        accent: '#0e7490',
+        match: (m) => m.category === 'Vehicles' && m.backendType.toLowerCase() === 'vehiclecosmetics_booster',
+      },
+      {
+        label: 'Drift Trails',
+        accent: '#67e8f9',
+        match: (m) =>
+          m.category === 'Vehicles' &&
+          !['vehiclecosmetics_body', 'vehiclecosmetics_skin', 'vehiclecosmetics_wheel', 'vehiclecosmetics_booster'].includes(
+            m.backendType.toLowerCase(),
+          ),
+      },
+      {
+        label: 'Festival Guitars',
+        accent: '#ec4899',
+        match: (m) => m.category === 'Instruments' && m.backendType.toLowerCase() === 'sparksguitar',
+      },
+      {
+        label: 'Festival Basses',
+        accent: '#db2777',
+        match: (m) => m.category === 'Instruments' && m.backendType.toLowerCase() === 'sparksbass',
+      },
+      {
+        label: 'Festival Drums',
+        accent: '#f472b6',
+        match: (m) => m.category === 'Instruments' && m.backendType.toLowerCase() === 'sparksdrum',
+      },
+      {
+        label: 'Festival Microphones',
+        accent: '#be185d',
+        match: (m) => m.category === 'Instruments' && m.backendType.toLowerCase() === 'sparksmic',
+      },
+      {
+        label: 'Festival Keytars',
+        accent: '#f9a8d4',
+        match: (m) =>
+          m.category === 'Instruments' &&
+          !['sparksguitar', 'sparksbass', 'sparksdrum', 'sparksmic'].includes(m.backendType.toLowerCase()),
+      },
+      { label: 'Festival Auras', accent: '#e879f9', match: (m) => m.category === 'Auras' },
+      { label: 'Festival Jam Tracks', accent: '#c084fc', match: (m) => m.category === 'Jam Tracks' },
+      {
+        label: 'LEGO Styles (Outfits)',
+        accent: '#facc15',
+        match: (m) => m.category === 'LEGO' && m.backendType.toLowerCase() === 'junooutfitstyle',
+      },
+      {
+        label: 'LEGO Build Sets',
+        accent: '#eab308',
+        match: (m) => m.category === 'LEGO' && m.backendType.toLowerCase() === 'junobuildingset',
+      },
+      {
+        label: 'LEGO Decor & Props',
+        accent: '#ca8a04',
+        match: (m) =>
+          m.category === 'LEGO' &&
+          !['junooutfitstyle', 'junobuildingset'].includes(m.backendType.toLowerCase()),
+      },
+      { label: 'Fall Guys Beans', accent: '#f43f5e', match: (m) => m.category === 'Fall Guys' },
+      { label: 'Music Packs', accent: '#818cf8', match: (m) => m.category === 'Music Packs' },
+      { label: 'Loading Screens', accent: '#94a3b8', match: (m) => m.category === 'Loading Screens' },
+      { label: 'Banners', accent: '#cbd5e1', match: (m) => m.category === 'Banners' },
+      { label: 'Extras', accent: '#64748b', match: (m) => m.category === 'Extras' },
     ];
-    for (const { cat, accent } of orderedCats) {
+    for (const { label, accent, match } of orderedSections) {
       const catItems = sortEntries(
-        filtered.filter((e) => e.meta.category === cat),
+        filtered.filter((e) => match(e.meta)),
         sortMode,
       );
       if (catItems.length > 0) {
         sections.push({
-          title: seasonFilter !== 'all' ? `${cat} (${seasonLabel})` : cat,
+          title: seasonFilter !== 'all' ? `${label} (${seasonLabel})` : label,
           items: catItems,
           totalCount: catItems.length,
           accent,
         });
       }
+    }
+    const spriteHighlights = sortEntries(
+      filtered.filter((e) => isSpriteRelatedCosmetic(e.meta)),
+      sortMode,
+    );
+    if (spriteHighlights.length > 0) {
+      sections.push({
+        title: 'Sprites (Ch6–8)',
+        items: spriteHighlights,
+        totalCount: spriteHighlights.length,
+        accent: '#38bdf8',
+      });
     }
     const exclusiveHighlights = sortEntries(
       filtered.filter((e) => e.isExclusiveHighlight),
@@ -2539,8 +2911,45 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
   const SECTION_HEAD_H = TILE_SIZE >= 64 ? 44 : 38;
 
   const canvasW = Math.max(960, PADDING * 2 + cols * TILE_SIZE + (cols - 1) * GAP);
-  const stackHeaderPills = canvasW < 1320;
-  const headerBoxH = stackHeaderPills ? 156 : 92;
+  const pillItems: Array<{ label: string; count: number; color: string }> = [
+    { label: 'OUTFITS', count: counts.outfits, color: '#38bdf8' },
+    { label: 'BACK BLINGS', count: counts.backBlings, color: '#a78bfa' },
+    { label: 'PICKAXES', count: counts.pickaxes, color: '#f59e0b' },
+    { label: 'GLIDERS', count: counts.gliders, color: '#34d399' },
+    { label: 'CONTRAILS', count: counts.contrails, color: '#2dd4bf' },
+    { label: 'EMOTES', count: counts.emotes, color: '#f472b6' },
+    { label: 'SPRAYS', count: counts.sprays, color: '#fb7185' },
+    { label: 'EMOTICONS', count: counts.emoticons, color: '#fbbf24' },
+    { label: 'TOYS', count: counts.toys, color: '#a3e635' },
+    { label: 'WRAPS', count: counts.wraps, color: '#60a5fa' },
+    { label: 'KICKS', count: counts.kicks, color: '#fb923c' },
+    { label: 'SIDEKICKS', count: counts.sidekicks, color: '#10b981' },
+    { label: 'VEHICLES', count: counts.vehicles, color: '#22d3ee' },
+    { label: 'INSTRUMENTS', count: counts.instruments, color: '#ec4899' },
+    { label: 'AURAS', count: counts.auras, color: '#e879f9' },
+    { label: 'JAM TRACKS', count: counts.jamTracks, color: '#c084fc' },
+    { label: 'LEGO', count: counts.lego, color: '#facc15' },
+    { label: 'FALL GUYS', count: counts.fallGuys, color: '#f43f5e' },
+    { label: 'SPRITES', count: counts.sprites, color: '#38bdf8' },
+    { label: 'MUSIC PACKS', count: counts.musicPacks, color: '#818cf8' },
+    { label: 'LOADING', count: counts.loadingScreens, color: '#94a3b8' },
+    { label: 'BANNERS', count: counts.banners, color: '#cbd5e1' },
+    { label: 'EXCLUSIVES', count: counts.exclusives, color: '#f5c542' },
+  ];
+
+  const hasCustomAthena =
+    (typeof req.athenaJson === 'string' && req.athenaJson.trim().length > 0) ||
+    Boolean(req.athenaJson && typeof req.athenaJson === 'object') ||
+    (typeof req.target === 'string' && req.target.trim().length > 0);
+  const isVaultBacked =
+    req.source === 'account' || (req.source === 'athena_json' && !hasCustomAthena);
+  const vaultForStats = isVaultBacked ? getVault() : null;
+  const pillCols = canvasW >= 1650 ? 12 : canvasW >= 1220 ? 8 : 6;
+  const pillRows = Math.ceil(pillItems.length / pillCols);
+  const pillGap = 7;
+  const pillH = 44;
+  const pillGridStartY = vaultForStats ? 124 : 108;
+  const headerBoxH = pillGridStartY - 18 + pillRows * pillH + (pillRows - 1) * pillGap + 18;
   const effectiveHeaderH = 18 + headerBoxH + 18;
 
   let cursorY = effectiveHeaderH + 12;
@@ -2553,7 +2962,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
   const canvasH = Math.max(460, cursorY + FOOTER_H);
 
   // Fetch & cache PNG icons for all rendered tiles (fast disk hits + parallel network fetches)
-  const iconRes = await fetchIconsWithConcurrency(renderedEntries, totalTileSlots > 400 ? 24 : 12);
+  const iconRes = await fetchIconsWithConcurrency(renderedEntries, totalTileSlots > 400 ? 32 : 16);
 
   // Build SVG background, header, section labels, and shared rarity gradients
   const bgTop = theme === 'fortnite_gg' ? '#101827' : '#0d1117';
@@ -2568,48 +2977,26 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     imported.battleStars ??
     (isUnlockAllAccount ? Math.max(9999, imported.accountLevel * 5) : Math.max(5, imported.accountLevel * 5));
 
-  const pills: Array<{ label: string; count: number; color: string }> = [
-    { label: 'OUTFITS', count: counts.outfits, color: '#38bdf8' },
-    { label: 'BACK BLINGS', count: counts.backBlings, color: '#a78bfa' },
-    { label: 'PICKAXES', count: counts.pickaxes, color: '#f59e0b' },
-    { label: 'GLIDERS', count: counts.gliders, color: '#34d399' },
-    { label: 'EMOTES', count: counts.emotes, color: '#f472b6' },
-    { label: 'WRAPS', count: counts.wraps, color: '#60a5fa' },
-    { label: 'EXCLUSIVES', count: counts.exclusives, color: '#f5c542' },
-  ];
-
   const pillSvgs: string[] = [];
-  if (stackHeaderPills) {
-    const gap = 8;
-    const innerW = canvasW - PADDING * 2 - 44;
-    const pw = Math.floor((innerW - gap * (pills.length - 1)) / pills.length);
-    const py = 112;
-    pills.forEach((p, idx) => {
-      const px = PADDING + 22 + idx * (pw + gap);
-      const countStr = p.count.toLocaleString();
-      const fsCount = countStr.length >= 6 ? 13 : countStr.length >= 5 ? 15 : 18;
-      pillSvgs.push(`
-        <rect x="${px}" y="${py}" width="${pw}" height="50" rx="8" fill="rgba(2,6,23,0.75)" stroke="rgba(148,163,184,0.22)" stroke-width="1"/>
-        <text x="${px + pw / 2}" y="${py + 23}" text-anchor="middle" fill="${p.color}" font-family="sans-serif" font-size="${fsCount}" font-weight="900">${countStr}</text>
-        <text x="${px + pw / 2}" y="${py + 40}" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="8.5" font-weight="700" letter-spacing="0.4">${p.label}</text>
-      `);
-    });
-  } else {
-    let pillX = canvasW - PADDING - 16;
-    for (let i = pills.length - 1; i >= 0; i--) {
-      const p = pills[i];
-      const countStr = p.count.toLocaleString();
-      const fsCount = countStr.length >= 6 ? 14 : countStr.length >= 5 ? 16 : 18;
-      const pw = Math.max(82, Math.max(p.label.length * 6.5, countStr.length * 9.5) + 22);
-      pillX -= pw;
-      pillSvgs.push(`
-        <rect x="${pillX}" y="38" width="${pw}" height="52" rx="8" fill="rgba(2,6,23,0.75)" stroke="rgba(148,163,184,0.22)" stroke-width="1"/>
-        <text x="${pillX + pw / 2}" y="61" text-anchor="middle" fill="${p.color}" font-family="sans-serif" font-size="${fsCount}" font-weight="900">${countStr}</text>
-        <text x="${pillX + pw / 2}" y="79" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="8.5" font-weight="700" letter-spacing="0.5">${p.label}</text>
-      `);
-      pillX -= 8;
-    }
-  }
+  const innerPillW = canvasW - PADDING * 2 - 44;
+  const pw = Math.floor((innerPillW - pillGap * (pillCols - 1)) / pillCols);
+  pillItems.forEach((p, idx) => {
+    const r = Math.floor(idx / pillCols);
+    const c = idx % pillCols;
+    const px = PADDING + 22 + c * (pw + pillGap);
+    const py = pillGridStartY + r * (pillH + pillGap);
+    const countStr = p.count.toLocaleString();
+    const fsCount = countStr.length >= 6 ? 13 : countStr.length >= 5 ? 14.5 : 16.5;
+    pillSvgs.push(`
+      <rect x="${px}" y="${py}" width="${pw}" height="${pillH}" rx="7" fill="rgba(2,6,23,0.78)" stroke="rgba(148,163,184,0.22)" stroke-width="1"/>
+      <text x="${px + pw / 2}" y="${py + 21}" text-anchor="middle" fill="${p.count > 0 ? p.color : '#475569'}" font-family="sans-serif" font-size="${fsCount}" font-weight="900">${countStr}</text>
+      <text x="${px + pw / 2}" y="${py + 35}" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="8" font-weight="700" letter-spacing="0.4">${p.label}</text>
+    `);
+  });
+
+  const statsLineText = vaultForStats
+    ? `SEASON ${vaultForStats.buildVersion}  •  ${vaultForStats.vbucks.toLocaleString()} V-BUCKS BAL  •  ${vaultForStats.stats.wins.toLocaleString()} WINS  •  ${vaultForStats.stats.eliminations.toLocaleString()} ELIMS  •  ${vaultForStats.stats.matchesPlayed.toLocaleString()} MATCHES  •  STW PL ${vaultForStats.stwPowerLevel}  •  ${vaultForStats.victoryCrowns ?? 0} CROWNS  •  ${(vaultForStats.rankedRank || 'Unranked').toUpperCase()}  •  PEELY ${vaultForStats.solidGoldPeelyPercent}%  •  8-BALL ${vaultForStats.scratched8BallPercent}%`
+    : '';
 
   const baseSvg = `<svg width="${canvasW}" height="${canvasH}" xmlns="http://www.w3.org/2000/svg">
     <defs>
@@ -2623,25 +3010,26 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     </defs>
     <rect width="${canvasW}" height="${canvasH}" fill="url(#canvasBg)"/>
     <rect width="${canvasW}" height="${canvasH}" fill="url(#gridPat)"/>
-    <rect x="${PADDING}" y="18" width="${canvasW - PADDING * 2}" height="${headerBoxH}" rx="12" fill="rgba(15,23,42,0.9)" stroke="rgba(148,163,184,0.24)" stroke-width="1.2"/>
+    <rect x="${PADDING}" y="18" width="${canvasW - PADDING * 2}" height="${headerBoxH}" rx="12" fill="rgba(15,23,42,0.92)" stroke="rgba(148,163,184,0.24)" stroke-width="1.2"/>
     <rect x="${PADDING}" y="18" width="6" height="${headerBoxH}" rx="3" fill="${theme === 'ak47' ? '#f5c542' : '#38bdf8'}"/>
-    <text x="${PADDING + 22}" y="54" fill="#f8fafc" font-family="sans-serif" font-size="28" font-weight="900" letter-spacing="0.6">${escapeXml(displayName.toUpperCase())}</text>
-    <text x="${PADDING + 22}" y="79" fill="#cbd5e1" font-family="sans-serif" font-size="13" font-weight="700">LVL ${imported.accountLevel}  •  ${totalValueVbucks.toLocaleString()} V-BUCKS VALUE  •  ★ ${battleStars.toLocaleString()} STARS</text>
-    <text x="${PADDING + 22}" y="97" fill="#64748b" font-family="sans-serif" font-size="10.5" font-weight="700">${escapeXml(sourceLabel.toUpperCase())}  •  ${theme === 'ak47' ? 'AK47 (1:1)' : 'FORTNITE.GG GRID'}  •  ${escapeXml(seasonLabel.toUpperCase())}  •  TILE ${TILE_SIZE}px  •  SORT: ${sortMode.toUpperCase()}</text>
+    <text x="${PADDING + 22}" y="53" fill="#f8fafc" font-family="sans-serif" font-size="28" font-weight="900" letter-spacing="0.6">${escapeXml(displayName.toUpperCase())}</text>
+    <text x="${canvasW - PADDING - 22}" y="50" text-anchor="end" fill="#e2e8f0" font-family="sans-serif" font-size="13" font-weight="800">LVL ${imported.accountLevel.toLocaleString()}  •  ${totalValueVbucks.toLocaleString()} V-BUCKS VALUE  •  ★ ${battleStars.toLocaleString()} STARS</text>
+    <text x="${PADDING + 22}" y="77" fill="#94a3b8" font-family="sans-serif" font-size="11" font-weight="700">${escapeXml(sourceLabel.toUpperCase())}  •  ${theme === 'ak47' ? 'AK47 (1:1)' : 'FORTNITE.GG GRID'}  •  ${escapeXml(seasonLabel.toUpperCase())}  •  ALL ${allEntries.length.toLocaleString()} ITEMS  •  TILE ${TILE_SIZE}px  •  SORT: ${sortMode.toUpperCase()}</text>
+    ${statsLineText ? `<text x="${PADDING + 22}" y="99" fill="#38bdf8" font-family="sans-serif" font-size="10.5" font-weight="800" letter-spacing="0.2">${escapeXml(statsLineText)}</text>` : ''}
     ${pillSvgs.join('')}
     ${sectionLayouts
       .map(
         (sec) => `
       <rect x="${PADDING}" y="${sec.y + 8}" width="4" height="22" rx="2" fill="${sec.accent}"/>
       <text x="${PADDING + 14}" y="${sec.y + 25}" fill="#f8fafc" font-family="sans-serif" font-size="19" font-weight="900" letter-spacing="0.6">${escapeXml(sec.title.toUpperCase())}</text>
-      <text x="${PADDING + 14 + sec.title.length * 11.4 + 20}" y="${sec.y + 24}" fill="#94a3b8" font-family="sans-serif" font-size="13" font-weight="700">${sec.totalCount.toLocaleString()} ITEMS</text>
+      <text x="${PADDING + 14 + sec.title.length * 11.6 + 22}" y="${sec.y + 24}" fill="#94a3b8" font-family="sans-serif" font-size="13" font-weight="700">${sec.totalCount.toLocaleString()} ITEMS</text>
       <line x1="${PADDING}" y1="${sec.y + 34}" x2="${canvasW - PADDING}" y2="${sec.y + 34}" stroke="rgba(148,163,184,0.16)" stroke-width="1"/>
     `,
       )
       .join('')}
     <line x1="${PADDING}" y1="${canvasH - FOOTER_H + 4}" x2="${canvasW - PADDING}" y2="${canvasH - FOOTER_H + 4}" stroke="rgba(148,163,184,0.18)" stroke-width="1"/>
     <text x="${PADDING}" y="${canvasH - 20}" fill="#94a3b8" font-family="sans-serif" font-size="12" font-weight="700">${escapeXml(footerText)}</text>
-    <text x="${canvasW - PADDING}" y="${canvasH - 20}" text-anchor="end" fill="#64748b" font-family="sans-serif" font-size="11" font-weight="600">${renderedEntries.length.toLocaleString()} SHOWN / ${allEntries.length.toLocaleString()} OWNED${unreleasedExcluded > 0 ? ` (${unreleasedExcluded.toLocaleString()} UNRELEASED EXCLUDED)` : ''} • ${canvasW}×${canvasH}px</text>
+    <text x="${canvasW - PADDING}" y="${canvasH - 20}" text-anchor="end" fill="#64748b" font-family="sans-serif" font-size="11" font-weight="600">${renderedEntries.length.toLocaleString()} TILES / ${allEntries.length.toLocaleString()} UNIQUE OWNED${unreleasedExcluded > 0 ? ` (${unreleasedExcluded.toLocaleString()} UNRELEASED EXCLUDED)` : ''} • ${canvasW}×${canvasH}px</text>
   </svg>`;
 
   // Pre-build shared rarity gradients & resized PNG icon cache (deduplicated per cosmetic ID!)
@@ -2662,8 +3050,8 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     if (rawBuf && !uniqueIcons.has(key)) uniqueIcons.set(key, rawBuf);
   }
   const uniquePairs = [...uniqueIcons.entries()];
-  for (let i = 0; i < uniquePairs.length; i += 64) {
-    const batch = uniquePairs.slice(i, i + 64);
+  for (let i = 0; i < uniquePairs.length; i += 128) {
+    const batch = uniquePairs.slice(i, i + 128);
     await Promise.all(
       batch.map(async ([key, rawBuf]) => {
         const resized = await sharp(rawBuf)
@@ -2671,7 +3059,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
             fit: 'contain',
             background: { r: 0, g: 0, b: 0, alpha: 0 },
           })
-          .png()
+          .png({ compressionLevel: 1 })
           .toBuffer();
         resizedIconMap.set(key, resized);
       }),
@@ -2763,23 +3151,36 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     raw: { width: canvasW, height: canvasH, channels: 4 },
     limitInputPixels: false,
   })
-    .png({ compressionLevel: 8, palette: true })
+    .png({ compressionLevel: req.preserveFullResolution ? 6 : 8, palette: true })
     .toBuffer();
   const mimeType: 'image/png' = 'image/png';
   const ext = 'png';
+  let outW = canvasW;
+  let outH = canvasH;
 
-  // Strictly PNG-only: if over Discord limit, downscale width proportionally while remaining PNG (never WebP)
-  if (outBuf.length > MAX_DISCORD_BYTES) {
-    outBuf = await sharp(outBuf, { limitInputPixels: false })
-      .resize(Math.min(canvasW, 1280), undefined, { withoutEnlargement: true })
-      .png({ compressionLevel: 9, palette: true })
-      .toBuffer();
-  }
-  if (outBuf.length > MAX_DISCORD_BYTES) {
-    outBuf = await sharp(outBuf, { limitInputPixels: false })
-      .resize(Math.min(canvasW, 960), undefined, { withoutEnlargement: true })
-      .png({ compressionLevel: 9, palette: true })
-      .toBuffer();
+  // For Discord uploads, enforce Discord's size cap while remaining PNG; for web portal saves, preserve full resolution!
+  if (!req.preserveFullResolution) {
+    if (outBuf.length > MAX_DISCORD_BYTES) {
+      outBuf = await sharp(outBuf, { limitInputPixels: false })
+        .resize(Math.min(canvasW, 1280), undefined, { withoutEnlargement: true })
+        .png({ compressionLevel: 9, palette: true })
+        .toBuffer();
+    }
+    if (outBuf.length > MAX_DISCORD_BYTES) {
+      outBuf = await sharp(outBuf, { limitInputPixels: false })
+        .resize(Math.min(canvasW, 960), undefined, { withoutEnlargement: true })
+        .png({ compressionLevel: 9, palette: true })
+        .toBuffer();
+    }
+    try {
+      const meta = await sharp(outBuf, { limitInputPixels: false }).metadata();
+      if (meta.width && meta.height) {
+        outW = meta.width;
+        outH = meta.height;
+      }
+    } catch {
+      // Keep original canvas dimensions
+    }
   }
 
   const slugName = displayName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'locker';
@@ -2793,11 +3194,11 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     unreleasedExcluded,
     totalValueVbucks,
     counts,
-    width: canvasW,
-    height: canvasH,
+    width: outW,
+    height: outH,
     bytes: outBuf.length,
     mimeType,
-    filename: `projectr_${slugName}_${theme}.${ext}`,
+    filename: `projectr_${slugName}_${theme}_${categoryFilter}.${ext}`,
     elapsedMs: Date.now() - startedAt,
     cacheHits: iconRes.hits,
     cacheMisses: iconRes.misses,
@@ -3334,8 +3735,20 @@ export async function queryCosmeticCatalog(opts: CatalogQueryOptions = {}): Prom
         case 'gliders':
           if (m.category !== 'Gliders') return false;
           break;
+        case 'contrails':
+          if (m.category !== 'Contrails') return false;
+          break;
         case 'emotes':
           if (m.category !== 'Emotes') return false;
+          break;
+        case 'sprays':
+          if (m.category !== 'Sprays') return false;
+          break;
+        case 'emoticons':
+          if (m.category !== 'Emoticons') return false;
+          break;
+        case 'toys':
+          if (m.category !== 'Toys') return false;
           break;
         case 'wraps':
           if (m.category !== 'Wraps') return false;
@@ -3352,6 +3765,9 @@ export async function queryCosmeticCatalog(opts: CatalogQueryOptions = {}): Prom
         case 'instruments':
           if (m.category !== 'Instruments') return false;
           break;
+        case 'auras':
+          if (m.category !== 'Auras') return false;
+          break;
         case 'jam_tracks':
           if (m.category !== 'Jam Tracks') return false;
           break;
@@ -3364,8 +3780,28 @@ export async function queryCosmeticCatalog(opts: CatalogQueryOptions = {}): Prom
         case 'sprites':
           if (!isSpriteRelatedCosmetic(m)) return false;
           break;
+        case 'music_packs':
+          if (m.category !== 'Music Packs') return false;
+          break;
+        case 'loading_screens':
+          if (m.category !== 'Loading Screens') return false;
+          break;
+        case 'banners':
+          if (m.category !== 'Banners') return false;
+          break;
         case 'extras':
-          if (m.category !== 'Extras') return false;
+          if (
+            m.category !== 'Extras' &&
+            m.category !== 'Contrails' &&
+            m.category !== 'Sprays' &&
+            m.category !== 'Emoticons' &&
+            m.category !== 'Toys' &&
+            m.category !== 'Music Packs' &&
+            m.category !== 'Loading Screens' &&
+            m.category !== 'Banners'
+          ) {
+            return false;
+          }
           break;
       }
     }

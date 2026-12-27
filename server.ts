@@ -53,6 +53,14 @@ import {
   type LockerSource,
   type LockerTheme,
 } from './server/lockerChecker.ts';
+import {
+  getStwCacheStats,
+  getStwIndex,
+  renderStwCollage,
+  type StwCategoryFilter,
+  type StwSortMode,
+  type StwTheme,
+} from './server/stwLockerChecker.ts';
 import { rotateVaultShopLive } from './server/shopSync.ts';
 import { resolveCosmeticPngUrl } from './server/fortniteAssets.ts';
 import { getBotGatewayStatus, startDiscordBotGateway } from './server/discordGateway.ts';
@@ -1089,7 +1097,7 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.method === 'GET' && req.path.startsWith('/api/downloads/')) return true;
   if (req.method === 'GET' && req.path.startsWith('/auth/callback')) return true;
   if (req.path.startsWith('/api/vault')) return true;
-  if (req.path.startsWith('/api/locker')) return true;
+  if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/stw/locker')) return true;
   if (req.path.startsWith('/api/projectr')) return true;
   if (req.path.startsWith('/api/voice/')) return true;
   if (req.path.startsWith('/api/dataminer')) return true;
@@ -1748,16 +1756,24 @@ app.get('/api/locker/catalog', async (req, res) => {
       'back_blings',
       'pickaxes',
       'gliders',
+      'contrails',
       'emotes',
+      'sprays',
+      'emoticons',
+      'toys',
       'wraps',
       'kicks',
       'sidekicks',
       'vehicles',
       'instruments',
+      'auras',
       'jam_tracks',
       'lego',
       'fall_guys',
       'sprites',
+      'music_packs',
+      'loading_screens',
+      'banners',
       'extras',
     ]);
     const allowedSorts = new Set<LockerSortMode>(['rarity', 'price', 'season', 'alphabetical']);
@@ -1828,16 +1844,24 @@ app.post('/api/locker/render', async (req, res) => {
       'back_blings',
       'pickaxes',
       'gliders',
+      'contrails',
       'emotes',
+      'sprays',
+      'emoticons',
+      'toys',
       'wraps',
       'kicks',
       'sidekicks',
       'vehicles',
       'instruments',
+      'auras',
       'jam_tracks',
       'lego',
       'fall_guys',
       'sprites',
+      'music_packs',
+      'loading_screens',
+      'banners',
       'extras',
     ];
     const sorts = ['rarity', 'price', 'season', 'alphabetical'];
@@ -1878,16 +1902,24 @@ app.post('/api/locker/render', async (req, res) => {
       'back_blings',
       'pickaxes',
       'gliders',
+      'contrails',
       'emotes',
+      'sprays',
+      'emoticons',
+      'toys',
       'wraps',
       'kicks',
       'sidekicks',
       'vehicles',
       'instruments',
+      'auras',
       'jam_tracks',
       'lego',
       'fall_guys',
       'sprites',
+      'music_packs',
+      'loading_screens',
+      'banners',
       'extras',
     ]);
     const rawCat = String(body['category'] || 'all') as LockerCategoryFilter;
@@ -1905,6 +1937,7 @@ app.post('/api/locker/render', async (req, res) => {
       season: typeof body['season'] === 'string' ? body['season'] : 'all',
       sort,
       exclusivesOnly: Boolean(body['exclusivesOnly']),
+      preserveFullResolution: true,
       displayNameOverride:
         typeof body['displayName'] === 'string' && body['displayName'].trim()
           ? body['displayName'].trim()
@@ -1933,6 +1966,8 @@ app.post('/api/locker/render', async (req, res) => {
             eliminations: v.stats.eliminations,
             matchesPlayed: v.stats.matchesPlayed,
             stwPowerLevel: v.stwPowerLevel,
+            victoryCrowns: v.victoryCrowns ?? 0,
+            rankedRank: v.rankedRank || 'Unranked',
             solidGoldPeelyPercent: v.solidGoldPeelyPercent,
             scratched8BallPercent: v.scratched8BallPercent,
           }
@@ -1943,6 +1978,96 @@ app.post('/api/locker/render', async (req, res) => {
     res.status(400).json({
       ok: false,
       error: err instanceof Error ? err.message : 'Failed to generate locker image.',
+    });
+  }
+});
+
+app.get('/api/stw/locker/cache-status', (_req, res) => {
+  res.json({ ok: true, cache: getStwCacheStats() });
+});
+
+app.post('/api/stw/locker/cache-warm', async (req, res) => {
+  if (req.body !== undefined && !hasExactJsonKeys(req.body, [])) {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  try {
+    await getStwIndex(true);
+    res.json({ ok: true, cache: getStwCacheStats() });
+  } catch (err) {
+    res.status(502).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to refresh STW catalog.',
+    });
+  }
+});
+
+app.post('/api/stw/locker/render', async (req, res) => {
+  try {
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (!hasExactJsonKeys(body, ['category', 'sort', 'theme', 'foundersOnly', 'displayName'])) {
+      res.status(400).json({ error: 'Invalid request payload.' });
+      return;
+    }
+    const allowedCats = new Set<StwCategoryFilter>([
+      'all',
+      'founders',
+      'heroes',
+      'ranged',
+      'melee',
+      'traps',
+      'survivors',
+      'defenders',
+      'team_perks',
+      'gadgets',
+      'ingredients',
+      'resources',
+      'ammo',
+      'llamas',
+    ]);
+    const allowedSorts = new Set<StwSortMode>(['rarity', 'tier', 'alphabetical', 'subtype']);
+    const allowedThemes = new Set<StwTheme>(['ak47', 'fortnite_gg']);
+
+    const category =
+      typeof body['category'] === 'string' && allowedCats.has(body['category'] as StwCategoryFilter)
+        ? (body['category'] as StwCategoryFilter)
+        : 'all';
+    const sort =
+      typeof body['sort'] === 'string' && allowedSorts.has(body['sort'] as StwSortMode)
+        ? (body['sort'] as StwSortMode)
+        : 'rarity';
+    const theme =
+      typeof body['theme'] === 'string' && allowedThemes.has(body['theme'] as StwTheme)
+        ? (body['theme'] as StwTheme)
+        : 'ak47';
+
+    const result = await renderStwCollage({
+      category,
+      sort,
+      theme,
+      foundersOnly: Boolean(body['foundersOnly']),
+      displayNameOverride:
+        typeof body['displayName'] === 'string' && body['displayName'].trim()
+          ? body['displayName'].trim().slice(0, 80)
+          : undefined,
+    });
+    const v = getVault();
+    res.json({
+      ok: true,
+      summary: result.summary,
+      stwStats: {
+        stwPowerLevel: v.stwPowerLevel,
+        stwTwinePeaksUnlocked: v.stwTwinePeaksUnlocked,
+        stwMissionsCompleted: v.stats.stwMissionsCompleted,
+        vbucks: v.vbucks,
+        buildVersion: v.buildVersion,
+      },
+      imageDataUrl: `data:${result.summary.mimeType};base64,${result.buffer.toString('base64')}`,
+    });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to generate STW armory image.',
     });
   }
 });
@@ -2608,6 +2733,13 @@ setupDevRoutes(app);
 
 async function startServer() {
   const port = Number(process.env['PORT'] || 3000);
+  const devsiteDir = path.resolve('public', 'devsite');
+  if (fs.existsSync(devsiteDir)) {
+    app.get(/^\/devsite$/, (_req, res) => {
+      res.redirect(302, '/devsite/');
+    });
+    app.use('/devsite', express.static(devsiteDir));
+  }
   if (process.env['NODE_ENV'] !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },
