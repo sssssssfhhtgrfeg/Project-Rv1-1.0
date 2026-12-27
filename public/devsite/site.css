@@ -55,7 +55,15 @@ button, input, select { font: inherit; color: inherit; }
   background: var(--accent); color: #fff; padding: 6px 14px; border-radius: 999px; font-weight: 600;
 }
 .topnav .pill-link:hover { background: #3aa3ff; }
-@media (max-width: 820px) { .topnav a:not(.pill-link) { display: none; } }
+.topnav .pill-link.discord { background: #5865F2; }
+.topnav .pill-link.discord:hover { background: #4752c4; }
+@media (max-width: 820px) {
+  .topnav a:not(.pill-link) { display: none; }
+  .topbar-inner { gap: 12px; padding: 0 14px; }
+  .topnav { gap: 10px; }
+  .topnav .pill-link { padding: 5px 10px; font-size: 12px; white-space: nowrap; }
+}
+@media (max-width: 520px) { .topnav .pill-link.alt { display: none; } }
 
 /* Hero */
 .hero {

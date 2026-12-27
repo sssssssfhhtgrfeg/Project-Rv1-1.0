@@ -342,5 +342,31 @@
     });
   });
 
+  // Portal tool links: when this page is served by the portal (local suite or
+  // preview), keep the links on the same origin so the tools open directly.
+  // On a static host (GitHub Pages) the links stay on 127.0.0.1:3000.
+  (function () {
+    var portalLinks = $all('a[href^="http://127.0.0.1:3000/"]');
+    if (!portalLinks.length) return;
+    if (window.location.protocol === 'file:' || /(^|\.)github\.io$/.test(window.location.hostname)) return;
+    var origin = window.location.origin;
+    fetch(origin + '/api/bot/commands', { cache: 'no-store' })
+      .then(function (res) {
+        return res.ok && (res.headers.get('content-type') || '').indexOf('json') !== -1;
+      })
+      .catch(function () { return false; })
+      .then(function (isPortal) {
+        if (!isPortal) return;
+        portalLinks.forEach(function (a) {
+          try {
+            var u = new URL(a.getAttribute('href'));
+            a.setAttribute('href', origin + u.pathname + u.search + u.hash);
+            var sub = a.querySelector('.mi-sub');
+            if (sub) sub.textContent = sub.textContent.replace(/127\.0\.0\.1:3000/g, window.location.host);
+          } catch (err) { /* keep the local portal link */ }
+        });
+      });
+  })();
+
   paint();
 })();
