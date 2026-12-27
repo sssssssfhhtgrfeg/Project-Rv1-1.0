@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
 import { getVault } from './vaultStore.ts';
+import { isPinkPlaceholderIconBuffer, isPlaceholderIconUrl } from './phIconDetector.ts';
 
 export type StwCategoryFilter =
   | 'all'
@@ -241,6 +242,8 @@ function isBlacklistedStwItem(id: string, name: string, assetPath = ''): boolean
     return true;
   }
   if (
+    isPlaceholderIconUrl(id) ||
+    isPlaceholderIconUrl(assetPath) ||
     /(^|[_-])(tbd|test|temp|placeholder|unused|debug|dummy|devtest|deprecated|obsolete)([_-]|$)/i.test(idLow) ||
     apLow.includes('/test/') ||
     apLow.includes('/deprecated/') ||
@@ -430,8 +433,10 @@ export async function getStwIndex(forceRefresh = false): Promise<StwIndexFile> {
 
     const pickIcons = (raw: RawStwItem): { primary: string | null; fallback: string | null } => {
       const imgs = raw.ImagePaths || {};
-      const small = toCdnPngUrl(imgs['SmallPreview'] || imgs['Icon']);
-      const large = toCdnPngUrl(imgs['LargePreview']);
+      const smallRaw = toCdnPngUrl(imgs['SmallPreview'] || imgs['Icon']);
+      const largeRaw = toCdnPngUrl(imgs['LargePreview']);
+      const small = smallRaw && !isPlaceholderIconUrl(smallRaw) ? smallRaw : null;
+      const large = largeRaw && !isPlaceholderIconUrl(largeRaw) ? largeRaw : null;
       return {
         primary: small || large,
         fallback: large && large !== small ? large : null,
@@ -840,22 +845,40 @@ export function getStwCacheStats(): StwCacheStats {
   };
 }
 
-async function fetchStwIcon(item: StwItemMetadata): Promise<{ buffer: Buffer | null; hit: boolean }> {
+const phRejectedStwIds = new Set<string>();
+
+async function fetchStwIcon(item: StwItemMetadata): Promise<{ buffer: Buffer | null; hit: boolean; isPh: boolean }> {
+  if (phRejectedStwIds.has(item.id) || isPlaceholderIconUrl(item.iconUrl) || isPlaceholderIconUrl(item.id)) {
+    phRejectedStwIds.add(item.id);
+    return { buffer: null, hit: true, isPh: true };
+  }
   ensureDirs();
   const filePath = path.join(ICONS_DIR, safeIconFilename(item.id));
   if (fs.existsSync(filePath)) {
     try {
       const buf = fs.readFileSync(filePath);
-      if (buf.length > 64) return { buffer: buf, hit: true };
+      if (buf.length > 64) {
+        if (await isPinkPlaceholderIconBuffer(buf)) {
+          phRejectedStwIds.add(item.id);
+          try {
+            fs.unlinkSync(filePath);
+          } catch {
+            // Ignore unlink error
+          }
+          return { buffer: null, hit: true, isPh: true };
+        }
+        return { buffer: buf, hit: true, isPh: false };
+      }
     } catch {
       // Re-fetch
     }
   }
   const urls = [item.iconUrl, item.fallbackIconUrl].filter(
-    (u): u is string => Boolean(u && !failedIconUrls.has(u)),
+    (u): u is string => Boolean(u && !failedIconUrls.has(u) && !isPlaceholderIconUrl(u)),
   );
-  if (urls.length === 0) return { buffer: null, hit: true };
+  if (urls.length === 0) return { buffer: null, hit: true, isPh: false };
 
+  let sawPh = false;
   for (const u of urls) {
     try {
       const resp = await fetch(u, {
@@ -869,18 +892,27 @@ async function fetchStwIcon(item: StwItemMetadata): Promise<{ buffer: Buffer | n
       const arr = await resp.arrayBuffer();
       const buf = Buffer.from(arr);
       if (buf.length > 64) {
+        if (await isPinkPlaceholderIconBuffer(buf)) {
+          sawPh = true;
+          failedIconUrls.add(u);
+          continue;
+        }
         try {
           fs.writeFileSync(filePath, buf);
         } catch {
           // Ignore cache write errors
         }
-        return { buffer: buf, hit: false };
+        return { buffer: buf, hit: false, isPh: false };
       }
     } catch {
       failedIconUrls.add(u);
     }
   }
-  return { buffer: null, hit: false };
+  if (sawPh) {
+    phRejectedStwIds.add(item.id);
+    return { buffer: null, hit: false, isPh: true };
+  }
+  return { buffer: null, hit: false, isPh: false };
 }
 
 function sortStwItems(items: StwItemMetadata[], sort: StwSortMode): StwItemMetadata[] {
@@ -997,8 +1029,39 @@ export async function renderStwCollage(req: StwRenderRequest = {}): Promise<StwR
     sections.push({ title: label, items: sortStwItems(filtered, sortMode), accent: '#f5c542' });
   }
 
-  const allRendered = sections.flatMap((s) => s.items);
+  const rawRendered = sections.flatMap((s) => s.items);
+  // Concurrent icon fetches first so pink "PH" placeholder items are completely cut before layout
+  const iconMap = new Map<string, Buffer>();
+  const cutPhIds = new Set<string>();
+  let cacheHits = 0;
+  let cacheMisses = 0;
+  const rawUniqueItems = Array.from(new Map(rawRendered.map((i) => [i.id, i])).values());
+  const CONCURRENCY = 28;
+  for (let i = 0; i < rawUniqueItems.length; i += CONCURRENCY) {
+    const batch = rawUniqueItems.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      batch.map(async (item) => {
+        const res = await fetchStwIcon(item);
+        if (res.hit) cacheHits += 1;
+        else cacheMisses += 1;
+        if (res.isPh) cutPhIds.add(item.id);
+        else if (res.buffer) iconMap.set(item.id, res.buffer);
+      }),
+    );
+  }
+
+  const cleanSections = sections
+    .map((sec) => ({
+      ...sec,
+      items: sec.items.filter((it) => !cutPhIds.has(it.id)),
+    }))
+    .filter((sec) => sec.items.length > 0);
+  const allRendered = cleanSections.flatMap((s) => s.items);
+  const uniqueItems = Array.from(new Map(allRendered.map((i) => [i.id, i])).values());
+  const cleanCounts = computeCounts(index.items.filter((it) => !cutPhIds.has(it.id) && !phRejectedStwIds.has(it.id)));
   const totalSlots = allRendered.length;
+  const excludedTotal = index.excludedCount + cutPhIds.size;
+
   let TILE_SIZE: number;
   let cols: number;
   if (totalSlots <= 36) {
@@ -1025,19 +1088,19 @@ export async function renderStwCollage(req: StwRenderRequest = {}): Promise<StwR
   const canvasW = Math.max(980, PADDING * 2 + cols * TILE_SIZE + (cols - 1) * GAP);
 
   const pills: Array<{ label: string; count: number; color: string }> = [
-    { label: 'HEROES', count: counts.heroes, color: '#f97316' },
-    { label: 'RANGED', count: counts.ranged, color: '#38bdf8' },
-    { label: 'MELEE', count: counts.melee, color: '#e879f9' },
-    { label: 'TRAPS', count: counts.traps, color: '#10b981' },
-    { label: 'SURVIVORS', count: counts.survivors, color: '#f5c542' },
-    { label: 'DEFENDERS', count: counts.defenders, color: '#818cf8' },
-    { label: 'TEAM PERKS', count: counts.teamPerks, color: '#f43f5e' },
-    { label: 'GADGETS', count: counts.gadgets, color: '#06b6d4' },
-    { label: 'INGREDIENTS', count: counts.ingredients, color: '#84cc16' },
-    { label: 'RESOURCES', count: counts.resources, color: '#eab308' },
-    { label: 'AMMO & BOARD', count: counts.ammo, color: '#cbd5e1' },
-    { label: 'LLAMAS', count: counts.llamas, color: '#ec4899' },
-    { label: 'FOUNDER/MYTHIC', count: counts.founders, color: '#f5c542' },
+    { label: 'HEROES', count: cleanCounts.heroes, color: '#f97316' },
+    { label: 'RANGED', count: cleanCounts.ranged, color: '#38bdf8' },
+    { label: 'MELEE', count: cleanCounts.melee, color: '#e879f9' },
+    { label: 'TRAPS', count: cleanCounts.traps, color: '#10b981' },
+    { label: 'SURVIVORS', count: cleanCounts.survivors, color: '#f5c542' },
+    { label: 'DEFENDERS', count: cleanCounts.defenders, color: '#818cf8' },
+    { label: 'TEAM PERKS', count: cleanCounts.teamPerks, color: '#f43f5e' },
+    { label: 'GADGETS', count: cleanCounts.gadgets, color: '#06b6d4' },
+    { label: 'INGREDIENTS', count: cleanCounts.ingredients, color: '#84cc16' },
+    { label: 'RESOURCES', count: cleanCounts.resources, color: '#eab308' },
+    { label: 'AMMO & BOARD', count: cleanCounts.ammo, color: '#cbd5e1' },
+    { label: 'LLAMAS', count: cleanCounts.llamas, color: '#ec4899' },
+    { label: 'FOUNDER/MYTHIC', count: cleanCounts.founders, color: '#f5c542' },
   ];
 
   const pillCols = canvasW >= 1300 ? 7 : 5;
@@ -1049,31 +1112,15 @@ export async function renderStwCollage(req: StwRenderRequest = {}): Promise<StwR
   const effectiveHeaderH = 18 + headerBoxH + 18;
 
   let cursorY = effectiveHeaderH + 12;
-  const layoutSections = sections.map((sec) => {
+  const layoutSections = cleanSections.map((sec) => {
     const rows = Math.max(1, Math.ceil(sec.items.length / cols));
     const y = cursorY;
     cursorY += SECTION_HEAD_H + rows * TILE_SIZE + Math.max(0, rows - 1) * GAP + 18;
     return { ...sec, y };
   });
   const canvasH = Math.max(420, cursorY + FOOTER_H);
-
-  // Concurrent icon fetches
-  const iconMap = new Map<string, Buffer>();
-  let cacheHits = 0;
-  let cacheMisses = 0;
-  const uniqueItems = Array.from(new Map(allRendered.map((i) => [i.id, i])).values());
-  const CONCURRENCY = 28;
-  for (let i = 0; i < uniqueItems.length; i += CONCURRENCY) {
-    const batch = uniqueItems.slice(i, i + CONCURRENCY);
-    await Promise.all(
-      batch.map(async (item) => {
-        const res = await fetchStwIcon(item);
-        if (res.hit) cacheHits += 1;
-        else cacheMisses += 1;
-        if (res.buffer) iconMap.set(item.id, res.buffer);
-      }),
-    );
-  }
+  void counts;
+  const phCutCount = cutPhIds.size;
 
   // Pre-resize icons in batches
   const iconDim = Math.max(24, TILE_SIZE - 10);
@@ -1099,7 +1146,7 @@ export async function renderStwCollage(req: StwRenderRequest = {}): Promise<StwR
   }
 
   const bgColor = theme === 'fortnite_gg' ? '#0b1120' : '#09090b';
-  const statsLine = `STW PL ${vault.stwPowerLevel}  •  TWINE PEAKS ${vault.stwTwinePeaksUnlocked ? 'UNLOCKED' : 'LOCKED'}  •  ${vault.stats.stwMissionsCompleted.toLocaleString()} MISSIONS  •  ${vault.vbucks.toLocaleString()} V-BUCKS  •  SEASON ${vault.buildVersion}  •  ${index.excludedCount.toLocaleString()} TIER DUPES & UNRELEASED EXCLUDED`;
+  const statsLine = `STW PL ${vault.stwPowerLevel}  •  TWINE PEAKS ${vault.stwTwinePeaksUnlocked ? 'UNLOCKED' : 'LOCKED'}  •  ${vault.stats.stwMissionsCompleted.toLocaleString()} MISSIONS  •  ${vault.vbucks.toLocaleString()} V-BUCKS  •  SEASON ${vault.buildVersion}  •  ${excludedTotal.toLocaleString()} DUPES / PH / UNRELEASED EXCLUDED`;
 
   const innerPillW = canvasW - PADDING * 2 - 44;
   const pw = Math.floor((innerPillW - pillGap * (pillCols - 1)) / pillCols);
@@ -1192,7 +1239,7 @@ export async function renderStwCollage(req: StwRenderRequest = {}): Promise<StwR
     ${pillsSvg}
     ${sectionHeadersSvg}
     ${tileBackgroundsSvg.join('')}
-    <text x="${PADDING}" y="${canvasH - 22}" fill="#71717a" font-family="monospace" font-size="11">${allRendered.length.toLocaleString()} UNIQUE OFFICIAL STW ITEMS  •  ${index.excludedCount.toLocaleString()} DUPES / TBD / UNRELEASED EXCLUDED</text>
+    <text x="${PADDING}" y="${canvasH - 22}" fill="#71717a" font-family="monospace" font-size="11">${allRendered.length.toLocaleString()} UNIQUE OFFICIAL STW ITEMS  •  ${excludedTotal.toLocaleString()} DUPES / TBD / PH / UNRELEASED EXCLUDED${phCutCount > 0 ? ` (${phCutCount} PH CUT)` : ''}</text>
     <text x="${canvasW - PADDING}" y="${canvasH - 22}" text-anchor="end" fill="#71717a" font-family="monospace" font-size="11">PROJECT R • ${escapeXml(new Date().toISOString().slice(0, 10))}</text>
   </svg>`;
 
@@ -1210,10 +1257,10 @@ export async function renderStwCollage(req: StwRenderRequest = {}): Promise<StwR
     buffer,
     summary: {
       displayName,
-      totalItems: index.items.length,
+      totalItems: index.items.length - phCutCount,
       displayedItems: allRendered.length,
-      deduplicatedExcluded: index.excludedCount,
-      counts,
+      deduplicatedExcluded: excludedTotal,
+      counts: cleanCounts,
       width: canvasW,
       height: canvasH,
       bytes: buffer.length,
@@ -1222,7 +1269,7 @@ export async function renderStwCollage(req: StwRenderRequest = {}): Promise<StwR
       elapsedMs: Date.now() - startedAt,
       cacheHits,
       cacheMisses,
-      warnings,
+      warnings: phCutCount > 0 ? [...warnings, `Cut ${phCutCount} item(s) with pink "PH" placeholder icons.`] : warnings,
     },
   };
 }

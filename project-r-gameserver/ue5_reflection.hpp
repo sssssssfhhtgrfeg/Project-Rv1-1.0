@@ -1178,6 +1178,7 @@ public:
     bool InfiniteEnergyEnabled() const;
     uint32_t EffectivePowerLevel() const;
     void TickMission(double delta_seconds);
+    bool ReplicateFounderItemEffects(const std::string& template_id);
     bool CommitOutpostAndRewards(bool victory, const std::string& account_id);
     void Reset();
 };
@@ -1223,6 +1224,7 @@ public:
     static RewardReporter& Instance();
     bool PostMatchReward(const MatchRewardPayload& payload);
     bool PostOutpostSnapshot(const OutpostSnapshot& snapshot);
+    bool PostCampaignCraftedInventory(const std::string& payload_json);
     bool PostGameplayProgress(const std::string& account_id,
                               int32_t gold_bars_delta,
                               const std::string& quest_id,

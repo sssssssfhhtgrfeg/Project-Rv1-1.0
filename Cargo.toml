@@ -19,7 +19,8 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 toml = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
-uuid = { version = "1.10", features = ["v4"] }
+uuid = { version = "1.10", features = ["v4", "v5"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 tokio = { version = "1.40", features = ["full"] }
 axum = { version = "0.7", features = ["macros", "ws"] }
 tokio-tungstenite = "0.24"

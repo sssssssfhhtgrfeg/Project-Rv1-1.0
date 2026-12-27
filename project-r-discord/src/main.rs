@@ -663,6 +663,81 @@ fn slash_command_definitions() -> Value {
             "name": "stw-claim-daily",
             "description": "Claim active STW Daily Quests and rewards with live XMPP refresh",
             "type": 1
+        },
+        {
+            "name": "stw-exclusives",
+            "description": "List, inspect, grant, or max verified STW Founder, Platform, Event & Mythic items",
+            "type": 1,
+            "options": [
+                {
+                    "name": "list",
+                    "description": "List verified retail STW exclusives & render PNG showcase card",
+                    "type": 1,
+                    "options": [{
+                        "name": "category",
+                        "description": "Optional filter category",
+                        "type": 3,
+                        "required": false,
+                        "choices": [
+                            { "name": "Founders Pack", "value": "founders" },
+                            { "name": "Platform & Promo", "value": "platform_promo" },
+                            { "name": "Starter Packs", "value": "starter_packs" },
+                            { "name": "Event & Mythics", "value": "event_mythics" },
+                            { "name": "Cross-Mode BR", "value": "cross_mode_br" }
+                        ]
+                    }]
+                },
+                {
+                    "name": "grant",
+                    "description": "Grant an STW exclusive bundle (Admins/Mods in Online Progression; open in Sandbox)",
+                    "type": 1,
+                    "options": [
+                        {
+                            "name": "user",
+                            "description": "Target account ID or player name",
+                            "type": 3,
+                            "required": true
+                        },
+                        {
+                            "name": "bundle",
+                            "description": "Verified STW exclusive bundle key",
+                            "type": 3,
+                            "required": true,
+                            "choices": [
+                                { "name": "Founders Ultimate (Nocturno + All Limited)", "value": "founders_ultimate" },
+                                { "name": "Founders Limited (4 Class Pairs)", "value": "founders_limited" },
+                                { "name": "Platform PS+ & Xbox Exclusives", "value": "platform_ps_xbox" },
+                                { "name": "Starter Packs All (Legacy & Vaulted)", "value": "starter_packs_all" },
+                                { "name": "Battle Breakers (Razor & Kurohomura)", "value": "battle_breakers" },
+                                { "name": "Birthday Event Exclusives", "value": "birthday_heroes" },
+                                { "name": "Storm King Mythics (All 5)", "value": "storm_king_mythics" }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "name": "inspect",
+                    "description": "Inspect a single verified STW exclusive hero or schematic",
+                    "type": 1,
+                    "options": [{
+                        "name": "item_id",
+                        "description": "Template ID or item name (e.g. Nocturno)",
+                        "type": 3,
+                        "required": true
+                    }]
+                },
+                {
+                    "name": "max",
+                    "description": "Max STW Mythics, Founders, PL 145 Survivor Squads & Sandbox Modded Presets",
+                    "type": 1,
+                    "options": [{
+                        "name": "include_modded",
+                        "description": "Include PL 144 Double-Element presets (Offline / Sandbox only)",
+                        "type": 5,
+                        "required": false
+                    }]
+                }
+            ]
         }
     ])
 }
@@ -764,6 +839,20 @@ fn is_authorized_admin(interaction_data: &Value) -> bool {
 
     // Fail-closed if explicit owner/dev IDs are configured on non-guild interactions.
     owner_id.trim().is_empty() && dev_ids.trim().is_empty()
+}
+
+fn is_authorized_stw_mod_or_admin(interaction_data: &Value) -> bool {
+    if is_authorized_admin(interaction_data) {
+        return true;
+    }
+    const PERM_MANAGE_GUILD: u64 = 0x20;
+    const PERM_MODERATE_MEMBERS: u64 = 0x10000000000;
+    if let Some(perms_str) = interaction_data["member"]["permissions"].as_str() {
+        if let Ok(bits) = perms_str.parse::<u64>() {
+            return (bits & (PERM_MANAGE_GUILD | PERM_MODERATE_MEMBERS)) != 0;
+        }
+    }
+    false
 }
 
 fn extract_equipped_loadout_slots(vault: &Value) -> locker_image::EquippedLoadoutSlots {
@@ -2408,6 +2497,365 @@ async fn run_discord_gateway_loop(
                                         }))
                                         .send()
                                         .await;
+                                    return;
+                                }
+
+                                if cmd_name == "stw-exclusives" {
+                                    let sub = options.first().cloned().unwrap_or(Value::Null);
+                                    let sub_name = sub["name"].as_str().unwrap_or("list");
+                                    let sub_opts = sub["options"].as_array().cloned().unwrap_or_default();
+                                    let admin_base = cfg_clone.admin_addr();
+                                    let http_base = cfg_clone.http_addr();
+
+                                    let local_vault = load_or_init_portal_vault(&cfg_clone);
+                                    let mut is_online_progression = local_vault["progressionMode"]
+                                        .as_str()
+                                        .map(|m| m.eq_ignore_ascii_case("progression"))
+                                        .unwrap_or(false);
+                                    if let Ok(vr) = rest_client
+                                        .get(format!("{admin_base}/api/projectr/admin/vault"))
+                                        .send()
+                                        .await
+                                    {
+                                        if vr.status().is_success() {
+                                            if let Ok(vj) = vr.json::<Value>().await {
+                                                if let Some(pm) = vj["progression_mode"].as_str() {
+                                                    is_online_progression = pm.eq_ignore_ascii_case("progression");
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (sub_name == "grant"
+                                        || sub_name == "max"
+                                        || sub_name == "max-inventory"
+                                        || sub_name == "drop-pack")
+                                        && is_online_progression
+                                        && !is_authorized_stw_mod_or_admin(&data)
+                                    {
+                                        let _ = rest_client
+                                            .post(&cb_url)
+                                            .json(&json!({
+                                                "type": 4,
+                                                "data": {
+                                                    "flags": 64,
+                                                    "embeds": [{
+                                                        "title": "Permission Denied (Online Progression)",
+                                                        "description": "Only server admins/moderators (`ADMINISTRATOR`, `MANAGE_GUILD`, `MODERATE_MEMBERS`) can grant Founder/exclusive STW bundles on Online Progression profiles. Any user can test them in Offline / Sandbox mode.",
+                                                        "color": COLOR_RED
+                                                    }]
+                                                }
+                                            }))
+                                            .send()
+                                            .await;
+                                        return;
+                                    }
+
+                                    let _ = rest_client
+                                        .post(&cb_url)
+                                        .json(&json!({ "type": 5 }))
+                                        .send()
+                                        .await;
+
+                                    let patch_url = format!(
+                                        "{DISCORD_API_BASE}/webhooks/{app_id}/{token_str}/messages/@original"
+                                    );
+
+                                    let send_err = |msg: String| {
+                                        let rc = rest_client.clone();
+                                        let pu = patch_url.clone();
+                                        async move {
+                                            let _ = rc
+                                                .patch(&pu)
+                                                .json(&json!({
+                                                    "embeds": [{
+                                                        "title": "STW Exclusives Error",
+                                                        "description": msg,
+                                                        "color": COLOR_RED
+                                                    }]
+                                                }))
+                                                .send()
+                                                .await;
+                                        }
+                                    };
+
+                                    match sub_name {
+                                        "inspect" => {
+                                            let item_id = opt_str(&sub_opts, "item_id").unwrap_or("").trim();
+                                            let url = format!("{http_base}/api/projectr/stw/exclusives/inspect/{}", item_id.replace(' ', "%20"));
+                                            match rest_client.get(&url).send().await {
+                                                Ok(r) if r.status().is_success() => {
+                                                    let body: Value = r.json().await.unwrap_or_default();
+                                                    if let Ok(item) = serde_json::from_value::<locker_image::StwShowcaseItem>(body["item"].clone()) {
+                                                        let tid = body["item"]["templateId"].as_str().unwrap_or("");
+                                                        let wid = body["item"]["weaponId"].as_str().unwrap_or("-");
+                                                        let src = body["item"]["editionOrSource"].as_str().unwrap_or("");
+                                                        let prof = body["item"]["targetProfile"].as_str().unwrap_or("campaign");
+                                                        match locker_image::render_stw_exclusives_showcase_card(&rest_client, &item.name, &[item.clone()]).await {
+                                                            Ok((bytes, filename, _)) => {
+                                                                let payload = json!({
+                                                                    "embeds": [{
+                                                                        "title": format!("STW Exclusive Inspect — {}", item.name),
+                                                                        "description": format!("**Template:** `{tid}`\n**Weapon ID:** `{wid}`\n**Source:** `{src}` | **Profile:** `{prof}`\n**Evolution:** `Copper T1 -> Brightcore/Sunbeam PL 130 / Supercharged 144`"),
+                                                                        "color": COLOR_GOLD,
+                                                                        "image": { "url": format!("attachment://{filename}") }
+                                                                    }],
+                                                                    "attachments": [{ "id": 0, "filename": filename }]
+                                                                });
+                                                                let part = reqwest::multipart::Part::bytes(bytes).file_name(filename);
+                                                                let form = reqwest::multipart::Form::new().text("payload_json", payload.to_string()).part("files[0]", part);
+                                                                let _ = rest_client.patch(&patch_url).multipart(form).send().await;
+                                                            }
+                                                            Err(e) => send_err(e).await,
+                                                        }
+                                                    } else {
+                                                        send_err(format!("Failed parsing inspect payload for `{item_id}`.")).await;
+                                                    }
+                                                }
+                                                Ok(r) => {
+                                                    let txt = r.text().await.unwrap_or_default();
+                                                    send_err(format!("Item `{item_id}` not found or blocked by filter: {txt}")).await;
+                                                }
+                                                Err(e) => send_err(format!("Backend offline: {e}")).await,
+                                            }
+                                        }
+                                        "grant" => {
+                                            let target_user = opt_str(&sub_opts, "user").unwrap_or("ProjectR_OfflineUser");
+                                            let bundle = opt_str(&sub_opts, "bundle").unwrap_or("founders_ultimate");
+                                            let grant_url = format!("{http_base}/fortnite/api/game/v2/profile/{target_user}/dedicated_server/GrantStwExclusiveBundle");
+                                            let req = with_admin_secret(rest_client.post(&grant_url)).json(&json!({
+                                                "bundle": bundle,
+                                                "requested_by": invoker
+                                            }));
+                                            match req.send().await {
+                                                Ok(r) if r.status().is_success() => {
+                                                    let body: Value = r.json().await.unwrap_or_default();
+                                                    let cat_filter = match bundle {
+                                                        "founders_ultimate" | "founders_limited" => "founders",
+                                                        "platform_ps_xbox" | "battle_breakers" => "platform_promo",
+                                                        "starter_packs_all" => "starter_packs",
+                                                        _ => "event_mythics",
+                                                    };
+                                                    let list_resp: Value = match rest_client
+                                                        .get(format!("{http_base}/api/projectr/stw/exclusives?category={cat_filter}"))
+                                                        .send()
+                                                        .await
+                                                    {
+                                                        Ok(lr) => lr.json().await.unwrap_or_default(),
+                                                        Err(_) => Value::Null,
+                                                    };
+                                                    let items: Vec<locker_image::StwShowcaseItem> = serde_json::from_value(list_resp["items"].clone()).unwrap_or_default();
+                                                    let added = body["result"]["grantedCount"].as_u64().unwrap_or(items.len() as u64);
+                                                    let skipped = body["result"]["skippedDuplicates"].as_u64().unwrap_or(0);
+                                                    match locker_image::render_stw_exclusives_showcase_card(&rest_client, bundle, &items).await {
+                                                        Ok((bytes, filename, shown)) => {
+                                                            let payload = json!({
+                                                                "embeds": [{
+                                                                    "title": format!("STW Bundle Granted — {bundle}"),
+                                                                    "description": format!("**Account:** `{target_user}` | **Newly Granted:** `{added}` | **Duplicates Skipped:** `{skipped}` | **Shown:** `{shown}`\n**Evolution:** Starts Copper T1 -> Brightcore/Sunbeam PL 130 / Supercharged PL 144."),
+                                                                    "color": COLOR_GREEN,
+                                                                    "image": { "url": format!("attachment://{filename}") }
+                                                                }],
+                                                                "attachments": [{ "id": 0, "filename": filename }]
+                                                            });
+                                                            let part = reqwest::multipart::Part::bytes(bytes).file_name(filename);
+                                                            let form = reqwest::multipart::Form::new().text("payload_json", payload.to_string()).part("files[0]", part);
+                                                            let _ = rest_client.patch(&patch_url).multipart(form).send().await;
+                                                        }
+                                                        Err(e) => send_err(e).await,
+                                                    }
+                                                }
+                                                Ok(r) => {
+                                                    let txt = r.text().await.unwrap_or_default();
+                                                    send_err(format!("Grant failed: {txt}")).await;
+                                                }
+                                                Err(e) => send_err(format!("Backend offline: {e}")).await,
+                                            }
+                                        }
+                                        "max" => {
+                                            let include_modded = opt_bool(&sub_opts, "include_modded").unwrap_or(!is_online_progression);
+                                            let max_url = format!("{http_base}/api/projectr/stw/max_sandbox");
+                                            match with_admin_secret(rest_client.post(&max_url))
+                                                .json(&json!({ "includeModdedSandbox": include_modded }))
+                                                .send()
+                                                .await
+                                            {
+                                                Ok(r) if r.status().is_success() => {
+                                                    let body: Value = r.json().await.unwrap_or_default();
+                                                    let list_resp: Value = match rest_client
+                                                        .get(format!("{http_base}/api/projectr/stw/exclusives"))
+                                                        .send()
+                                                        .await
+                                                    {
+                                                        Ok(lr) => lr.json().await.unwrap_or_default(),
+                                                        Err(_) => Value::Null,
+                                                    };
+                                                    let items: Vec<locker_image::StwShowcaseItem> = serde_json::from_value(list_resp["items"].clone()).unwrap_or_default();
+                                                    let pl = body["powerLevel"].as_u64().unwrap_or(145);
+                                                    let squads = body["squadCount"].as_u64().unwrap_or(8);
+                                                    let mythics = body["mythicsCount"].as_u64().unwrap_or(5);
+                                                    match locker_image::render_stw_exclusives_showcase_card(&rest_client, "max_sandbox", &items).await {
+                                                        Ok((bytes, filename, _)) => {
+                                                            let payload = json!({
+                                                                "embeds": [{
+                                                                    "title": "STW Maxed — All Mythics, Founders & PL 145 Squads",
+                                                                    "description": format!("**Power Level:** `{pl}` | **Mythics:** `{mythics}/5` | **Survivor Squads:** `{squads} Squads (64 Survivors)`\n**Sandbox Modded:** `{}`", if include_modded { "Included (Offline/Sandbox only)" } else { "Excluded (Online Progression)" }),
+                                                                    "color": COLOR_GOLD,
+                                                                    "image": { "url": format!("attachment://{filename}") }
+                                                                }],
+                                                                "attachments": [{ "id": 0, "filename": filename }]
+                                                            });
+                                                            let part = reqwest::multipart::Part::bytes(bytes).file_name(filename);
+                                                            let form = reqwest::multipart::Form::new().text("payload_json", payload.to_string()).part("files[0]", part);
+                                                            let _ = rest_client.patch(&patch_url).multipart(form).send().await;
+                                                        }
+                                                        Err(e) => send_err(e).await,
+                                                    }
+                                                }
+                                                Ok(r) => {
+                                                    let txt = r.text().await.unwrap_or_default();
+                                                    send_err(format!("Max STW request rejected: {txt}")).await;
+                                                }
+                                                Err(e) => send_err(format!("Backend offline: {e}")).await,
+                                            }
+                                        }
+                                        "max-inventory" => {
+                                            let tier_mode = opt_str(&sub_opts, "tier").unwrap_or("auto_era_max");
+                                            let perk_mode = opt_str(&sub_opts, "perks").unwrap_or("standard_godroll");
+                                            let include_founders = opt_bool(&sub_opts, "founders").unwrap_or(true);
+                                            let url = format!("{http_base}/api/projectr/stw/max-inventory");
+                                            match with_admin_secret(rest_client.post(&url))
+                                                .json(&json!({
+                                                    "tierMode": tier_mode,
+                                                    "perkMode": perk_mode,
+                                                    "includeFounders": include_founders,
+                                                    "fillBackpack": true,
+                                                    "fillStorage": true
+                                                }))
+                                                .send()
+                                                .await
+                                            {
+                                                Ok(r) if r.status().is_success() => {
+                                                    let body: Value = r.json().await.unwrap_or_default();
+                                                    let acc_id = body["accountId"].as_str().unwrap_or("ProjectR_OfflineUser");
+                                                    let pl = body["powerLevel"].as_u64().unwrap_or(145);
+                                                    let item_pl = body["itemPowerLevel"].as_u64().unwrap_or(144);
+                                                    let bp = body["counts"]["backpackSlots"].as_u64().unwrap_or(0);
+                                                    let bp_cap = body["counts"]["backpackCap"].as_u64().unwrap_or(240);
+                                                    let st = body["counts"]["storageSlots"].as_u64().unwrap_or(0);
+                                                    let st_cap = body["counts"]["storageCap"].as_u64().unwrap_or(160);
+                                                    let card_url = format!("{http_base}/api/projectr/stw/summary-card/{acc_id}.png");
+                                                    if let Ok(img_resp) = rest_client.get(&card_url).send().await {
+                                                        if let Ok(bytes) = img_resp.bytes().await {
+                                                            let filename = format!("stw_max_{acc_id}.png");
+                                                            let payload = json!({
+                                                                "embeds": [{
+                                                                    "title": format!("STW Cross-Era Max — PL {pl} (Item PL {item_pl})"),
+                                                                    "description": format!("**Tier:** `{tier_mode}` | **Perks:** `{perk_mode}`\n**Backpack:** `{bp}/{bp_cap}` | **Storage:** `{st}/{st_cap}`\n**Isolation:** Online Progression 403 locked • Zero TBD/dupes/pink-PH icons."),
+                                                                    "color": COLOR_GOLD,
+                                                                    "image": { "url": format!("attachment://{filename}") }
+                                                                }],
+                                                                "attachments": [{ "id": 0, "filename": filename }]
+                                                            });
+                                                            let part = reqwest::multipart::Part::bytes(bytes.to_vec()).file_name(filename);
+                                                            let form = reqwest::multipart::Form::new().text("payload_json", payload.to_string()).part("files[0]", part);
+                                                            let _ = rest_client.patch(&patch_url).multipart(form).send().await;
+                                                        } else {
+                                                            send_err("Failed reading 1920x1080 STW summary PNG bytes.".to_string()).await;
+                                                        }
+                                                    } else {
+                                                        send_err("Failed fetching 1920x1080 STW summary PNG card.".to_string()).await;
+                                                    }
+                                                }
+                                                Ok(r) => {
+                                                    let txt = r.text().await.unwrap_or_default();
+                                                    send_err(format!("STW max-inventory rejected: {txt}")).await;
+                                                }
+                                                Err(e) => send_err(format!("Backend offline: {e}")).await,
+                                            }
+                                        }
+                                        "drop-pack" => {
+                                            let preset = opt_str(&sub_opts, "preset").unwrap_or("all");
+                                            let url = format!("{http_base}/api/projectr/stw/drop-pack");
+                                            match with_admin_secret(rest_client.post(&url))
+                                                .json(&json!({ "preset": preset }))
+                                                .send()
+                                                .await
+                                            {
+                                                Ok(r) if r.status().is_success() => {
+                                                    let body: Value = r.json().await.unwrap_or_default();
+                                                    let bp = body["backpackSlots"].as_u64().unwrap_or(0);
+                                                    let bp_cap = body["backpackCap"].as_u64().unwrap_or(240);
+                                                    let card_url = format!("{http_base}/api/projectr/stw/summary-card/ProjectR_OfflineUser.png");
+                                                    if let Ok(img_resp) = rest_client.get(&card_url).send().await {
+                                                        if let Ok(bytes) = img_resp.bytes().await {
+                                                            let filename = format!("stw_drop_{preset}.png");
+                                                            let payload = json!({
+                                                                "embeds": [{
+                                                                    "title": format!("STW Drop Pack Filled — {}", preset.to_uppercase()),
+                                                                    "description": format!("**Backpack Slots:** `{bp}/{bp_cap}` (`theater0`)"),
+                                                                    "color": COLOR_GREEN,
+                                                                    "image": { "url": format!("attachment://{filename}") }
+                                                                }],
+                                                                "attachments": [{ "id": 0, "filename": filename }]
+                                                            });
+                                                            let part = reqwest::multipart::Part::bytes(bytes.to_vec()).file_name(filename);
+                                                            let form = reqwest::multipart::Form::new().text("payload_json", payload.to_string()).part("files[0]", part);
+                                                            let _ = rest_client.patch(&patch_url).multipart(form).send().await;
+                                                        }
+                                                    }
+                                                }
+                                                Ok(r) => {
+                                                    let txt = r.text().await.unwrap_or_default();
+                                                    send_err(format!("STW drop-pack rejected: {txt}")).await;
+                                                }
+                                                Err(e) => send_err(format!("Backend offline: {e}")).await,
+                                            }
+                                        }
+                                        _ => {
+                                            let cat = opt_str(&sub_opts, "category").unwrap_or("");
+                                            let list_url = if cat.is_empty() {
+                                                format!("{http_base}/api/projectr/stw/exclusives")
+                                            } else {
+                                                format!("{http_base}/api/projectr/stw/exclusives?category={cat}")
+                                            };
+                                            match rest_client.get(&list_url).send().await {
+                                                Ok(r) if r.status().is_success() => {
+                                                    let body: Value = r.json().await.unwrap_or_default();
+                                                    let items: Vec<locker_image::StwShowcaseItem> = serde_json::from_value(body["items"].clone()).unwrap_or_default();
+                                                    let total = items.len();
+                                                    let preview: String = items
+                                                        .iter()
+                                                        .take(12)
+                                                        .map(|i| format!("• **{}** (`{}`)", i.name, i.template_id))
+                                                        .collect::<Vec<_>>()
+                                                        .join("\n");
+                                                    match locker_image::render_stw_exclusives_showcase_card(&rest_client, if cat.is_empty() { "all" } else { cat }, &items).await {
+                                                        Ok((bytes, filename, _)) => {
+                                                            let payload = json!({
+                                                                "embeds": [{
+                                                                    "title": format!("Save the World Rare & Exclusive Catalog ({total} verified items)"),
+                                                                    "description": format!("{preview}\n*Zero `DevOnly` / unreleased assets included.*"),
+                                                                    "color": COLOR_BLUE,
+                                                                    "image": { "url": format!("attachment://{filename}") }
+                                                                }],
+                                                                "attachments": [{ "id": 0, "filename": filename }]
+                                                            });
+                                                            let part = reqwest::multipart::Part::bytes(bytes).file_name(filename);
+                                                            let form = reqwest::multipart::Form::new().text("payload_json", payload.to_string()).part("files[0]", part);
+                                                            let _ = rest_client.patch(&patch_url).multipart(form).send().await;
+                                                        }
+                                                        Err(e) => send_err(e).await,
+                                                    }
+                                                }
+                                                Ok(r) => {
+                                                    let txt = r.text().await.unwrap_or_default();
+                                                    send_err(format!("Catalog list error: {txt}")).await;
+                                                }
+                                                Err(e) => send_err(format!("Backend offline: {e}")).await,
+                                            }
+                                        }
+                                    }
                                     return;
                                 }
 

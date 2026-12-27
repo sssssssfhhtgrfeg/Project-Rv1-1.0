@@ -1,130 +1,113 @@
-# 🎮 Project R — `V3.0.0` (Dataminer & Showcase Suite)
+# Project R — `V3.0.0`
 
-**Jump back through every era of Fortnite — solo offline or on your private LAN, powered by Rust, C++20, and a sleek cross-platform suite.**
+**Jump back through every era of Fortnite — solo offline or on your private LAN, powered by Rust, C++20, and a Node/React web portal.**
 
 **Links:** [Online Site (GitHub Pages)](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/) · [Discord Server](https://discord.gg/EU5dTS8aTf) · [GitHub Repository](https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0)
 
-> **Discord login:** Discord sign-in runs on the local portal (`bun run dev` / `npm run dev` on port 3000). The static GitHub Pages site has no backend, so it cannot log in.
+> **Discord login:** Discord sign-in runs on the local portal (`npm run dev` on port 3000). The static GitHub Pages site has no backend, so it cannot log in.
 
 ![Release](https://img.shields.io/badge/Release-V3.0.0-ff6b35?style=for-the-badge)
-![Build](https://img.shields.io/badge/Build-2026.03.00-2563eb?style=for-the-badge)
 ![Rust](https://img.shields.io/badge/Rust-Workspace-dea584?style=for-the-badge&logo=rust&logoColor=white)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599c?style=for-the-badge&logo=cplusplus&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-React_Portal-3178c6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Platforms](https://img.shields.io/badge/Platforms-Win%20%7C%20Mac%20%7C%20Linux%20%7C%20Chromebook%20%7C%20LAN%20Bridge-10b981?style=for-the-badge)
 
+---
 
-> [!TIP]
-> **New in `V3.0.0` (The Dataminer & Showcase Suite):** Complete Unreal Engine container indexing (`OT1` to `v44.10+`), live AES keyring hot-reloading (`config/aes_keyring.json`), adaptive `.pak`/`.utoc` asset diffing with Markdown/CSV export, calendar event trigger engine (`/fortnite/api/calendar/v1/timeline`), C++20 SEH-safe reflection spawner (`!give`, `!skin`, `!emote`, `!event`, `!freeze`, `!freecam`, `!god`), cross-platform Python patch watcher (`scripts/watch_new_season.py`), and dedicated **Dataminer Studio** web portal tab!
+## What's Inside
+
+- **Battle Royale Locker Checker (`server/lockerChecker.ts`, `src/components/LockerCheckerPanel.tsx`):** Generates full released-only PNG locker collages covering Outfits, Back Blings, Pickaxes, Gliders, Contrails, Emotes, **Sprays**, **Emoticons**, **Toys**, Wraps, Kicks, Sidekicks (Companions & Pets), **Vehicles** (Car Bodies, Decals, Wheels, Rocket Boosts, Drift Trails), **Festival Instruments** (Guitars, Basses, Drums, Microphones, Keytars), **Festival Auras**, **Jam Tracks**, LEGO, Fall Guys, Chapter 6–8 Sprites, Music Packs, Loading Screens, Banners, and Exclusives.
+- **Pink `"PH"` Placeholder Icon Removal (`server/phIconDetector.ts`):** Automatically detects and **completely cuts** any item whose icon URL matches placeholder tokens (`t_placeholder`, `placeholder_item`, `missing_icon`, `t_icon_ph`, `_ph_`) or whose rendered PNG has Epic's hot-pink/magenta background with white `"PH"` lettering — scanning both disk-cached and freshly fetched icons so placeholder items never appear in tiles, section counts, or totals.
+- **Save the World (STW) Armory & Exclusive Catalog (`server/stwLockerChecker.ts`, `server/stwExclusives.ts`):** Released-only STW catalog & collage renderer covering Founder's Pack tiers (`Standard` through `Ultimate` including Nocturno, Drumroll, Deconstructor, Quickshot, Blazing Masamune, Revolt, Heroes, Defenders & cross-mode BR grants), Platform/Promotional exclusives (PS+, Xbox, Twitch Prime, Battle Breakers), Starter Packs, Birthday Brigade, and all 5 Storm King Mythics.
+- **All-in-One Cross-Era STW Max Inventory & Modded Perks (`server/stwCrossEraMax.ts`, `project-r-backend/src/stw/`, `src/components/StwMaxArmoryPanel.tsx`):**
+  - Cross-era build compatibility from **`Cert-CL-3532353` (Early Access / Chapter 1) through `v44.10+` (UE5)** with automatic era caps (Pre-Recombobulator Skill/Research Tree for `Cert-CL-3532353`–`v4.10`, Hero Loadouts & PL 130/131 for `v4.20`–`v13.10`, Ventures 50 / Superchargers / Account PL 145 / Item PL 144 for `v13.20`–`v44.10+`).
+  - Strict released-only filtering (zero `TBD`, unreleased, dev/test, NPC/husk/boss/mistmonster, empty names, or pink `"PH"` placeholders).
+  - Canonical deduplication (`<= 1` Sunbeam + `1` Brightcore schematic for branching T4/T5 Ranged & Melee; `1` canonical copy for Traps, Heroes, Survivors, Defenders & Gadgets) with **deterministic UUIDv5 GUIDs** (`NAMESPACE_STW`) for 100% idempotent re-runs and isolated Collection Book profiles (`cb:` prefix in `collection_book_schematics0` & `collection_book_people0`).
+  - Slot-capped Backpack (`<= 240` slots in `theater0`) & Storage (`<= 160` slots in `outpost0`) filled with `999` stacks of T1–T5 crafting materials and `5,000` Wood/Stone/Metal.
+  - **1920×1080 Composite PNG Summary Card** (`GET /api/projectr/stw/summary-card/:accountId.png`) and live preview/download in the portal UI.
+  - **Strict Sandbox / Online Progression Isolation:** Applying STW max locks out Online Progression commits (`match_reward`, `gameplay_progress`, `POST /api/projectr/online-progression/commit`) with **HTTP `403`** until STW inventory is reset.
+- **Adaptive `.pak`/`.utoc` Asset Diff Scanner & Dataminer Studio:** Hardware-tier detection, container indexing against `asset_baseline.json`, JSON/Markdown/CSV diff export, dynamic AES keyring hot-reloading (`config/aes_keyring.json`, `scripts/watch_new_season.py`), and calendar event simulation (`/fortnite/api/calendar/v1/timeline`).
+- **C++20 SEH-Safe Reflection & STW Gameserver Hooks:** Showcase spawner (`!give`, `!skin`, `!emote`, `!event`, `!freeze`, `!freecam`, `!god`, `!dump`), multi-perk `AFortPickup` replication (clamping UE4 legacy builds to PL 130 and UE5 builds to PL 144 while preserving perk arrays), and Sandbox-only **`!stwmax`** (`240` slot cap) and **`!dropmodded`** chat commands.
+- **Offline Single-Player & Private LAN Vaults:** Isolated `redb 2.1` vaults (`offline_vault.redb` vs. `online_vault.redb`) keep solo changes separate from private LAN lobbies. No live Epic connection.
+- **Discord Companion Bot & Slash Commands:** `/status`, `/stats`, `/shop`, `/locker`, `/stw-exclusives` (`list`, `inspect`, `grant`, `max`, **`max-inventory`**, **`drop-pack`**), `/bot`, `/preset`, and `/season`.
+- **Lobby Bots (Local Backend):** **Lobby Bots (Local)** portal tab, `/bot` Discord command group, virtual bots, local party engine, presets, and an AES-256-GCM vault in `ProjectR_Data/lobby_bots.sqlite`. Local backend and local XMPP only.
 
 ---
 
-## ✨ What's Inside (V3.0.0 Dataminer & Showcase Suite)
+## Save the World Max Inventory & Locker API
 
-- **🔍 Adaptive `.pak`/`.utoc` Asset Diff Scanner:** Automatically detects system hardware tiers (Low-Spec 256MB streamed chunking, Mid-Range Rayon parallel indexing, and Workstation `mmap`), scans installed Fortnite container catalogs, compares assets against baseline (`asset_baseline.json`), and exposes rich JSON, Markdown, and CSV diff reports.
-- **🔑 Dynamic AES Keyring & Watcher:** Hot-reload master and per-pak GUID AES keys without restarting the server or client (`POST /api/admin/aes/reload`), complete with background file stabilization guards via `scripts/watch_new_season.py`.
-- **📅 Calendar Event & Timeline Simulator:** Toggle live events (`Event_TheEnd_BlackHole`, `Event_Device_Doomsday`, `Event_Galactus_NexusWar`, `Event_BigBang_Multiverse`, `Event_Winterfest_Blizzard`) and playlist overrides directly into `/fortnite/api/calendar/v1/timeline`.
-- **🔥 C++20 SEH-Safe Reflection Showcase Engine:** Instant in-game spawner (`!give`, `!skin`, `!emote`, `!event`, `!freeze`, `!freecam`, `!god`, `!dump`) backed by `GUObjectArray` reflection and exception-safe memory validation inside `ProjectR_GS.dll`.
-- **🕹️ Offline Single-Player & Online Multiplayer (Private LAN) for Older Builds:** Older builds (`OT1` to `v44.10`) run solo offline on `127.0.0.1` or as online multiplayer on your own private LAN. Set the host IPv4 in the portal or dev site, and the backend plus XMPP bridge listen for your squad. Isolated `redb 2.1` vaults (`offline_vault.redb` vs. `online_vault.redb`) keep solo changes apart from shared lobbies. No live Epic connection.
-- **🤖 Discord Companion Bot & Web Portal:** Rich Presence, `/status`, `/stats`, `/shop`, `/locker`, `/stw`, and the V3.0.0 **Dataminer & Showcase Studio** tab.
-- **🦾 Lobby Bots (Local Backend):** **Lobby Bots (Local)** portal tab, `/bot` Discord command group, virtual bots, local party engine, presets, and an AES-256-GCM device-auth vault in `ProjectR_Data/lobby_bots.sqlite`. Local backend and local XMPP only.
-
----
-
-## 🖥️ Dev Site (`public/devsite/`)
-
-The static **Dev Site** lives in `public/devsite/` and ships with the Pages build at `https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/devsite/`.
-
-* **Hero intro video:** `media/intro.mp4` starts from the first frame on every page load (muted loop), and the **Replay intro** button restarts it at any time.
-* **Modes:** pick **Offline Single Player** or **Online Multiplayer (Private LAN)** for older builds and set the private LAN host IPv4.
-* **Portal Sync preview:** the four creator toggles, progression mode, V-Bucks, build version, and creator code save in the browser (`localStorage`) and show the exact JSON to copy into the local portal.
-* **Showcase:** real `.png` cosmetic renders with rarity frames and PNG downloads.
-* **Lobby Bots, features, download steps, and FAQ:** the full Project R feature set in one page.
-* **Discord linking:** sign-in needs the local portal (`npm run dev` on port 3000). The static page cannot log in; it saves settings in the browser instead.
-
-To deploy the site to Freebuff Sites, keep `index.html`, `site.css`, `site.js`, and `media/` in `devsite-deploy/public/`, add a `worker.mjs` that serves `env.ASSETS`, and point the manifest at it.
+| Endpoint | Method | Purpose |
+| --- | --- | --- |
+| `/api/projectr/stw/status` | `GET` | Read current STW max state, tier/perk mode, PL, counts, and isolation lock |
+| `/api/projectr/stw/max-inventory` | `POST` | Apply cross-era STW max (`tierMode`, `perkMode`, `includeFounders`, `fillBackpack`, `fillStorage`) |
+| `/api/projectr/stw/reset-inventory` | `POST` | Reset STW max state and clear the Online Progression `403` guard |
+| `/api/projectr/stw/drop-pack` | `POST` | Fill Backpack (`<= 240` slots) with preset (`all`, `msk`, `founders`, `traps`) |
+| `/api/projectr/stw/summary-card/:accountId.png` | `GET` | Render and return the composite `1920×1080` PNG summary card |
+| `/api/projectr/online-progression/commit` | `POST` | Guarded Online Progression commit (returns `403` while STW max is active) |
+| `/api/stw/locker/cache-status`, `/cache-warm`, `/render` | `GET` / `POST` | STW armory icon cache & collage renderer (excludes dupes, TBD & pink `PH` icons) |
+| `/api/stw/exclusives/list`, `/inspect/:itemId`, `/grant`, `/max-sandbox`, `/render` | `GET` / `POST` | Verified retail STW exclusives browser, bundle grants & showcase card renderer |
+| `/api/locker/cache-status`, `/cache-warm`, `/render` | `GET` / `POST` | BR locker collage renderer (all categories, zero unreleased or pink `PH` icons) |
 
 ---
 
-## 🎛️ Portal Sync (Site → Vault → Launcher → Backend → Hook → Gameserver)
+## Portal Sync (Site → Vault → Launcher → Backend → Hook → Gameserver)
 
-Four creator toggles are shared by the web site, the launcher, the Rust backend, the hook and the gameserver:
+Four creator toggles are shared by the web site, the launcher, the Rust backend, the hook, and the gameserver:
 
 | Toggle | `portal_vault.json` key | Where it applies |
 | --- | --- | --- |
 | Disable Marks (Clean HUD) | `disableMarks` | Gameserver reflection on the local player (`bShowPlayerMarks` / `bShowMarks` / `bShowDevMarks`, best effort) |
 | Classic Emote Wheel | `classicEmoteWheel` | Gameserver reflection on the local controller (`bUseClassicEmoteWheel` / `SetUseClassicEmoteWheel`, best effort) |
-| Victory Crowns | `victoryCrowns` (0–99999) | Backend profile `athena.stats.attributes.crown_wins` + `common_core.stats.attributes.victory_crowns`; gameserver reflection (`crown_wins` / `SetVictoryCrowns`) |
-| Ranked Rank | `rankedRank` (max 32 chars) | Backend profile `ranked_rank` / `ranked_tier`; gameserver reflection (`ranked_placement` / `SetRankedTier`, best effort) |
-
-### 1. Configure via the Web Site
-* Open the **Online Site** or **Offline Portal** and go to the **Portal Sync** tab.
-* Toggle **Progression Mode** vs **Unlock All**, set V-Bucks, pick a curated preset, choose a build version (`OT1 – v44.10`), and set the four creator toggles.
-* Saving the toggles writes `ProjectR_Data/portal_vault.json` and forwards them to the local backend with `POST /api/projectr/portal/sync` (best effort).
-
-### 2. Configure via the Launcher
-* Use the desktop **ProjectR-Launcher** → **Portal & Hybrid Sync** tab.
-* **Pull from Portal** reads `/api/vault` (fallback: `ProjectR_Data/portal_vault.json`). **Push to Portal** posts the same toggles to the web portal.
-* **Sync to Local Backend** writes `portal_vault.json`, posts the four toggles to `POST /api/projectr/portal/sync`, and syncs mode, V-Bucks, season and equipped items.
-* At launch the launcher also passes `PROJECTR_PORTAL_SYNC_JSON` to the client process.
-
-### 3. Backend, Hook and Gameserver
-* **Rust backend (`ProjectR-Backend`):** stores the toggles in `AccountVault.portal_sync` (redb), writes them into the `athena` / `common_core` profile attributes served by `QueryProfile`, and exposes `GET`/`POST /api/projectr/portal/sync` (POST requires `X-ProjectR-Admin-Secret` when `PROJECTR_ADMIN_SECRET` is set).
-* **Hook (`ProjectR_Hook.dll`):** reads `PROJECTR_PORTAL_SYNC_JSON` → `ProjectR_Data/portal_vault.json` → defaults and exports `ProjectR_Hook_GetPortalSyncJson` and `ProjectR_Hook_RefreshPortalSync`.
-* **Gameserver (`ProjectR_GS.dll`):** reads env → hook export → `portal_vault.json` → defaults at match start and player possession, applies the toggles through UE reflection, and exports `ProjectR_GS_ApplyPortalSync` and `ProjectR_GS_GetPortalSyncReportJson`.
-
-### 4. Configure via Discord
-* `/preset id:preset_1` — loads the #1 Rarest Black, Gold & Cosmic preset into the local vault.
-* `/launcher-hybrid action:launch` — the launcher opens the local offline session (loopback only).
-* `/season version:44.10` — switches the active build version.
+| Victory Crowns | `victoryCrowns` (0–99999) | Backend profile `athena.stats.attributes.crown_wins` + `common_core.stats.attributes.victory_crowns`; gameserver reflection |
+| Ranked Rank | `rankedRank` (max 32 chars) | Backend profile `ranked_rank` / `ranked_tier`; gameserver reflection (best effort) |
 
 ---
 
-## 🧪 Local Emote Path (Offline / Creative Only)
-* The gameserver initializes the AbilitySystemComponent (`InitializeAbilitySystem`) before applying a loadout or playing an emote.
-* Emotes are sent with the proper UE parameter structs: `ServerPlayEmoteItem(FortItemDefinition* EmoteAsset, float RandomNumber)` and, as a fallback, `PlayEmoteItem(FortItemDefinition* EmoteAsset)`.
-* The old code passed the emote asset pointer as the params buffer. UE then read the asset object as the asset pointer and played nothing.
+## Static Dev Site (`public/devsite/`)
+
+The static **Dev Site** lives in `public/devsite/` and ships with the Pages build at `https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/devsite/`.
+
+- **Hero intro video:** `media/intro.mp4` plays muted on load with a **Replay intro** control.
+- **Modes & Portal Sync preview:** pick **Offline Single Player** or **Online Multiplayer (Private LAN)** and preview/copy `portal_vault.json` settings saved in `localStorage`.
+- **Showcase, Lobby Bots, downloads & FAQ:** static overview with PNG cosmetic renders. Discord sign-in still requires the local portal (`npm run dev` on port 3000).
 
 ---
 
-## 🦾 Lobby Bots (Local Backend Only)
-
-`ProjectR-LobbyBot` adds local lobby bots to the portal and the backend.
+## Lobby Bots (Local Backend Only)
 
 | Piece | Path | What it does |
 | --- | --- | --- |
 | Backend module | `project-r-backend/src/lobby_bot.rs` | Virtual bot accounts, Tokio worker pool, local party engine, chat commands, presets, AES-256-GCM vault, REST API and `WS /ws/lobby-bots` |
 | SQLite store | `ProjectR_Data/lobby_bots.sqlite` | Isolated tables `lobby_bots`, `bot_device_auth_vault`, `bot_presets` (+ `lobby_bot_migrations`). Player vaults are never touched |
 | Portal proxy | `server/lobbyBotsProxy.ts` | Same-origin `/api/lobby-bots/*` and `/api/assets/png/*` passthrough to the local backend |
-| Portal page | `src/components/LobbyBotManagerPanel.tsx` | **Lobby Bots (Local)** tab: spawn modal, vault drawer, fleet cards, locker and style customizer, JSON presets, party chat |
-| Discord commands | `server/lobbyBotDiscord.ts`, `server.ts` | `/bot spawn`, `link`, `unlink`, `stop`, `status`, `skin`, `backbling`, `pickaxe`, `emote`, `kicks`, `style`, `party`, `mode`, `whitelist`, `chat`, plus `[Ready Up]`, `[Stop Emote]`, `[Randomize Flex]`, `[Leave Party]` buttons |
+| Portal page | `src/components/LobbyBotManagerPanel.tsx` | **Lobby Bots (Local)** tab: spawn modal, vault drawer, fleet cards, locker/style customizer, JSON presets, party chat |
+| Discord commands | `server/lobbyBotDiscord.ts`, `server.ts` | `/bot spawn`, `link`, `unlink`, `stop`, `status`, `skin`, `backbling`, `pickaxe`, `emote`, `kicks`, `style`, `party`, `mode`, `whitelist`, `chat`, plus interactive buttons |
 
-**What bots can do:** spawn virtual accounts (`bot_<short>@projectr.local`) with zero setup; join, ready, unready, promote, kick and leave local parties; auto-accept friend requests and party invites (with whitelist); leave the party at match launch in `bot_lobby` mode; set the private-server playlist and AI fill; change cosmetics by name, bare id or template id; set level, crown wins and platform badge; save and share JSON presets; and answer party chat commands.
-
-**Party chat / whisper commands:** `!skin`, `!emote`, `!stopemote`, `!backpack`, `!pickaxe`, `!kicks`, `!wrap`, `!level`, `!crowns`, `!platform`, `!ready`, `!unready`, `!leave`, `!promote`, `!kick`, `!playlist`, `!preset save|load`, `!help`.
-
-**REST API (`:3553` admin / proxied on the portal as `/api/lobby-bots`):**
-- `GET /api/lobby-bots`, `GET /api/lobby-bots/catalog`, `GET|POST /api/lobby-bots/presets`
-- `POST /api/lobby-bots/spawn`, `POST /api/lobby-bots/:id/stop`, `POST /api/lobby-bots/:id/resume`, `DELETE /api/lobby-bots/:id`
-- `PATCH /api/lobby-bots/:id/cosmetics`, `PATCH /api/lobby-bots/:id/settings`, `POST /api/lobby-bots/:id/party/action`, `POST /api/lobby-bots/:id/events`, `POST /api/lobby-bots/:id/chat`
-- `POST /api/lobby-bots/vault/link`, `GET /api/lobby-bots/vault`, `DELETE /api/lobby-bots/vault/:id`
-- `GET /ws/lobby-bots` (WebSocket snapshot stream)
-
-**Backend environment variables:**
-- `LOBBY_BOT_VAULT_KEY` — 32 random bytes as 64 hex characters (`openssl rand -hex 32`) or base64. It unlocks the AES-256-GCM vault. Without it, vault linking stays locked.
-- `LOBBY_BOT_EPIC_CLIENT_ID` / `LOBBY_BOT_EPIC_CLIENT_SECRET` — optional OAuth client that allows the `device_auth` grant. The backend calls Epic's standard token endpoint once to validate a linked account and never stores the token.
-- `PROJECTR_ADMIN_SECRET` — optional shared secret for the loopback admin API. Set the same value for the backend and the portal so the proxy sends `X-ProjectR-Admin-Secret`.
-
-**How to change bot behavior:** change values live in the **Lobby Bots (Local)** tab or with `/bot ...` in Discord. For code changes, edit `project-r-backend/src/lobby_bot.rs` (settings, automation, chat commands, catalog) or `src/components/LobbyBotManagerPanel.tsx` (UI).
-
-**Limits:** bots exist on the local backend, the local XMPP bridge (`:3552`) and the dashboard only. Linked device-auth entries are stored encrypted but are not used to connect to Epic's live XMPP or live parties. The offline client has no friend or party roster service, so bots show up in the dashboard, local party engine and local XMPP presence, not as retail Fortnite friends.
+**Environment variables:**
+- `LOBBY_BOT_VAULT_KEY` — 32 random bytes (64 hex chars or base64) for AES-256-GCM device-auth encryption.
+- `LOBBY_BOT_EPIC_CLIENT_ID` / `LOBBY_BOT_EPIC_CLIENT_SECRET` — optional OAuth client for validating `device_auth` grants.
+- `PROJECTR_ADMIN_SECRET` — optional shared secret sent via `X-ProjectR-Admin-Secret`.
 
 ---
 
-## 🚫 Scope and Limits (No List)
-1. **No hybrid launcher / no live bypass:** There is no `ProjectR-Hybrid-Launcher.exe`, no OpenSSL pinning bypass, and no "kick-bypass" handshake. The desktop launcher is `ProjectR-Launcher`, and it starts offline / loopback sessions.
-2. **No live retail crossplay:** There is no live Epic XMPP party, no "Switch 2 / console crossplay", and no live-server traffic splitting. `project-r-hook` redirects Epic/XMPP/EAC hosts to `127.0.0.1` (or your private LAN host) for offline / private sessions only.
-3. **No live bytecode injection:** Emotes run through local UE reflection in `ProjectR_GS.dll` (`InitializeAbilitySystem` + `ServerPlayEmoteItem` / `PlayEmoteItem`). There is no synthetic montage bytecode injection, and nothing is sent to Epic's live UEFN servers.
-4. **No guarantee on client HUD hooks:** The four toggles are synced end-to-end (site → vault → launcher → backend → hook → gameserver) and the backend profile values are deterministic. The reflection names used for Disable Marks, Classic Emote Wheel and the Ranked display are best effort per game build; the gameserver reports each one in `ProjectR_GS_GetPortalSyncReportJson`.
-5. **No pre-built binaries here:** This repository does not ship built `ProjectR-Launcher.exe`, `ProjectR-Backend.exe`, `ProjectR_Hook.dll` or `ProjectR_GS.dll` from this change. Build them with `.github/workflows/build_release.yml` or locally (`cargo build --release`, MSVC `project-r-gameserver.sln`).
-6. **No live Epic lobby bots:** `/bot`, the **Lobby Bots (Local)** tab and the REST API run bots on the local backend and local XMPP bridge only. Linked device-auth entries stay encrypted in SQLite and are never used to join Epic's live XMPP, live parties or live matchmaking. Nothing changes what live players see, and there is no anti-cheat bypass.
+## Running Locally (Web Portal)
+
+```bash
+npm install
+npm run dev    # Runs Express + Vite portal on http://localhost:3000
+npm run lint   # TypeScript type-check (tsc --noEmit)
+npm run build  # Production Vite build
+```
+
+Rust and C++20 components are built separately with Cargo / CMake / MSVC (`project-r-gameserver.sln`) or `.github/workflows/build_release.yml`.
+
+---
+
+## Scope & Limits
+
+1. **No unreleased, `TBD`, dev/test, duplicate, or pink `"PH"` placeholder items:** Both BR locker and STW armory pipelines strictly exclude unreleased, `TBD`, dev/test, NPC/husk/boss assets, duplicate entries, and items carrying Epic's hot-pink `"PH"` placeholder icon.
+2. **Strict Sandbox isolation:** Legacy dual-element and modded 6x STW perks stay isolated to Offline / Sandbox mode; once STW max is applied, Online Progression commits are blocked with HTTP `403` until reset.
+3. **No live Epic bypass or live crossplay:** `project-r-hook` redirects Epic/XMPP/EAC hosts to `127.0.0.1` or your private LAN host for offline / private sessions only. There is no OpenSSL pinning bypass, anti-cheat bypass, or live retail party/crossplay connection.
+4. **No live bytecode injection:** Emotes and showcase commands run through local UE reflection in `ProjectR_GS.dll` (`InitializeAbilitySystem` + `ServerPlayEmoteItem` / `PlayEmoteItem`).
+5. **No pre-built binaries committed here:** Compile `ProjectR-Launcher`, `ProjectR-Backend`, `ProjectR_Hook.dll`, and `ProjectR_GS.dll` locally or via `.github/workflows/build_release.yml`.
+6. **Local-only Lobby Bots:** `/bot` and the **Lobby Bots (Local)** tab run on the local backend and local XMPP bridge (`:3552`) only.

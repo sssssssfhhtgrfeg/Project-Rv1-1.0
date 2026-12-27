@@ -520,12 +520,20 @@ pub fn build_default_vault(
                     }
                 })
             }
-            McpProfileId::Outpost => {
+            McpProfileId::Outpost | McpProfileId::Outpost0 => {
                 json!({
                     "attributes": {
                         "storm_shield_level": 10,
                         "twine_peaks_ssd": 10,
-                        "storage_slots": 240
+                        "storage_slots": 160
+                    }
+                })
+            }
+            McpProfileId::CollectionBookSchematics0 | McpProfileId::CollectionBookPeople0 => {
+                json!({
+                    "attributes": {
+                        "collection_book_level": 0,
+                        "max_level_rewards_unlocked": false
                     }
                 })
             }
@@ -650,6 +658,10 @@ pub fn build_default_vault(
         },
         stw_power_level: 145,
         stw_twine_peaks_unlocked: true,
+        stw_max_applied: false,
+        stw_tier_mode: "auto_era_max".to_string(),
+        stw_perk_mode: "standard_godroll".to_string(),
+        stw_include_founders: true,
         profiles,
         locker_v4_loadouts,
         active_locker_v4_id: default_loadout_id,

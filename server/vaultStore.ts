@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { StwCrossEraProfileSnapshot, StwPerkMode, StwTierMode } from './stwCrossEraMax.ts';
 
 export type SpriteMasteryStatus = 'uncollected' | 'collected' | 'fully_mastered';
 
@@ -70,6 +71,38 @@ export interface PlayerCareerStats {
   creativeMinutes: number;
 }
 
+export interface StwMaxProfileState {
+  founderTier: string;
+  powerLevel: number;
+  fortStats: {
+    fortitude: number;
+    offense: number;
+    resistance: number;
+    tech: number;
+    total: number;
+  };
+  researchLevel: number;
+  venturesLevel: number;
+  commanderLoadoutHero: string;
+  survivorSquads: Array<{
+    squadId: string;
+    leadTemplateId: string;
+    personality: string;
+    membersCount: number;
+    leadLevel: number;
+  }>;
+  moddedSandboxWeapons: Array<{
+    templateId: string;
+    name: string;
+    powerLevel: number;
+    perks: string[];
+    elementMode: string;
+    quantity: number;
+  }>;
+  inventoryResources: Record<string, number>;
+  updatedAt: string;
+}
+
 export interface PortalVaultState {
   accountId: string;
   displayName: string;
@@ -83,6 +116,12 @@ export interface PortalVaultState {
   scratched8BallPercent: number;
   stwPowerLevel: number;
   stwTwinePeaksUnlocked: boolean;
+  stwMaxProfile?: StwMaxProfileState;
+  stwMaxApplied?: boolean;
+  stwTierMode?: StwTierMode;
+  stwPerkMode?: StwPerkMode;
+  stwIncludeFounders?: boolean;
+  stwCrossEraSnapshot?: StwCrossEraProfileSnapshot;
   targetDevice: string;
   lanHostIp: string;
   playlistId: string;

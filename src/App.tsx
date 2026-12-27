@@ -30,6 +30,7 @@ import { DataminerStudioPanel } from './components/DataminerStudioPanel';
 import { DevCommandCenter } from './components/DevCommandCenter';
 import { HybridDevHubPanel } from './components/HybridDevHubPanel';
 import { LobbyBotManagerPanel } from './components/LobbyBotManagerPanel';
+import { StwHubPanel } from './components/StwHubPanel';
 import { canonicalizeTemplateId, isCosmeticOwned, isTemplateIdMatch } from './lib/templateId';
 import {
   PROJECT_SITES,
@@ -569,7 +570,7 @@ const CATEGORY_TO_SLOT: Partial<Record<string, keyof EquippedLoadout>> = {
   Sprite: 'sprite',
 };
 
-type ActiveView = 'download' | 'hybrid-dev' | 'lobby-bots' | 'locker-stats' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
+type ActiveView = 'download' | 'hybrid-dev' | 'lobby-bots' | 'locker-stats' | 'stw' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
 type CommandCategoryFilter = 'All' | SlashCommandSpec['category'];
 type LockerCategoryFilter =
   | 'All'
@@ -808,7 +809,7 @@ export default function App() {
   }, [loadStatus, loadVault]);
 
   useEffect(() => {
-    if (activeView !== 'locker-stats' && activeView !== 'dataminer' && activeView !== 'hybrid-dev') return;
+    if (activeView !== 'locker-stats' && activeView !== 'stw' && activeView !== 'dataminer' && activeView !== 'hybrid-dev') return;
     const id = window.setInterval(() => {
       void loadVault();
     }, 10000);
@@ -1327,6 +1328,18 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveView('stw')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                activeView === 'stw'
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                  : 'text-amber-400 hover:text-amber-200 hover:bg-amber-950/40'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0 text-amber-400" />
+              <span className="truncate">Save the World</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveView('bot-linking')}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
                 activeView === 'bot-linking'
@@ -1449,6 +1462,8 @@ export default function App() {
                     ? 'Lobby Bot Manager (Local Backend)'
                   : activeView === 'locker-stats'
                     ? 'Locker, Career Stats & Item Shop (Syncs Without Game Open)'
+                  : activeView === 'stw'
+                    ? 'Save the World — Max Inventory, Exclusives & Armory'
                   : activeView === 'bot-linking'
                     ? 'Discord Bot Linking & Server Invite'
                     : activeView === 'slash-commands'
@@ -3987,6 +4002,13 @@ export default function App() {
             />
           ) : activeView === 'lobby-bots' ? (
             <LobbyBotManagerPanel />
+          ) : activeView === 'stw' ? (
+            <StwHubPanel
+              stwPowerLevel={vault?.stwPowerLevel ?? 145}
+              stwTwinePeaksUnlocked={vault?.stwTwinePeaksUnlocked ?? true}
+              stwMissions={stwMissions}
+              onRefreshVault={loadVault}
+            />
           ) : activeView === 'dataminer' ? (
             <DataminerStudioPanel
               ownedTemplateIds={ownedTemplateIds}

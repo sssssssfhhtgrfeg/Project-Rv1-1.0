@@ -9,6 +9,7 @@ import {
   getFortniteGgNumericId,
   LEGACY_ID_ALIASES,
 } from './fortniteAssets.ts';
+import { isPinkPlaceholderIconBuffer, isPlaceholderIconUrl } from './phIconDetector.ts';
 
 export type LockerSource = 'account' | 'fortnite_gg' | 'athena_json';
 export type LockerTheme = 'ak47' | 'fortnite_gg';
@@ -2315,9 +2316,20 @@ function importFromAccountVault(index: CompactMetaIndex): {
 const failedIconCache = new Map<string, number>();
 const NEGATIVE_ICON_TTL_MS = 15 * 60 * 1000;
 
+const phRejectedBrIds = new Set<string>();
+
 async function fetchAndCacheIcon(
   meta: CosmeticMetadata,
-): Promise<{ buffer: Buffer | null; hit: boolean }> {
+): Promise<{ buffer: Buffer | null; hit: boolean; isPh: boolean }> {
+  const keyLow = meta.id.toLowerCase();
+  if (
+    phRejectedBrIds.has(keyLow) ||
+    isPlaceholderIconUrl(meta.id) ||
+    isPlaceholderIconUrl(meta.iconUrl)
+  ) {
+    phRejectedBrIds.add(keyLow);
+    return { buffer: null, hit: true, isPh: true };
+  }
   ensureCacheDirs();
   const safeName = safeIconFilename(meta.id);
   const filePath = path.join(ICONS_DIR, safeName);
@@ -2325,7 +2337,18 @@ async function fetchAndCacheIcon(
   if (fs.existsSync(filePath)) {
     try {
       const buf = fs.readFileSync(filePath);
-      if (buf.length > 64) return { buffer: buf, hit: true };
+      if (buf.length > 64) {
+        if (await isPinkPlaceholderIconBuffer(buf)) {
+          phRejectedBrIds.add(keyLow);
+          try {
+            fs.unlinkSync(filePath);
+          } catch {
+            // Ignore unlink error
+          }
+          return { buffer: null, hit: true, isPh: true };
+        }
+        return { buffer: buf, hit: true, isPh: false };
+      }
     } catch {
       // Re-fetch
     }
@@ -2333,25 +2356,26 @@ async function fetchAndCacheIcon(
 
   const failedAt = failedIconCache.get(safeName);
   if (failedAt && Date.now() - failedAt < NEGATIVE_ICON_TTL_MS) {
-    return { buffer: null, hit: true };
+    return { buffer: null, hit: true, isPh: false };
   }
 
   const ggNumId = getFortniteGgNumericId(meta.id);
   const ggUrl = ggNumId ? fortniteGgPngUrl(ggNumId) : null;
-  const aliasId = LEGACY_ID_ALIASES[meta.id.toLowerCase()] || meta.id.toLowerCase();
+  const aliasId = LEGACY_ID_ALIASES[keyLow] || keyLow;
   const candidates = [
     ggUrl,
     meta.iconUrl,
     meta.fallbackIconUrl,
     meta.iconUrl?.includes('fortnite-api.com') ? meta.iconUrl.replace(/\/icon\.png$/i, '/smallicon.png') : null,
     meta.fallbackIconUrl?.includes('fortnite-api.com') ? meta.fallbackIconUrl.replace(/\/icon\.png$/i, '/smallicon.png') : null,
-    aliasId !== meta.id.toLowerCase() ? `https://fortnite-api.com/images/cosmetics/br/${aliasId}/icon.png` : null,
-  ].filter((u): u is string => Boolean(u));
+    aliasId !== keyLow ? `https://fortnite-api.com/images/cosmetics/br/${aliasId}/icon.png` : null,
+  ].filter((u): u is string => Boolean(u && !isPlaceholderIconUrl(u)));
   const urls = [...new Set(candidates)];
   if (urls.length === 0) {
     failedIconCache.set(safeName, Date.now());
-    return { buffer: null, hit: true };
+    return { buffer: null, hit: true, isPh: false };
   }
+  let sawPh = false;
   for (const url of urls) {
     try {
       const resp = await fetch(url, {
@@ -2361,6 +2385,10 @@ async function fetchAndCacheIcon(
       if (!resp.ok) continue;
       const arr = Buffer.from(await resp.arrayBuffer());
       if (arr.length < 128) continue;
+      if (await isPinkPlaceholderIconBuffer(arr)) {
+        sawPh = true;
+        continue;
+      }
       const resized = await sharp(arr)
         .resize(136, 136, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
         .png()
@@ -2371,20 +2399,25 @@ async function fetchAndCacheIcon(
         // Ignore write issues
       }
       failedIconCache.delete(safeName);
-      return { buffer: resized, hit: false };
+      return { buffer: resized, hit: false, isPh: false };
     } catch {
       // Try next URL
     }
   }
+  if (sawPh) {
+    phRejectedBrIds.add(keyLow);
+    return { buffer: null, hit: false, isPh: true };
+  }
   failedIconCache.set(safeName, Date.now());
-  return { buffer: null, hit: false };
+  return { buffer: null, hit: false, isPh: false };
 }
 
 async function fetchIconsWithConcurrency(
   entries: ResolvedLockerEntry[],
   limit = 12,
-): Promise<{ map: Map<string, Buffer>; hits: number; misses: number }> {
+): Promise<{ map: Map<string, Buffer>; hits: number; misses: number; phIds: Set<string> }> {
   const map = new Map<string, Buffer>();
+  const phIds = new Set<string>();
   let hits = 0;
   let misses = 0;
   const unique = new Map<string, CosmeticMetadata>();
@@ -2402,12 +2435,13 @@ async function fetchIconsWithConcurrency(
       const res = await fetchAndCacheIcon(meta);
       if (res.hit) hits += 1;
       else misses += 1;
-      if (res.buffer) map.set(key, res.buffer);
+      if (res.isPh) phIds.add(key);
+      else if (res.buffer) map.set(key, res.buffer);
     }
   });
 
   await Promise.all(workers);
-  return { map, hits, misses };
+  return { map, hits, misses, phIds };
 }
 
 // ---------------------------------------------------------------------------
@@ -2876,7 +2910,63 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
       accent: exclusivesOnly ? '#f5c542' : '#38bdf8',
     });
   }
+  const rawRenderedEntries = sections.flatMap((s) => s.items);
+  // Fetch & cache PNG icons FIRST so any item with a pink "PH" placeholder icon is completely cut before layout
+  const iconRes = await fetchIconsWithConcurrency(
+    rawRenderedEntries,
+    rawRenderedEntries.length > 400 ? 32 : 16,
+  );
+  if (iconRes.phIds.size > 0) {
+    for (const sec of sections) {
+      sec.items = sec.items.filter((e) => !iconRes.phIds.has(e.meta.id.toLowerCase()));
+      sec.totalCount = sec.items.length;
+    }
+    for (let i = sections.length - 1; i >= 0; i--) {
+      if (sections[i].items.length === 0) sections.splice(i, 1);
+    }
+  }
   const renderedEntries = sections.flatMap((s) => s.items);
+  const phExcludedCount = iconRes.phIds.size;
+  const cleanAllEntries =
+    phExcludedCount > 0
+      ? allEntries.filter((e) => !iconRes.phIds.has(e.meta.id.toLowerCase()))
+      : allEntries;
+  if (phExcludedCount > 0) {
+    // Recompute category counts & V-Bucks value so pill totals never include removed pink "PH" items
+    for (const k of Object.keys(counts) as Array<keyof CosmeticCategoryCounts>) {
+      counts[k] = 0;
+    }
+    totalValueVbucks = 0;
+    for (const e of cleanAllEntries) {
+      totalValueVbucks += e.meta.priceVbucks;
+      if (e.isExclusiveHighlight) counts.exclusives += 1;
+      if (isSpriteRelatedCosmetic(e.meta)) counts.sprites += 1;
+      switch (e.meta.category) {
+        case 'Outfits': counts.outfits += 1; break;
+        case 'Back Blings': counts.backBlings += 1; break;
+        case 'Pickaxes': counts.pickaxes += 1; break;
+        case 'Gliders': counts.gliders += 1; break;
+        case 'Contrails': counts.contrails += 1; break;
+        case 'Emotes': counts.emotes += 1; break;
+        case 'Sprays': counts.sprays += 1; break;
+        case 'Emoticons': counts.emoticons += 1; break;
+        case 'Toys': counts.toys += 1; break;
+        case 'Wraps': counts.wraps += 1; break;
+        case 'Kicks': counts.kicks += 1; break;
+        case 'Sidekicks': counts.sidekicks += 1; break;
+        case 'Vehicles': counts.vehicles += 1; break;
+        case 'Instruments': counts.instruments += 1; break;
+        case 'Auras': counts.auras += 1; break;
+        case 'Jam Tracks': counts.jamTracks += 1; break;
+        case 'LEGO': counts.lego += 1; break;
+        case 'Fall Guys': counts.fallGuys += 1; break;
+        case 'Music Packs': counts.musicPacks += 1; break;
+        case 'Loading Screens': counts.loadingScreens += 1; break;
+        case 'Banners': counts.banners += 1; break;
+        default: break;
+      }
+    }
+  }
 
   // Adaptive tile & column sizing so large lockers / full chapters / all-categories render 100% of items cleanly
   const totalTileSlots = sections.reduce((acc, s) => acc + s.items.length, 0);
@@ -2961,9 +3051,6 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
   });
   const canvasH = Math.max(460, cursorY + FOOTER_H);
 
-  // Fetch & cache PNG icons for all rendered tiles (fast disk hits + parallel network fetches)
-  const iconRes = await fetchIconsWithConcurrency(renderedEntries, totalTileSlots > 400 ? 32 : 16);
-
   // Build SVG background, header, section labels, and shared rarity gradients
   const bgTop = theme === 'fortnite_gg' ? '#101827' : '#0d1117';
   const bgBottom = theme === 'fortnite_gg' ? '#0b0f19' : '#151b26';
@@ -3014,7 +3101,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     <rect x="${PADDING}" y="18" width="6" height="${headerBoxH}" rx="3" fill="${theme === 'ak47' ? '#f5c542' : '#38bdf8'}"/>
     <text x="${PADDING + 22}" y="53" fill="#f8fafc" font-family="sans-serif" font-size="28" font-weight="900" letter-spacing="0.6">${escapeXml(displayName.toUpperCase())}</text>
     <text x="${canvasW - PADDING - 22}" y="50" text-anchor="end" fill="#e2e8f0" font-family="sans-serif" font-size="13" font-weight="800">LVL ${imported.accountLevel.toLocaleString()}  •  ${totalValueVbucks.toLocaleString()} V-BUCKS VALUE  •  ★ ${battleStars.toLocaleString()} STARS</text>
-    <text x="${PADDING + 22}" y="77" fill="#94a3b8" font-family="sans-serif" font-size="11" font-weight="700">${escapeXml(sourceLabel.toUpperCase())}  •  ${theme === 'ak47' ? 'AK47 (1:1)' : 'FORTNITE.GG GRID'}  •  ${escapeXml(seasonLabel.toUpperCase())}  •  ALL ${allEntries.length.toLocaleString()} ITEMS  •  TILE ${TILE_SIZE}px  •  SORT: ${sortMode.toUpperCase()}</text>
+    <text x="${PADDING + 22}" y="77" fill="#94a3b8" font-family="sans-serif" font-size="11" font-weight="700">${escapeXml(sourceLabel.toUpperCase())}  •  ${theme === 'ak47' ? 'AK47 (1:1)' : 'FORTNITE.GG GRID'}  •  ${escapeXml(seasonLabel.toUpperCase())}  •  ALL ${cleanAllEntries.length.toLocaleString()} ITEMS  •  TILE ${TILE_SIZE}px  •  SORT: ${sortMode.toUpperCase()}</text>
     ${statsLineText ? `<text x="${PADDING + 22}" y="99" fill="#38bdf8" font-family="sans-serif" font-size="10.5" font-weight="800" letter-spacing="0.2">${escapeXml(statsLineText)}</text>` : ''}
     ${pillSvgs.join('')}
     ${sectionLayouts
@@ -3029,7 +3116,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
       .join('')}
     <line x1="${PADDING}" y1="${canvasH - FOOTER_H + 4}" x2="${canvasW - PADDING}" y2="${canvasH - FOOTER_H + 4}" stroke="rgba(148,163,184,0.18)" stroke-width="1"/>
     <text x="${PADDING}" y="${canvasH - 20}" fill="#94a3b8" font-family="sans-serif" font-size="12" font-weight="700">${escapeXml(footerText)}</text>
-    <text x="${canvasW - PADDING}" y="${canvasH - 20}" text-anchor="end" fill="#64748b" font-family="sans-serif" font-size="11" font-weight="600">${renderedEntries.length.toLocaleString()} TILES / ${allEntries.length.toLocaleString()} UNIQUE OWNED${unreleasedExcluded > 0 ? ` (${unreleasedExcluded.toLocaleString()} UNRELEASED EXCLUDED)` : ''} • ${canvasW}×${canvasH}px</text>
+    <text x="${canvasW - PADDING}" y="${canvasH - 20}" text-anchor="end" fill="#64748b" font-family="sans-serif" font-size="11" font-weight="600">${renderedEntries.length.toLocaleString()} TILES / ${cleanAllEntries.length.toLocaleString()} UNIQUE OWNED${unreleasedExcluded + phExcludedCount > 0 ? ` (${(unreleasedExcluded + phExcludedCount).toLocaleString()} UNRELEASED/PH EXCLUDED)` : ''} • ${canvasW}×${canvasH}px</text>
   </svg>`;
 
   // Pre-build shared rarity gradients & resized PNG icon cache (deduplicated per cosmetic ID!)
@@ -3189,9 +3276,9 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     sourceLabel,
     accountLevel: imported.accountLevel,
     battleStars,
-    totalItems: allEntries.length,
+    totalItems: cleanAllEntries.length,
     displayedItems: renderedEntries.length,
-    unreleasedExcluded,
+    unreleasedExcluded: unreleasedExcluded + phExcludedCount,
     totalValueVbucks,
     counts,
     width: outW,
@@ -3203,7 +3290,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     cacheHits: iconRes.hits,
     cacheMisses: iconRes.misses,
     seasonFilter: seasonLabel,
-    warnings: imported.warnings,
+    warnings: phExcludedCount > 0 ? [...imported.warnings, `Cut ${phExcludedCount} item(s) with pink "PH" placeholder icons.`] : imported.warnings,
   };
 
   return { buffer: outBuf, summary };
