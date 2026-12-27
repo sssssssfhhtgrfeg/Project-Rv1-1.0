@@ -571,6 +571,52 @@ const CATEGORY_TO_SLOT: Partial<Record<string, keyof EquippedLoadout>> = {
 
 type ActiveView = 'download' | 'hybrid-dev' | 'lobby-bots' | 'locker-stats' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
 type CommandCategoryFilter = 'All' | SlashCommandSpec['category'];
+
+const PORTAL_VIEWS: ActiveView[] = [
+  'download',
+  'hybrid-dev',
+  'lobby-bots',
+  'locker-stats',
+  'bot-linking',
+  'slash-commands',
+  'devices',
+  'suite-map',
+  'scope-matrix',
+  'dataminer',
+];
+const COMMAND_CATEGORY_FILTERS: CommandCategoryFilter[] = [
+  'All',
+  'Launcher',
+  'Game & Locker',
+  'Shop & STW',
+  'Diagnostics',
+  'Lobby Bots',
+];
+
+function readPortalParams(): URLSearchParams {
+  try {
+    if (typeof window === 'undefined') return new URLSearchParams();
+    return new URLSearchParams(window.location.search);
+  } catch {
+    return new URLSearchParams();
+  }
+}
+
+function initialPortalView(): ActiveView {
+  const view = readPortalParams().get('view');
+  if (view && (PORTAL_VIEWS as string[]).includes(view)) return view as ActiveView;
+  const hash = typeof window !== 'undefined' ? window.location.hash.replace(/^#\/?/, '') : '';
+  if (hash && (PORTAL_VIEWS as string[]).includes(hash)) return hash as ActiveView;
+  return 'download';
+}
+
+function initialCommandCategory(): CommandCategoryFilter {
+  const category = readPortalParams().get('category');
+  if (category && (COMMAND_CATEGORY_FILTERS as string[]).includes(category)) {
+    return category as CommandCategoryFilter;
+  }
+  return 'All';
+}
 type LockerCategoryFilter =
   | 'All'
   | 'Exclusive / OG'
@@ -611,7 +657,7 @@ const LOCKER_TAB_TO_API_CATEGORY: Record<LockerCategoryFilter, string> = {
 };
 
 export default function App() {
-  const [activeView, setActiveView] = useState<ActiveView>('download');
+  const [activeView, setActiveView] = useState<ActiveView>(initialPortalView);
   const [githubRepo, setGithubRepo] = useState<string>(() => {
     try {
       return window.localStorage.getItem('projectr_github_repo') || '';
@@ -634,7 +680,7 @@ export default function App() {
   const [linkingGuild, setLinkingGuild] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [slashCommands, setSlashCommands] = useState<SlashCommandSpec[]>([]);
-  const [commandCategory, setCommandCategory] = useState<CommandCategoryFilter>('All');
+  const [commandCategory, setCommandCategory] = useState<CommandCategoryFilter>(initialCommandCategory);
   const [syncingCommands, setSyncingCommands] = useState(false);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('mac_apple');
   const [lanHostIp, setLanHostIp] = useState<string>('192.168.1.50');
@@ -822,6 +868,58 @@ export default function App() {
     }, 120);
     return () => window.clearTimeout(timer);
   }, [activeView, loadLockerCatalog]);
+
+  // Deep links: keep ?view=<tab> in the URL so local site menu links open the right tab.
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      if (activeView === 'download') url.searchParams.delete('view');
+      else url.searchParams.set('view', activeView);
+      if (activeView !== 'slash-commands') url.searchParams.delete('category');
+      if (activeView !== 'dataminer') url.searchParams.delete('tab');
+      if (activeView !== 'locker-stats') url.searchParams.delete('section');
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // Ignore history restrictions
+    }
+  }, [activeView]);
+
+  // Deep links: scroll to a section inside Locker & Stats (Save the World tools).
+  useEffect(() => {
+    if (activeView !== 'locker-stats') return;
+    const section = readPortalParams().get('section');
+    if (!section) return;
+    const targetId =
+      section === 'stw-missions'
+        ? 'stw-missions'
+        : section === 'stw-founders'
+          ? 'stw-founders'
+          : section === 'stw-collage'
+            ? 'locker-armory'
+            : 'stw-inventory';
+    // Vault data loads after first paint and moves sections down, so keep scrolling
+    // until the target stays in view (or stop after a few seconds).
+    let tries = 0;
+    let inViewHits = 0;
+    const tick = () => {
+      tries += 1;
+      const el = document.getElementById(targetId);
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        const inView = rect.height > 0 && rect.top < window.innerHeight * 0.7 && rect.bottom > window.innerHeight * 0.15;
+        if (inView) {
+          inViewHits += 1;
+        } else {
+          inViewHits = 0;
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+      if (inViewHits >= 3 || tries >= 30) window.clearInterval(timer);
+    };
+    const timer = window.setInterval(tick, 300);
+    tick();
+    return () => window.clearInterval(timer);
+  }, [activeView]);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -1819,7 +1917,7 @@ export default function App() {
           ) : activeView === 'locker-stats' ? (
             <section className="space-y-5">
               {/* Account Header & Mode Bar */}
-              <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div id="stw-inventory" className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h2 className="text-base font-semibold text-white">
@@ -2472,7 +2570,9 @@ export default function App() {
               </div>
 
               {/* AK47 × Fortnite.gg Locker Image Generator */}
-              <LockerCheckerPanel />
+              <div id="locker-armory" className="scroll-mt-24">
+                <LockerCheckerPanel />
+              </div>
 
               {/* Active Equipped Loadout + Locker Inventory */}
               <div className="border border-zinc-800 bg-zinc-950 rounded-lg overflow-hidden">
@@ -2670,7 +2770,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <div id="stw-founders" className="flex flex-wrap items-center gap-2 pt-1 scroll-mt-24">
                       <span className="text-[11px] text-zinc-400">More Presets:</span>
                       <button
                         type="button"
@@ -3313,7 +3413,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 space-y-4">
+                <div id="stw-missions" className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 space-y-4 scroll-mt-24">
                   <div>
                     <h3 className="text-sm font-semibold text-white">
                       Save the World Missions (PL {vault?.stwPowerLevel ?? 145} • Twine Peaks Unlocked)

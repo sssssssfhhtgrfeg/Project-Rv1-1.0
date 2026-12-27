@@ -12,6 +12,21 @@ export default defineConfig(() => {
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
+      // Keeps the local dev site out of static/Pages builds.
+      {
+        name: 'exclude-devsite-from-static-build',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error || process.env.VITE_PUBLIC_STATIC_BUILD !== 'true') {
+            return;
+          }
+          const rootDir = import.meta.dirname || process.cwd();
+          const devsiteDir = path.resolve(rootDir, 'dist/devsite');
+          if (fs.existsSync(devsiteDir)) {
+            fs.rmSync(devsiteDir, {recursive: true, force: true});
+          }
+        },
+      },
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',

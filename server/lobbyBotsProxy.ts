@@ -1,8 +1,14 @@
 import type { Express, Request, Response } from 'express';
+import { localCosmeticIconUrl, localLobbyBotApi } from './lobbyBotsLocal.ts';
 
 /**
- * Same-origin proxy for the local Project R lobby-bot API (ProjectR-Backend admin port).
- * Bots run on the local backend only; nothing here talks to Epic's live services.
+ * Same-origin API for the local Project R lobby bots.
+ *
+ * Preferred engine: the portal's built-in lobby-bot engine (server/lobbyBotsLocal.ts),
+ * so bots work with only the portal running. If the optional Rust backend
+ * (ProjectR-Backend admin port) is reachable it is used instead, unless
+ * PROJECTR_LOBBY_BOT_MODE=local forces the built-in engine.
+ * Nothing here talks to Epic's live services.
  */
 
 const LOBBY_BOT_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE', 'PUT']);
@@ -19,18 +25,24 @@ function httpAddr(): string {
   return (process.env['PROJECTR_HTTP_ADDR'] || '127.0.0.1:3551').trim() || '127.0.0.1:3551';
 }
 
+function engineMode(): 'auto' | 'local' | 'backend' {
+  const raw = (process.env['PROJECTR_LOBBY_BOT_MODE'] || 'auto').trim().toLowerCase();
+  if (raw === 'local' || raw === 'portal' || raw === 'builtin') return 'local';
+  if (raw === 'backend' || raw === 'rust') return 'backend';
+  return 'auto';
+}
+
 export interface LobbyBotApiResult {
   ok: boolean;
   status: number;
   data: Record<string, unknown>;
 }
 
-/** Call the local backend lobby-bot API. Used by the proxy routes and the Discord gateway. */
-export async function lobbyBotApi(
+async function backendLobbyBotApi(
   method: string,
   suffix: string,
   body?: unknown,
-): Promise<LobbyBotApiResult> {
+): Promise<LobbyBotApiResult | null> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   const secret = adminSecret();
   if (secret) headers['X-ProjectR-Admin-Secret'] = secret;
@@ -42,6 +54,7 @@ export async function lobbyBotApi(
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(20000),
     });
+    if ([502, 503, 504].includes(resp.status)) return null;
     const text = await resp.text();
     let data: Record<string, unknown>;
     try {
@@ -51,14 +64,30 @@ export async function lobbyBotApi(
     }
     return { ok: resp.ok, status: resp.status, data };
   } catch {
+    return null;
+  }
+}
+
+/** Call the lobby-bot API (Rust backend when available, otherwise the portal's built-in engine). */
+export async function lobbyBotApi(
+  method: string,
+  suffix: string,
+  body?: unknown,
+): Promise<LobbyBotApiResult> {
+  const mode = engineMode();
+  if (mode === 'local') return localLobbyBotApi(method, suffix, body);
+  const backend = await backendLobbyBotApi(method, suffix, body);
+  if (backend) return backend;
+  if (mode === 'backend') {
     return {
       ok: false,
       status: 502,
       data: {
-        error: `Local Project R backend is not reachable at ${adminAddr()}. Start ProjectR-Backend and try again.`,
+        error: `Local Project R backend is not reachable at ${adminAddr()}. Start ProjectR-Backend, or unset PROJECTR_LOBBY_BOT_MODE=backend to use the portal's built-in lobby bots.`,
       },
     };
   }
+  return localLobbyBotApi(method, suffix, body);
 }
 
 export function registerLobbyBotRoutes(app: Express): void {
@@ -77,25 +106,30 @@ export function registerLobbyBotRoutes(app: Express): void {
     });
   });
 
-  // Bot avatar PNGs: read-only passthrough to the local backend's asset cache.
+  // Bot avatar PNGs: optional backend asset cache first, then a redirect to the cached official PNG URL.
   app.get('/api/assets/png/:category/:templateId', async (req: Request, res: Response) => {
     const category = encodeURIComponent(String(req.params.category || ''));
     const templateId = encodeURIComponent(String(req.params.templateId || ''));
     try {
       const upstream = await fetch(`http://${httpAddr()}/api/assets/png/${category}/${templateId}`, {
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(2500),
       });
-      if (!upstream.ok) {
-        res.status(upstream.status).json({ error: 'PNG not available in the local backend cache.' });
+      if (upstream.ok) {
+        const contentType = upstream.headers.get('content-type') || 'image/png';
+        const buffer = Buffer.from(await upstream.arrayBuffer());
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.send(buffer);
         return;
       }
-      const contentType = upstream.headers.get('content-type') || 'image/png';
-      const buffer = Buffer.from(await upstream.arrayBuffer());
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.send(buffer);
     } catch {
-      res.status(502).json({ error: 'Local backend PNG proxy is not reachable.' });
+      // Backend not running: fall through to the portal's cached PNG index.
     }
+    const iconUrl = localCosmeticIconUrl(decodeURIComponent(String(req.params.templateId || '')));
+    if (iconUrl) {
+      res.redirect(302, iconUrl);
+      return;
+    }
+    res.status(404).json({ error: 'PNG not available in the local cache.' });
   });
 }

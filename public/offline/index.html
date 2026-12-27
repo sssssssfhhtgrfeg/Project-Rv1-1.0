@@ -3,564 +3,779 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Project R V3.0.0 — Offline Standalone Site</title>
-    <meta
-      name="description"
-      content="Zero-backend standalone offline site for Project R V3.0.0. Works directly from disk or static hosting and links straight to the Online Site."
-    />
-    <style>
-      :root {
-        color-scheme: dark;
-        --bg: #07090e;
-        --panel: #0d111a;
-        --panel-2: #111827;
-        --border: #1f2937;
-        --text: #f3f4f6;
-        --muted: #9ca3af;
-        --accent: #22d3ee;
-        --accent-2: #10b981;
-        --warn: #f59e0b;
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        background: radial-gradient(circle at top right, rgba(34, 211, 238, 0.08), transparent 40%), var(--bg);
-        color: var(--text);
-        line-height: 1.5;
-        min-height: 100vh;
-      }
-      a {
-        color: inherit;
-        text-decoration: none;
-      }
-      code, pre {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      }
-      .wrap {
-        max-width: 1080px;
-        margin: 0 auto;
-        padding: 0 20px;
-      }
-      header {
-        position: sticky;
-        top: 0;
-        z-index: 20;
-        background: rgba(7, 9, 14, 0.9);
-        backdrop-filter: blur(10px);
-        border-bottom: 1px solid var(--border);
-      }
-      .nav {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        min-height: 60px;
-        flex-wrap: wrap;
-        padding: 8px 0;
-      }
-      .brand {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        font-weight: 700;
-        letter-spacing: -0.02em;
-        font-size: 15px;
-      }
-      .badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 3px 9px;
-        border-radius: 6px;
-        font-size: 11px;
-        font-weight: 600;
-        border: 1px solid rgba(16, 185, 129, 0.35);
-        background: rgba(16, 185, 129, 0.12);
-        color: #6ee7b7;
-      }
-      .nav-links {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        flex-wrap: wrap;
-      }
-      .btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        padding: 8px 14px;
-        border-radius: 8px;
-        font-size: 12px;
-        font-weight: 600;
-        border: 1px solid var(--border);
-        background: var(--panel);
-        color: var(--text);
-        cursor: pointer;
-        transition: background 0.15s ease, border-color 0.15s ease;
-      }
-      .btn:hover {
-        background: var(--panel-2);
-        border-color: #374151;
-      }
-      .btn-primary {
-        background: #ffffff;
-        color: #09090b;
-        border-color: #ffffff;
-      }
-      .btn-primary:hover {
-        background: #e5e7eb;
-        border-color: #e5e7eb;
-      }
-      .btn-accent {
-        border-color: rgba(34, 211, 238, 0.45);
-        background: rgba(34, 211, 238, 0.12);
-        color: #a5f3fc;
-      }
-      .btn-accent:hover {
-        background: rgba(34, 211, 238, 0.2);
-      }
-      main {
-        padding: 28px 0 60px;
-        display: flex;
-        flex-direction: column;
-        gap: 20px;
-      }
-      .card {
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        padding: 22px;
-      }
-      h1 {
-        margin: 8px 0 6px;
-        font-size: 26px;
-        letter-spacing: -0.025em;
-      }
-      h2 {
-        margin: 0 0 6px;
-        font-size: 16px;
-        letter-spacing: -0.015em;
-      }
-      p {
-        margin: 0;
-        color: var(--muted);
-        font-size: 13px;
-      }
-      .site-grid {
-        margin-top: 16px;
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-        gap: 12px;
-      }
-      .site-tile {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        padding: 14px;
-        border-radius: 10px;
-        border: 1px solid var(--border);
-        background: rgba(0, 0, 0, 0.45);
-        transition: border-color 0.15s ease, background 0.15s ease;
-      }
-      .site-tile:hover {
-        border-color: rgba(34, 211, 238, 0.5);
-        background: rgba(17, 24, 39, 0.8);
-      }
-      .site-tile.active {
-        border-color: rgba(16, 185, 129, 0.5);
-      }
-      .site-title {
-        font-size: 13px;
-        font-weight: 700;
-        color: var(--text);
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-      }
-      .site-host {
-        font-size: 11px;
-        color: var(--accent);
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        word-break: break-all;
-      }
-      .site-desc {
-        font-size: 12px;
-        color: var(--muted);
-        margin-top: 4px;
-      }
-      .grid-2 {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-        gap: 14px;
-        margin-top: 14px;
-      }
-      .cmd-item {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 12px;
-        border-radius: 10px;
-        border: 1px solid var(--border);
-        background: #06080d;
-      }
-      .cmd-code {
-        font-size: 12px;
-        color: #67e8f9;
-        font-weight: 600;
-      }
-      .cmd-desc {
-        font-size: 11px;
-        color: var(--muted);
-        margin-top: 2px;
-      }
-      .field-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-        gap: 12px;
-        margin-top: 14px;
-      }
-      label {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        font-size: 12px;
-        color: #d1d5db;
-        font-weight: 500;
-      }
-      input, textarea {
-        width: 100%;
-        padding: 9px 11px;
-        border-radius: 8px;
-        border: 1px solid var(--border);
-        background: #06080d;
-        color: var(--text);
-        font-size: 12px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      }
-      input:focus, textarea:focus {
-        outline: none;
-        border-color: var(--accent);
-      }
-      .row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-        margin-top: 14px;
-      }
-      pre {
-        margin: 12px 0 0;
-        padding: 12px;
-        border-radius: 10px;
-        border: 1px solid var(--border);
-        background: #06080d;
-        color: #86efac;
-        font-size: 12px;
-        overflow-x: auto;
-      }
-      .status {
-        font-size: 12px;
-        color: #6ee7b7;
-        margin-left: 6px;
-      }
-      footer {
-        border-top: 1px solid var(--border);
-        padding: 20px 0 36px;
-        font-size: 12px;
-        color: var(--muted);
-        display: flex;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 10px;
-      }
-    </style>
+    <title>Project R — Offline Site</title>
+    <meta name="description" content="Project R Offline Site: play older Fortnite builds solo on 127.0.0.1. No internet, no live Epic connection, separate offline_vault.redb, local lobby bots and browser-only setup helpers." />
+    <meta name="theme-color" content="#000000" />
+    <meta property="og:title" content="Project R — Offline Site" />
+    <meta property="og:description" content="Solo offline single-player for OT1 to v44.10+. Local portal, offline vault, lobby bots and platform guides." />
+    <meta property="og:type" content="website" />
+    <link rel="stylesheet" href="../site-media/site.css" />
   </head>
   <body>
-    <header>
-      <div class="wrap nav">
-        <div class="brand">
-          <span>Project R</span>
-          <span class="badge">Offline Standalone · V3.0.0</span>
-        </div>
-        <nav class="nav-links" aria-label="Project R Site Switcher">
-          <a id="nav-online-link" class="btn btn-primary" href="../">Open Online Site →</a>
-          <a
-            class="btn"
-            href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            GitHub Releases
-          </a>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#top">Project <span>R</span> <span style="color: var(--dim); font-weight: 500;">Offline</span></a>
+        <nav class="topnav" aria-label="Sections">
+          <a href="#offline">Why offline</a>
+          <a href="#setup">Setup</a>
+          <a href="#builder">Setup builder</a>
+          <a href="#platforms">Platforms</a>
+          <a href="#commands">Commands</a>
+          <a href="#showcase">Showcase</a>
+          <a class="pill-link alt" href="../multiplayer/index.html">Multiplayer site</a>
+          <button type="button" class="menu-btn dots" id="menuBtn" aria-label="Open menu" aria-haspopup="dialog" aria-expanded="false" aria-controls="siteMenu" title="Open menu">
+            <span></span><span></span><span></span>
+          </button>
         </nav>
       </div>
     </header>
 
-    <main class="wrap">
-      <section class="card">
-        <div style="font-size: 12px; font-family: ui-monospace, monospace; color: #9ca3af;">
-          Zero-Backend Static Site · Works 100% Offline
-        </div>
-        <h1>Project R Offline Companion Site</h1>
-        <p>
-          This page runs completely in your browser with <strong>no backend server required</strong>. You can use it
-          hosted at GitHub Pages or save/open <code>offline/index.html</code> directly from disk. Need the full
-          multiplayer/online portal? Jump straight back to the Online Site below.
-        </p>
+    <div class="menu-backdrop" id="menuBackdrop" hidden></div>
+    <aside class="menu-drawer" id="siteMenu" role="dialog" aria-modal="true" aria-label="Site menu" aria-hidden="true">
+      <div class="menu-head">
+        <span class="brand">Project <span>R</span> · Offline</span>
+        <button type="button" class="menu-close" id="menuClose" aria-label="Close menu">×</button>
+      </div>
 
-        <div class="site-grid">
-          <a id="card-online-link" class="site-tile" href="../">
-            <div class="site-title">
-              <span>Online Site</span>
-              <span>↗</span>
-            </div>
-            <div class="site-host">sssssssfhhtgrfeg.github.io/Project-Rv1-1.0</div>
-            <div class="site-desc">Online Multiplayer portal — squads, parties, shared Creative hubs, XMPP &amp; online_vault.redb.</div>
-          </a>
+      <div class="menu-group">
+        <div class="menu-title">On this page</div>
+        <a class="menu-item" href="#offline" data-menu-link><span class="mi-ico">01</span><span>Why offline<span class="mi-sub">Loopback, vault isolation, no Epic login</span></span></a>
+        <a class="menu-item" href="#setup" data-menu-link><span class="mi-ico">02</span><span>Download &amp; install<span class="mi-sub">Portal, backend, launcher and builds</span></span></a>
+        <a class="menu-item" href="#builder" data-menu-link><span class="mi-ico">03</span><span>Offline setup builder<span class="mi-sub">Save your solo profile in this browser</span></span></a>
+        <a class="menu-item" href="#bots" data-menu-link><span class="mi-ico">04</span><span>Lobby bots offline<span class="mi-sub">Built-in engine, no backend needed</span></span></a>
+        <a class="menu-item" href="#platforms" data-menu-link><span class="mi-ico">05</span><span>Platform guides<span class="mi-sub">Windows, Mac, Linux, Steam Deck, handhelds</span></span></a>
+        <a class="menu-item" href="#commands" data-menu-link><span class="mi-ico">06</span><span>Controls &amp; console commands<span class="mi-sub">Copy-ready offline commands</span></span></a>
+        <a class="menu-item" href="#showcase" data-menu-link><span class="mi-ico">07</span><span>Showcase<span class="mi-sub">Real PNG cosmetic renders</span></span></a>
+        <a class="menu-item" href="#faq" data-menu-link><span class="mi-ico">08</span><span>Offline FAQ</span><span class="mi-sub">Common solo questions</span></a>
+      </div>
 
-          <div class="site-tile active">
-            <div class="site-title">
-              <span>Offline Site (You Are Here)</span>
-              <span style="color: #6ee7b7; font-size: 11px;">ACTIVE</span>
-            </div>
-            <div class="site-host">sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline</div>
-            <div class="site-desc">Offline Single-Player companion — local browser saves, solo lockers &amp; console commands.</div>
+      <div class="menu-group">
+        <div class="menu-title">Quick actions</div>
+        <button type="button" class="menu-item accent" data-try="replay"><span class="mi-ico">▶</span><span>Replay intro<span class="mi-sub">Restart the hero video with sound</span></span></button>
+        <button type="button" class="menu-item" data-try="copy"><span class="mi-ico">{}</span><span>Copy offline setup JSON<span class="mi-sub">Copies the builder output</span></span></button>
+        <a class="menu-item" href="#builder" data-menu-link><span class="mi-ico">✎</span><span>Edit offline setup<span class="mi-sub">Name, build, loadout and toggles</span></span></a>
+      </div>
+
+      <div class="menu-group">
+        <div class="menu-title">Project R sites</div>
+        <a class="menu-item" href="../multiplayer/index.html"><span class="mi-ico">⇄</span><span>Multiplayer site<span class="mi-sub">Host or join a private LAN session</span></span></a>
+        <a class="menu-item" href="https://discord.gg/EU5dTS8aTf" target="_blank" rel="noopener noreferrer"><span class="mi-ico">◎</span><span>Discord server<span class="mi-sub">Help, updates and community</span></span></a>
+        <a class="menu-item" href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/latest" target="_blank" rel="noopener noreferrer"><span class="mi-ico">↓</span><span>GitHub Releases<span class="mi-sub">Installers and SHA256SUMS.txt</span></span></a>
+      </div>
+      <p class="menu-note">Offline settings stay in this browser only. They never leave your machine.</p>
+    </aside>
+
+    <main id="top">
+      <!-- HERO -->
+      <section class="hero" aria-label="Intro">
+        <video id="introVideo" playsinline loop preload="auto">
+          <source src="../site-media/intro.mp4" type="video/mp4" />
+        </video>
+        <div class="hero-inner">
+          <div class="eyebrow">Project R · V3.0.0 · Offline Single-Player</div>
+          <h1>Offline.</h1>
+          <p class="tagline">No internet. No servers. Just play.</p>
+          <p class="sub">
+            Jump back through OT1 to v44.10+ on your own machine. Everything listens on <code>127.0.0.1</code>,
+            your progress lives in <code>offline_vault.redb</code>, and no live Epic connection is needed.
+          </p>
+          <div class="hero-actions">
+            <button type="button" id="replayIntro" class="btn">&#9654;&nbsp; Replay intro</button>
+            <button type="button" id="toggleSound" class="btn ghost" aria-pressed="false" aria-label="Toggle intro sound">&#9835; Sound off</button>
+            <a class="btn ghost" href="#setup">Start offline setup</a>
+            <a class="btn ghost" href="../multiplayer/index.html">Multiplayer site</a>
           </div>
+          <p class="hero-note">The intro plays again every time you open this page.<span id="soundHint"></span> Built for offline players. No live Epic connection.</p>
+        </div>
+      </section>
 
-          <a
-            class="site-tile"
-            href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <div class="site-title">
-              <span>GitHub Repository &amp; Releases</span>
-              <span>↗</span>
+      <!-- WHY OFFLINE -->
+      <section class="band" id="offline">
+        <div class="wrap reveal">
+          <div class="kicker">Offline, by design</div>
+          <h2 class="headline">Your machine.<br /><span class="soft">Your vault.</span></h2>
+          <p class="lede">
+            The offline mode is a full solo stack. The backend, the XMPP bridge and the gameserver stay on loopback,
+            so the game never needs a network connection.
+          </p>
+          <div class="grid four section-pad-top">
+            <div class="card glow">
+              <div class="glyph">127</div>
+              <h3>Loopback only</h3>
+              <p>HTTP <code>:3551</code>, XMPP <code>:3552</code> and admin <code>:3553</code> listen on <code>127.0.0.1</code>. No router setup. No port forwarding.</p>
             </div>
-            <div class="site-host">github.com/sssssssfhhtgrfeg/Project-Rv1-1.0</div>
-            <div class="site-desc">Source code, CI installers, and SHA256SUMS.txt manifests.</div>
-          </a>
+            <div class="card">
+              <div class="glyph">DB</div>
+              <h3>Separate solo vault</h3>
+              <p>Offline progress is saved in <code>offline_vault.redb</code>. Solo unlocks never mix with the shared <code>online_vault.redb</code> used on a LAN.</p>
+            </div>
+            <div class="card">
+              <div class="glyph">∞</div>
+              <h3>No login, no live Epic</h3>
+              <p>No Epic sign-in, no live services and no internet requirement. Older builds from OT1 to v44.10+ run locally.</p>
+            </div>
+            <div class="card">
+              <div class="glyph">AI</div>
+              <h3>Bots without a backend</h3>
+              <p>The local portal includes a built-in lobby-bot engine. Add, dress and chat with bots while the game is closed.</p>
+            </div>
+          </div>
+          <div class="chips" aria-label="Supported build eras">
+            <span class="chip on">OT1</span><span class="chip on">OT6.5</span><span class="chip on">OT10</span><span class="chip on">OT11</span>
+            <span class="chip">Chapter 1</span><span class="chip">Chapter 2</span><span class="chip">Chapter 3</span><span class="chip">Chapter 4</span>
+            <span class="chip">Chapter 5</span><span class="chip">Chapter 6</span><span class="chip on">v44.10+</span>
+          </div>
         </div>
       </section>
 
-      <section class="card">
-        <h2>Local Offline Loadout &amp; Config Notes (Browser Only)</h2>
-        <p>
-          Saved locally inside <code>localStorage</code> in this browser — never sends anything to a backend server.
-        </p>
+      <!-- SETUP -->
+      <section class="band" id="setup">
+        <div class="wrap reveal">
+          <div class="kicker">Download &amp; install</div>
+          <h2 class="headline">Four steps to<br /><span class="soft">your first offline match.</span></h2>
+          <p class="lede">
+            You can use the built-in portal engine with Node.js only, or run the Rust backend for the full local game stack.
+            Both keep offline mode on <code>127.0.0.1</code>.
+          </p>
 
-        <div class="field-grid">
-          <label>
-            Display Name
-            <input id="cfg-name" type="text" placeholder="ProjectRPlayer" />
-          </label>
-          <label>
-            Build Version
-            <input id="cfg-build" type="text" placeholder="44.10" />
-          </label>
-          <label>
-            Outfit Template ID
-            <input id="cfg-cid" type="text" placeholder="AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider" />
-          </label>
-          <label>
-            Pickaxe Template ID
-            <input id="cfg-pickaxe" type="text" placeholder="AthenaPickaxe:Pickaxe_Lockjaw" />
-          </label>
-          <label>
-            Back Bling Template ID
-            <input id="cfg-bid" type="text" placeholder="AthenaBackpack:BID_004_BlackKnight" />
-          </label>
-          <label>
-            Emote Template ID
-            <input id="cfg-eid" type="text" placeholder="AthenaDance:EID_TakeTheL" />
-          </label>
-        </div>
-
-        <label style="margin-top: 12px;">
-          Notes / Local Paks Path
-          <textarea id="cfg-notes" rows="2" placeholder="Optional local path or season notes..."></textarea>
-        </label>
-
-        <div class="row">
-          <button id="btn-save" class="btn btn-accent" type="button">Save Locally</button>
-          <button id="btn-export" class="btn" type="button">Export JSON</button>
-          <label class="btn" style="flex-direction: row; margin: 0;">
-            Import JSON
-            <input id="btn-import" type="file" accept="application/json" style="display: none;" />
-          </label>
-          <button id="btn-reset" class="btn" type="button">Clear</button>
-          <span id="save-status" class="status" role="status" aria-live="polite"></span>
-        </div>
-      </section>
-
-      <section class="card">
-        <h2>In-Game Showcase &amp; Console Command Reference</h2>
-        <p>Use these commands in the Unreal Console (<code>~</code>) or in-game chat while playing locally.</p>
-        <div class="grid-2" id="cmd-list"></div>
-      </section>
-
-      <section class="card">
-        <h2>Running the Game Without Hosting the Website</h2>
-        <p>
-          You never have to host the web portal off your backend. Launch the standalone binaries directly for gameplay,
-          and optionally run the local Python watcher if you want automatic <code>.pak</code>/<code>.utoc</code> diffing:
-        </p>
-        <pre># Windows (standalone game server + launcher — no web server required)
-Copy-Item ProjectR.example.toml ProjectR.toml
-.\ProjectR-Backend.exe
-.\ProjectR-Launcher.exe
-
-# Linux / Steam Deck
+          <div class="step-list">
+            <div class="step-item">
+              <div class="step-num">1</div>
+              <div>
+                <h3>Get the files</h3>
+                <p>Download the installer for your platform from GitHub Releases, or build the backend and launcher from source. Each release includes <code>SHA256SUMS.txt</code>.</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-num">2</div>
+              <div>
+                <h3>Start the local portal (optional, for locker, bots and sync)</h3>
+                <p>The portal and its built-in lobby-bot engine run anywhere Node.js 20+ runs. No Rust toolchain is needed.</p>
+                <div class="copy-row"><code>cd Project-Rv1-1.0 &amp;&amp; npm install &amp;&amp; npm run dev</code><button type="button" class="copy-btn" data-copy="cd Project-Rv1-1.0 && npm install && npm run dev">Copy</button></div>
+                <p class="mt-18">Open <code>http://localhost:3000</code>. The portal is ready when the terminal prints the listening message.</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-num">3</div>
+              <div>
+                <h3>Start the local game stack</h3>
+                <p>Run the backend and launcher on the same machine. Offline mode uses only loopback addresses.</p>
+                <div class="copy-row"><code># Linux / Steam Deck
 chmod +x ProjectR-Launcher ProjectR-Backend ProjectR-Bot
 ./ProjectR-Backend &amp;
-./ProjectR-Launcher
+./ProjectR-Launcher</code><button type="button" class="copy-btn" data-copy="# Linux / Steam Deck
+chmod +x ProjectR-Launcher ProjectR-Backend ProjectR-Bot
+./ProjectR-Backend &
+./ProjectR-Launcher">Copy</button></div>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-num">4</div>
+              <div>
+                <h3>Pick a build and play solo</h3>
+                <p>Choose the Offline Single Player mode in the portal or launcher. Select any installed build from OT1 to v44.10+, pick your Fortnite folder and press Play.</p>
+              </div>
+            </div>
+          </div>
 
-# Optional local patch watcher (Python 3.10+)
-python3 scripts/watch_new_season.py --paks-dir "/path/to/Fortnite/Content/Paks"</pre>
+          <div class="grid three mt-44">
+            <div class="card">
+              <span class="tag blue">Windows</span>
+              <h3>Windows Desktop</h3>
+              <p>Direct DX12 / DX11 playback on <code>127.0.0.1</code> with <code>ProjectR_Hook.dll</code> and <code>ProjectR_GS.dll</code>.</p>
+              <div class="card-actions">
+                <a class="btn" href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/latest" target="_blank" rel="noopener noreferrer">Download <code>ProjectR-Windows-x64.zip</code></a>
+              </div>
+            </div>
+            <div class="card">
+              <span class="tag blue">macOS</span>
+              <h3>Apple Silicon &amp; Intel Mac</h3>
+              <p>Universal macOS portal, backend and launcher. Run macOS builds natively, or Win64 builds through Whisky / CrossOver.</p>
+              <div class="card-actions">
+                <a class="btn" href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/latest" target="_blank" rel="noopener noreferrer">Download <code>ProjectR-macOS-Universal.tar.gz</code></a>
+              </div>
+            </div>
+            <div class="card">
+              <span class="tag blue">Linux</span>
+              <h3>Linux &amp; Steam Deck</h3>
+              <p>Native <code>ProjectR-Backend</code>, launcher and bot, plus a 1280×720 60 FPS preset for SteamOS and Bazzite.</p>
+              <div class="card-actions">
+                <a class="btn" href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/latest" target="_blank" rel="noopener noreferrer">Download <code>ProjectR-Linux-x64.tar.gz</code></a>
+              </div>
+            </div>
+          </div>
+
+          <div class="callout green">
+            <h3>Only want the portal?</h3>
+            <p>No Rust toolchain and no separate backend process are needed for the portal, Locker, Dataminer Studio, Portal Sync or lobby bots. Tutorial 1 in the README covers the Node.js-only path.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- BUILDER -->
+      <section class="band" id="builder">
+        <div class="wrap reveal">
+          <div class="kicker">Browser-only helper</div>
+          <h2 class="headline">Offline setup builder.<br /><span class="soft">Saved in this browser.</span></h2>
+          <p class="lede">
+            Fill in your solo profile, loadout IDs and portal-sync toggles. The page saves everything to
+            <code>localStorage</code> and shows the JSON to copy into the local portal. Nothing is uploaded.
+          </p>
+
+          <div class="builder">
+            <div class="card">
+              <span class="tag blue">Offline single player</span>
+              <h3>Profile &amp; loadout</h3>
+              <div class="field-row">
+                <div class="field">
+                  <label for="of-displayName">Display name</label>
+                  <input id="of-displayName" type="text" maxlength="32" data-field="displayName" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="field">
+                  <label for="of-buildVersion">Build version</label>
+                  <input id="of-buildVersion" type="text" maxlength="16" data-field="buildVersion" autocomplete="off" spellcheck="false" placeholder="44.10" />
+                </div>
+                <div class="field">
+                  <label for="of-progressionMode">Progression mode</label>
+                  <select id="of-progressionMode" data-field="progressionMode">
+                    <option value="unlock_all">Unlock all</option>
+                    <option value="level_1">Fresh level 1</option>
+                    <option value="custom">Custom (see notes)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="of-vbucks">V-Bucks</label>
+                  <input id="of-vbucks" type="number" min="0" max="99999999" step="100" data-field="vbucks" />
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="of-outfit">Outfit ID (CID)</label>
+                  <input id="of-outfit" type="text" maxlength="64" data-field="outfit" autocomplete="off" spellcheck="false" placeholder="CID_028" />
+                </div>
+                <div class="field">
+                  <label for="of-pickaxe">Pickaxe ID</label>
+                  <input id="of-pickaxe" type="text" maxlength="64" data-field="pickaxe" autocomplete="off" spellcheck="false" placeholder="Pickaxe_ID_005" />
+                </div>
+                <div class="field">
+                  <label for="of-backBling">Back bling ID (BID)</label>
+                  <input id="of-backBling" type="text" maxlength="64" data-field="backBling" autocomplete="off" spellcheck="false" placeholder="BID_004" />
+                </div>
+                <div class="field">
+                  <label for="of-emote">Emote ID (EID)</label>
+                  <input id="of-emote" type="text" maxlength="64" data-field="emote" autocomplete="off" spellcheck="false" placeholder="EID_Laugh" />
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field wide">
+                  <label for="of-notes">Solo notes <span class="hint">(build path, custom rules, reminders)</span></label>
+                  <textarea id="of-notes" rows="3" maxlength="500" data-field="notes" placeholder="Example: OT10 build at D:\Fortnite_OT10, 60 FPS, no HUD"></textarea>
+                </div>
+              </div>
+
+              <div class="toggles">
+                <div class="toggle-row">
+                  <div><div class="t-name">Disable Marks</div><div class="t-desc">Hide the mark / report button in solo matches.</div></div>
+                  <label class="switch"><input type="checkbox" data-toggle="disableMarks" aria-label="Disable Marks" /><span></span></label>
+                </div>
+                <div class="toggle-row">
+                  <div><div class="t-name">Classic Emote Wheel</div><div class="t-desc">Use the older emote wheel layout.</div></div>
+                  <label class="switch"><input type="checkbox" data-toggle="classicEmoteWheel" aria-label="Classic Emote Wheel" /><span></span></label>
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="of-victoryCrowns">Victory Crowns</label>
+                  <input id="of-victoryCrowns" type="number" min="0" max="99999" data-field="victoryCrowns" />
+                </div>
+                <div class="field">
+                  <label for="of-rankedRank">Ranked rank label</label>
+                  <input id="of-rankedRank" type="text" maxlength="32" data-field="rankedRank" autocomplete="off" placeholder="Unreal #1" />
+                </div>
+              </div>
+
+              <div class="card-actions">
+                <button type="button" class="btn" id="saveOffline">Save in browser</button>
+                <button type="button" class="btn ghost" id="copyOffline">Copy JSON</button>
+                <button type="button" class="btn ghost" id="exportOffline">Export .json</button>
+                <button type="button" class="btn ghost" id="resetOffline">Reset</button>
+                <label class="btn ghost" style="cursor: pointer; margin: 0;" for="importOffline">Import .json</label>
+                <input id="importOffline" type="file" accept="application/json,.json" hidden />
+              </div>
+              <p class="mode-pill">Mode is fixed to <b>Offline Single Player</b> · Host: <b>127.0.0.1</b> · Vault: <b>offline_vault.redb</b></p>
+            </div>
+
+            <div class="builder-side">
+              <div class="card">
+                <h3>Offline setup JSON</h3>
+                <pre class="output-box" id="offlineJson" aria-live="polite"></pre>
+                <div class="card-actions">
+                  <button type="button" class="btn ghost" data-copy-target="#offlineJson" data-copy-msg="Copied offline setup JSON">Copy output</button>
+                </div>
+              </div>
+              <div class="card">
+                <h3>What happens next</h3>
+                <ul class="list-check">
+                  <li>Paste the JSON into the local portal or keep it as a backup.</li>
+                  <li>Use <code>!skin</code>, <code>!emote</code> and <code>!give</code> in-game for quick swaps.</li>
+                  <li>Your data stays in this browser until you clear it.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LOBBY BOTS OFFLINE -->
+      <section class="band" id="bots">
+        <div class="wrap reveal">
+          <div class="kicker">Lobby bots (local)</div>
+          <h2 class="headline">Fill your lobby.<br /><span class="soft">No backend required.</span></h2>
+          <p class="lede">
+            The portal ships with a built-in lobby-bot engine. Start the portal, open <strong>Lobby Bots</strong>,
+            and spawn bots that appear in your offline sessions. It works without the Rust backend.
+          </p>
+          <div class="bot-strip">
+            <div class="terminal wrap-text"><span class="c-dim"># start the portal, then talk to the built-in engine</span>
+<span class="c-blue">curl</span> http://127.0.0.1:3000/api/lobby-bots
+<span class="c-blue">curl</span> <span class="c-green">"http://127.0.0.1:3000/api/lobby-bots/catalog?category=outfits&amp;q=midas&amp;limit=5"</span>
+<span class="c-blue">curl</span> -X POST http://127.0.0.1:3000/api/lobby-bots/spawn \
+  -H <span class="c-green">"Content-Type: application/json"</span> \
+  -d <span class="c-gold">'{"mode":"virtual","display_name":"Helper"}'</span></div>
+            <div class="card">
+              <span class="tag green">Local only</span>
+              <h3>How bots work offline</h3>
+              <ul class="list-check">
+                <li><strong>Same-origin WebSocket</strong> for the portal engine on <code>:3000</code>.</li>
+                <li><strong>Rust backend</strong> takes over automatically when it runs on <code>:3553</code>.</li>
+                <li><strong>Bot data</strong> stays in <code>ProjectR_Data/portal_lobby_bots.json</code>.</li>
+                <li><strong>Discord</strong> <code>/bot</code> commands use the same engine.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PLATFORMS -->
+      <section class="band" id="platforms">
+        <div class="wrap reveal">
+          <div class="kicker">Platform guides</div>
+          <h2 class="headline">Nine ways to play.<br /><span class="soft">One offline stack.</span></h2>
+          <p class="lede">
+            Each target gets a device-specific config export from the launcher: <code>DefaultEngine.ini</code>,
+            <code>GameUserSettings.ini</code> and the <code>[platform]</code> block for <code>ProjectR.toml</code>.
+          </p>
+          <div class="grid three section-pad-top">
+            <div class="card">
+              <span class="tag blue">Windows</span>
+              <h3>Windows Desktop (x64)</h3>
+              <p>Unzip <code>ProjectR-Windows-x64.zip</code>, run <code>ProjectR-Backend.exe</code> and <code>ProjectR-Launcher.exe</code>, then select Offline Single Player and pick your Fortnite folder.</p>
+            </div>
+            <div class="card">
+              <span class="tag blue">Laptop</span>
+              <h3>Gaming Laptop</h3>
+              <p>Use the high-refresh profile: 1080p borderless, VSync off, discrete GPU and MUX. Export the device config from the launcher before you play.</p>
+            </div>
+            <div class="card">
+              <span class="tag blue">Handheld</span>
+              <h3>Windows Handheld</h3>
+              <p>ROG Ally, Legion Go and MSI Claw use 720p DX11 ES3.1 Performance Mode, gamepad mode and VRR uncapped pacing.</p>
+            </div>
+            <div class="card">
+              <span class="tag green">Linux</span>
+              <h3>Linux Desktop</h3>
+              <p>Use the native backend and launcher with a Win64 client through Proton / Wine / Lutris. Point the client at <code>127.0.0.1:3551</code>.</p>
+            </div>
+            <div class="card">
+              <span class="tag green">SteamOS</span>
+              <h3>Steam Deck &amp; Linux Handheld</h3>
+              <p>Pick Steam Deck / Linux Handheld in the launcher for a 1280×720 60 FPS preset, add the game as a Non-Steam Game and use Proton Experimental.</p>
+            </div>
+            <div class="card">
+              <span class="tag green">ChromeOS</span>
+              <h3>Chromebook (Crostini)</h3>
+              <p>Run the native Linux portal and backend inside the Debian container. The GPU works through the Crostini GPU flag; Win64 clients use Wine / Box64.</p>
+            </div>
+            <div class="card">
+              <span class="tag gold">macOS</span>
+              <h3>Apple Silicon &amp; Intel</h3>
+              <p>Extract <code>ProjectR-macOS-Universal.tar.gz</code> and pick Mac in the launcher. macOS builds run natively; Win64 builds run through Whisky or CrossOver.</p>
+            </div>
+            <div class="card">
+              <span class="tag orange">Console</span>
+              <h3>Xbox Dev Mode</h3>
+              <p>Install the UWP/GDK build through Xbox Device Portal. Consoles talk to your host over private LAN, so see the <a href="../multiplayer/index.html#consoles">multiplayer console guide</a>.</p>
+            </div>
+            <div class="card">
+              <span class="tag orange">Console</span>
+              <h3>Jailbroken PS5</h3>
+              <p>Copy the unpacked loose folder over FTP or exFAT USB and launch it with Itemzflow (no <code>.pkg</code>). See the <a href="../multiplayer/index.html#consoles">multiplayer console guide</a> for the host config.</p>
+            </div>
+          </div>
+
+          <div class="crosslink">
+            <div>
+              <div class="cl-kicker">Going online?</div>
+              <div class="cl-title">Play with friends on your private LAN</div>
+              <div class="cl-sub">Host a session on your own network, share your IP and squad up across PC, handheld and bridged consoles. The multiplayer site has the host checklist and session builder.</div>
+            </div>
+            <a class="btn" href="../multiplayer/index.html">Open the Multiplayer site</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- COMMANDS -->
+      <section class="band" id="commands">
+        <div class="wrap reveal">
+          <div class="kicker">Controls &amp; commands</div>
+          <h2 class="headline">Copy. Paste. Play.</h2>
+          <p class="lede">
+            Use these commands in the Unreal Console (<code>~</code>) or in-game chat while playing locally.
+            Tap Copy to put a command on your clipboard.
+          </p>
+          <div class="grid two section-pad-top">
+            <div class="card">
+              <h3>Live showcase commands</h3>
+              <div class="copy-row"><code>!give &lt;WID_or_Name&gt; [count]</code><button type="button" class="copy-btn" data-copy="!give &lt;WID_or_Name&gt; [count]">Copy</button></div>
+              <div class="copy-row"><code>!skin &lt;CID_or_Name&gt;</code><button type="button" class="copy-btn" data-copy="!skin &lt;CID_or_Name&gt;">Copy</button></div>
+              <div class="copy-row"><code>!emote &lt;EID_or_Name&gt;</code><button type="button" class="copy-btn" data-copy="!emote &lt;EID_or_Name&gt;">Copy</button></div>
+              <div class="copy-row"><code>!event &lt;EventFlag&gt; &lt;0|1&gt;</code><button type="button" class="copy-btn" data-copy="!event &lt;EventFlag&gt; &lt;0|1&gt;">Copy</button></div>
+            </div>
+            <div class="card">
+              <h3>World &amp; camera commands</h3>
+              <div class="copy-row"><code>!freeze</code><button type="button" class="copy-btn" data-copy="!freeze">Copy</button></div>
+              <div class="copy-row"><code>!freecam</code><button type="button" class="copy-btn" data-copy="!freecam">Copy</button></div>
+              <div class="copy-row"><code>!god</code><button type="button" class="copy-btn" data-copy="!god">Copy</button></div>
+              <div class="copy-row"><code>!dump</code><button type="button" class="copy-btn" data-copy="!dump">Copy</button></div>
+            </div>
+          </div>
+          <table class="spec">
+            <tbody>
+              <tr><td><code>!give</code></td><td>Spawn a weapon or item definition into your inventory.</td></tr>
+              <tr><td><code>!skin</code></td><td>Swap the active character outfit live in a match.</td></tr>
+              <tr><td><code>!emote</code></td><td>Play an emote montage live in a match.</td></tr>
+              <tr><td><code>!event</code></td><td>Toggle seasonal event flags or map phases.</td></tr>
+              <tr><td><code>!freeze</code> · <code>!freecam</code></td><td>Freeze world simulation, or detach the camera for free-flight shots.</td></tr>
+              <tr><td><code>!god</code> · <code>!dump</code></td><td>Toggle infinite health, shield and ammo, or dump live GUObjectArray definitions to <code>dumps/runtime_objects.json</code>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SHOWCASE -->
+      <section class="band" id="showcase">
+        <div class="wrap reveal">
+          <div class="kicker">Showcase</div>
+          <h2 class="headline">Rendered in the locker.<br /><span class="soft">Download the PNGs.</span></h2>
+          <p class="lede">Real cosmetic renders from Project R's Locker V4 pipeline. Each image is a transparent PNG you can download.</p>
+          <div class="showcase">
+            <div class="show-card rarity-dark">
+              <img src="../site-media/cosmetics/default.png" alt="Default outfit render" loading="lazy" />
+              <div class="s-name">Default</div>
+              <div class="s-meta"><span>Outfit · CID_001</span><a href="../site-media/cosmetics/default.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-legendary">
+              <img src="../site-media/cosmetics/renegade-raider.png" alt="Renegade Raider outfit render" loading="lazy" />
+              <div class="s-name">Renegade Raider</div>
+              <div class="s-meta"><span>Outfit · CID_028</span><a href="../site-media/cosmetics/renegade-raider.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-epic">
+              <img src="../site-media/cosmetics/eight-ball.png" alt="8-Ball outfit render" loading="lazy" />
+              <div class="s-name">8-Ball</div>
+              <div class="s-meta"><span>Outfit · CID_563</span><a href="../site-media/cosmetics/eight-ball.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-legendary">
+              <img src="../site-media/cosmetics/midas-gold.png" alt="Midas Gold outfit render" loading="lazy" />
+              <div class="s-name">Midas Gold</div>
+              <div class="s-meta"><span>Outfit · CID_690</span><a href="../site-media/cosmetics/midas-gold.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-epic">
+              <img src="../site-media/cosmetics/banana-gold.png" alt="Golden Banana Agent outfit render" loading="lazy" />
+              <div class="s-name">Banana Agent Gold</div>
+              <div class="s-meta"><span>Outfit · CID_694</span><a href="../site-media/cosmetics/banana-gold.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-rare">
+              <img src="../site-media/cosmetics/medieval.png" alt="Medieval outfit render" loading="lazy" />
+              <div class="s-name">Medieval</div>
+              <div class="s-meta"><span>Outfit · CID_035</span><a href="../site-media/cosmetics/medieval.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-rare">
+              <img src="../site-media/cosmetics/octane.png" alt="Octane car body render" loading="lazy" />
+              <div class="s-name">Octane Classic</div>
+              <div class="s-meta"><span>Car Body · Octane</span><a href="../site-media/cosmetics/octane.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-legendary">
+              <img src="../site-media/cosmetics/sparks-guitar.png" alt="Sparks guitar render" loading="lazy" />
+              <div class="s-name">Sparks Guitar</div>
+              <div class="s-meta"><span>Instrument · Classic</span><a href="../site-media/cosmetics/sparks-guitar.png" download>PNG</a></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section class="band" id="faq">
+        <div class="wrap reveal">
+          <div class="kicker">Offline FAQ</div>
+          <h2 class="headline">Good to know.</h2>
+          <div class="mt-28">
+            <details class="faq" open>
+              <summary>Do I need an internet connection to play offline?</summary>
+              <p>No. The game, backend and vault run on your machine. You only need internet to download the files the first time.</p>
+            </details>
+            <details class="faq">
+              <summary>Do I need to start the Rust backend for offline play?</summary>
+              <p>The portal, Locker, Portal Sync, Dataminer Studio and lobby bots run on Node.js only. Start the Rust backend when you want the local game stack: HTTP <code>:3551</code>, XMPP <code>:3552</code> and the admin API <code>:3553</code>.</p>
+            </details>
+            <details class="faq">
+              <summary>Can I still use lobby bots offline?</summary>
+              <p>Yes. The portal has a built-in lobby-bot engine that works without the backend. Start the portal, open Lobby Bots and spawn a bot.</p>
+            </details>
+            <details class="faq">
+              <summary>Will my offline unlocks appear when I host a LAN session?</summary>
+              <p>No. Offline uses <code>offline_vault.redb</code>. Online multiplayer uses <code>online_vault.redb</code>, so solo changes stay separate from shared lobbies.</p>
+            </details>
+            <details class="faq">
+              <summary>Which builds can I play offline?</summary>
+              <p>Older builds from OT1 to v44.10+. Pick the build folder in the launcher, and the launcher applies the right launch flags and config.</p>
+            </details>
+            <details class="faq">
+              <summary>Does the setup builder send my data anywhere?</summary>
+              <p>No. It uses your browser's <code>localStorage</code> only. Export a JSON backup whenever you want, or import it on another browser.</p>
+            </details>
+            <details class="faq">
+              <summary>Where do I get help?</summary>
+              <p>Read the README in the repository, or ask in the <a href="https://discord.gg/EU5dTS8aTf" target="_blank" rel="noopener noreferrer">Project R Discord server</a>.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- CLOSING -->
+      <section class="closing">
+        <h2>Play solo.<br /><span class="soft">Stay local.</span></h2>
+        <p>Everything you need for offline single-player is on this page and in the repository.</p>
+        <div class="hero-actions">
+          <button type="button" class="btn" id="replayIntroBottom">&#9654;&nbsp; Replay intro</button>
+          <a class="btn ghost" href="#setup">Setup steps</a>
+          <a class="btn ghost" href="../multiplayer/index.html">Multiplayer site</a>
+        </div>
       </section>
     </main>
 
-    <footer class="wrap">
-      <span>Project R V3.0.0 · Static Offline Portal (No Backend Required)</span>
-      <span>
-        <a id="footer-online-link" href="../" style="text-decoration: underline;">Switch to Online Site</a>
-        &nbsp;·&nbsp;
-        <a href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0" target="_blank" rel="noopener noreferrer" style="text-decoration: underline;">GitHub</a>
-      </span>
+    <footer>
+      <div class="foot-inner">
+        <span>Project R V3.0.0 · Offline Site · No backend required for browser tools</span>
+        <span class="foot-links">
+          <a href="../multiplayer/index.html">Multiplayer site</a>
+          <a href="https://discord.gg/EU5dTS8aTf" target="_blank" rel="noopener noreferrer">Discord</a>
+          <a href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </span>
+      </div>
     </footer>
 
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="../site-media/site.js"></script>
     <script>
       (function () {
-        var ONLINE_CANONICAL = 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/';
-        if (window.location.protocol === 'file:') {
-          ['nav-online-link', 'card-online-link', 'footer-online-link'].forEach(function (id) {
-            var el = document.getElementById(id);
-            if (el) el.setAttribute('href', ONLINE_CANONICAL);
-          });
-        }
+        'use strict';
 
-        var STORAGE_KEY = 'projectr_offline_site_v3';
-        var fields = ['name', 'build', 'cid', 'pickaxe', 'bid', 'eid', 'notes'];
-        var statusEl = document.getElementById('save-status');
+        var STORE_KEY = 'projectr.offline.site.v2';
+        var DEFAULTS = {
+          displayName: 'ProjectRPlayer',
+          buildVersion: '44.10',
+          progressionMode: 'unlock_all',
+          vbucks: '1000000',
+          outfit: 'CID_028',
+          pickaxe: 'Pickaxe_ID_005',
+          backBling: 'BID_004',
+          emote: 'EID_Laugh',
+          notes: '',
+          disableMarks: false,
+          classicEmoteWheel: false,
+          victoryCrowns: '0',
+          rankedRank: ''
+        };
 
-        function setStatus(msg) {
-          if (!statusEl) return;
-          statusEl.textContent = msg;
-          setTimeout(function () {
-            if (statusEl.textContent === msg) statusEl.textContent = '';
-          }, 3000);
-        }
-
-        function readForm() {
-          var data = {};
-          fields.forEach(function (f) {
-            var el = document.getElementById('cfg-' + f);
-            data[f] = el ? el.value.trim() : '';
-          });
-          return data;
-        }
-
-        function writeForm(data) {
-          fields.forEach(function (f) {
-            var el = document.getElementById('cfg-' + f);
-            if (el) el.value = data && typeof data[f] === 'string' ? data[f] : '';
-          });
-        }
-
+        var state = Object.assign({}, DEFAULTS);
         try {
-          var saved = localStorage.getItem(STORAGE_KEY);
-          if (saved) writeForm(JSON.parse(saved));
-        } catch (e) {}
-
-        document.getElementById('btn-save').addEventListener('click', function () {
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(readForm()));
-            setStatus('Saved in browser localStorage.');
-          } catch (e) {
-            setStatus('Could not save locally.');
+          var raw = localStorage.getItem(STORE_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') state = Object.assign({}, DEFAULTS, parsed);
           }
+        } catch (err) {
+          state = Object.assign({}, DEFAULTS);
+        }
+
+        function $(sel) { return document.querySelector(sel); }
+        function $all(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }
+        function toast(msg) { if (window.ProjectRSite) window.ProjectRSite.toast(msg); }
+
+        function payload() {
+          return {
+            mode: 'offline_single_player',
+            lanHostIp: '127.0.0.1',
+            vault: 'offline_vault.redb',
+            displayName: String(state.displayName || 'ProjectRPlayer').trim().slice(0, 32) || 'ProjectRPlayer',
+            buildVersion: String(state.buildVersion || '44.10').trim().slice(0, 16),
+            progressionMode: state.progressionMode || 'unlock_all',
+            vbucks: Math.max(0, Math.min(99999999, parseInt(state.vbucks, 10) || 0)),
+            loadout: {
+              outfit: String(state.outfit || '').trim().slice(0, 64),
+              pickaxe: String(state.pickaxe || '').trim().slice(0, 64),
+              backBling: String(state.backBling || '').trim().slice(0, 64),
+              emote: String(state.emote || '').trim().slice(0, 64)
+            },
+            portalSync: {
+              disableMarks: !!state.disableMarks,
+              classicEmoteWheel: !!state.classicEmoteWheel,
+              victoryCrowns: Math.max(0, Math.min(99999, parseInt(state.victoryCrowns, 10) || 0)),
+              rankedRank: String(state.rankedRank || '').trim().slice(0, 32)
+            },
+            notes: String(state.notes || '').slice(0, 500)
+          };
+        }
+
+        function paint() {
+          $all('[data-field]').forEach(function (el) {
+            if (document.activeElement === el) return;
+            var key = el.getAttribute('data-field');
+            el.value = state[key] === undefined || state[key] === null ? '' : state[key];
+          });
+          $all('[data-toggle]').forEach(function (el) {
+            el.checked = !!state[el.getAttribute('data-toggle')];
+          });
+          var out = $('#offlineJson');
+          if (out) out.textContent = JSON.stringify(payload(), null, 2);
+        }
+
+        function save(silent) {
+          try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (err) { /* ignore */ }
+          paint();
+          if (!silent) toast('Saved in this browser');
+        }
+
+        $all('[data-field]').forEach(function (el) {
+          el.addEventListener('input', function () {
+            var key = el.getAttribute('data-field');
+            var val = el.value;
+            if (key === 'vbucks') val = String(Math.max(0, Math.min(99999999, parseInt(val, 10) || 0)));
+            if (key === 'victoryCrowns') val = String(Math.max(0, Math.min(99999, parseInt(val, 10) || 0)));
+            state[key] = val;
+            save(true);
+          });
+          el.addEventListener('change', function () {
+            state[el.getAttribute('data-field')] = el.value;
+            save(true);
+            toast('Draft saved');
+          });
+        });
+        $all('[data-toggle]').forEach(function (el) {
+          el.addEventListener('change', function () {
+            state[el.getAttribute('data-toggle')] = el.checked;
+            save(true);
+            toast('Settings saved');
+          });
         });
 
-        document.getElementById('btn-export').addEventListener('click', function () {
-          var blob = new Blob([JSON.stringify(readForm(), null, 2)], { type: 'application/json' });
+        var saveBtn = $('#saveOffline');
+        if (saveBtn) saveBtn.addEventListener('click', function () { save(false); });
+
+        var copyBtn = $('#copyOffline');
+        if (copyBtn) copyBtn.addEventListener('click', function () {
+          copyText(JSON.stringify(payload(), null, 2), 'Copied offline setup JSON');
+        });
+
+        function copyText(text, msg) {
+          if (window.ProjectRSite) { window.ProjectRSite.copyText(text, msg); return; }
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast(msg); }, function () {});
+        }
+
+        var exportBtn = $('#exportOffline');
+        if (exportBtn) exportBtn.addEventListener('click', function () {
+          var blob = new Blob([JSON.stringify(payload(), null, 2)], { type: 'application/json' });
           var url = URL.createObjectURL(blob);
           var a = document.createElement('a');
           a.href = url;
-          a.download = 'projectr-offline-loadout.json';
+          a.download = 'projectr-offline-setup.json';
+          document.body.appendChild(a);
           a.click();
+          document.body.removeChild(a);
           URL.revokeObjectURL(url);
-          setStatus('Exported JSON.');
+          toast('Exported projectr-offline-setup.json');
         });
 
-        document.getElementById('btn-import').addEventListener('change', function (ev) {
+        var importInput = $('#importOffline');
+        if (importInput) importInput.addEventListener('change', function (ev) {
           var file = ev.target && ev.target.files && ev.target.files[0];
           if (!file) return;
           var reader = new FileReader();
           reader.onload = function () {
             try {
-              var parsed = JSON.parse(String(reader.result || '{}'));
-              writeForm(parsed);
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(readForm()));
-              setStatus('Imported and saved locally.');
-            } catch (e) {
-              setStatus('Invalid JSON file.');
+              var data = JSON.parse(String(reader.result || '{}'));
+              if (!data || typeof data !== 'object') throw new Error('bad');
+              var sync = data.portalSync || {};
+              var load = data.loadout || {};
+              state = Object.assign({}, DEFAULTS, {
+                displayName: String(data.displayName || DEFAULTS.displayName),
+                buildVersion: String(data.buildVersion || DEFAULTS.buildVersion),
+                progressionMode: String(data.progressionMode || DEFAULTS.progressionMode),
+                vbucks: String(data.vbucks !== undefined ? data.vbucks : DEFAULTS.vbucks),
+                outfit: String(load.outfit !== undefined ? load.outfit : (data.outfit || DEFAULTS.outfit)),
+                pickaxe: String(load.pickaxe !== undefined ? load.pickaxe : (data.pickaxe || DEFAULTS.pickaxe)),
+                backBling: String(load.backBling !== undefined ? load.backBling : (data.backBling || DEFAULTS.backBling)),
+                emote: String(load.emote !== undefined ? load.emote : (data.emote || DEFAULTS.emote)),
+                notes: String(data.notes || ''),
+                disableMarks: !!sync.disableMarks,
+                classicEmoteWheel: !!sync.classicEmoteWheel,
+                victoryCrowns: String(sync.victoryCrowns !== undefined ? sync.victoryCrowns : '0'),
+                rankedRank: String(sync.rankedRank || '')
+              });
+              save(true);
+              toast('Imported and saved in this browser');
+            } catch (err) {
+              toast('Invalid JSON file');
             }
+            importInput.value = '';
           };
           reader.readAsText(file);
         });
 
-        document.getElementById('btn-reset').addEventListener('click', function () {
-          writeForm({});
-          try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
-          setStatus('Cleared.');
+        var resetBtn = $('#resetOffline');
+        if (resetBtn) resetBtn.addEventListener('click', function () {
+          state = Object.assign({}, DEFAULTS);
+          try { localStorage.removeItem(STORE_KEY); } catch (err) { /* ignore */ }
+          paint();
+          toast('Reset to defaults');
         });
 
-        var commands = [
-          { cmd: '!give <WID_or_Name> [count]', desc: 'Spawn a weapon or item definition into inventory.' },
-          { cmd: '!skin <CID_or_Name>', desc: 'Swap active character outfit mesh live in-match.' },
-          { cmd: '!emote <EID_or_Name>', desc: 'Trigger an emote montage live in-match.' },
-          { cmd: '!event <EventFlag> <0|1>', desc: 'Toggle seasonal event flags or map phases.' },
-          { cmd: '!freeze', desc: 'Toggle world simulation freeze for showcase shots.' },
-          { cmd: '!freecam', desc: 'Detach camera for free-flight recording.' },
-          { cmd: '!god', desc: 'Toggle infinite health, shield, and ammo.' },
-          { cmd: '!dump', desc: 'Dump live GUObjectArray definitions to dumps/runtime_objects.json.' },
-        ];
-
-        var list = document.getElementById('cmd-list');
-        commands.forEach(function (item) {
-          var wrap = document.createElement('div');
-          wrap.className = 'cmd-item';
-          var left = document.createElement('div');
-          var code = document.createElement('div');
-          code.className = 'cmd-code';
-          code.textContent = item.cmd;
-          var desc = document.createElement('div');
-          desc.className = 'cmd-desc';
-          desc.textContent = item.desc;
-          left.appendChild(code);
-          left.appendChild(desc);
-
-          var btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'btn';
-          btn.textContent = 'Copy';
+        // Menu quick actions
+        $all('[data-try]').forEach(function (btn) {
           btn.addEventListener('click', function () {
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-              navigator.clipboard.writeText(item.cmd).catch(function () {});
+            var action = btn.getAttribute('data-try');
+            if (action === 'replay') {
+              if (window.ProjectRSite) window.ProjectRSite.startIntro(true);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              toast('Intro replayed with sound');
+            } else if (action === 'copy') {
+              copyText(JSON.stringify(payload(), null, 2), 'Copied offline setup JSON');
             }
-            btn.textContent = 'Copied';
-            setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
           });
-
-          wrap.appendChild(left);
-          wrap.appendChild(btn);
-          list.appendChild(wrap);
         });
+
+        var bottomReplay = $('#replayIntroBottom');
+        if (bottomReplay) bottomReplay.addEventListener('click', function () {
+          if (window.ProjectRSite) window.ProjectRSite.startIntro(true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          toast('Intro replayed with sound');
+        });
+
+        paint();
       })();
     </script>
   </body>

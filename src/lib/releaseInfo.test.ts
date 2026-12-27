@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   GITHUB_REPO_URL,
+  MULTIPLAYER_SITE_URL,
   OFFLINE_SITE_URL,
   ONLINE_SITE_URL,
   PROJECT_SITES,
@@ -12,12 +13,13 @@ import {
   resolveSiteHref,
 } from './releaseInfo';
 
-test('PROJECT_SITES includes clean static Online Site, Offline Site, and GitHub URLs', () => {
+test('PROJECT_SITES includes clean static Multiplayer Site, Offline Site, and GitHub URLs', () => {
   assert.equal(PROJECT_SITES.length, 3);
   const ids = PROJECT_SITES.map((s) => s.id);
   assert.deepEqual(ids, ['online_site', 'offline_site', 'github_repo']);
 
   assert.equal(ONLINE_SITE_URL, 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/');
+  assert.equal(MULTIPLAYER_SITE_URL, 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/multiplayer/');
   assert.equal(OFFLINE_SITE_URL, 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/');
   assert.equal(GITHUB_REPO_URL, 'https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0');
 
@@ -28,7 +30,7 @@ test('PROJECT_SITES includes clean static Online Site, Offline Site, and GitHub 
     assert.ok(getDisplayHost(site.url).length > 0);
   }
 
-  assert.equal(resolveSiteHref(PROJECT_SITES[0]), './');
+  assert.equal(resolveSiteHref(PROJECT_SITES[0]), './multiplayer/');
   assert.equal(resolveSiteHref(PROJECT_SITES[1]), './offline/');
   assert.equal(resolveSiteHref(PROJECT_SITES[2]), GITHUB_REPO_URL);
 });

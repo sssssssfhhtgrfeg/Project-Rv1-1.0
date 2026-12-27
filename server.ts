@@ -60,6 +60,7 @@ import { localVoiceRelay } from './server/voiceRelay.ts';
 import { setupDataminerRoutes } from './server/dataminerRoutes.ts';
 import { isOwnerDiscordUser, setupDevRoutes } from './server/devConsole.ts';
 import { registerLobbyBotRoutes } from './server/lobbyBotsProxy.ts';
+import { registerLocalLobbyBotsWs } from './server/lobbyBotsLocal.ts';
 
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
@@ -591,7 +592,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'sites',
-    description: 'Static Online Site, Offline Standalone Site, and GitHub release links',
+    description: 'Static Multiplayer Site, Offline Site, and GitHub release links',
     type: 1,
     category: 'Launcher',
     example: '/sites',
@@ -2772,6 +2773,7 @@ export class ErrorOverlay extends HTMLElement {}
     }
   });
   localVoiceRelay.attachToServer(httpServer);
+  registerLocalLobbyBotsWs(httpServer);
 }
 
 startServer();

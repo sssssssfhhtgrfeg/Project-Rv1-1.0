@@ -2,6 +2,7 @@ export const RELEASE_VERSION = 'V3.0.0';
 export const RELEASE_BUILD_DATE = '2026.03.00';
 
 export const ONLINE_SITE_URL = 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/';
+export const MULTIPLAYER_SITE_URL = 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/multiplayer/';
 export const OFFLINE_SITE_URL = 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/';
 export const GITHUB_REPO_URL = 'https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0';
 
@@ -25,18 +26,18 @@ export interface ReleaseHighlight {
 export const PROJECT_SITES: ProjectSiteLink[] = [
   {
     id: 'online_site',
-    shortLabel: 'Online Site',
-    label: 'Online Multiplayer Portal',
-    description: 'Multiplayer hub for squads, parties, shared Creative hubs, XMPP presence, and online_vault.redb (statically hosted — game traffic connects to your host PC on :3551/:3552).',
+    shortLabel: 'Multiplayer',
+    label: 'Multiplayer Site (Private LAN)',
+    description: 'Online players hub: host or join a private LAN session, session builder, ports, console LAN bridge, lobby bots and Discord (statically hosted — game traffic connects to your host PC on :3551/:3552).',
     url: ONLINE_SITE_URL,
-    relativeHref: './',
+    relativeHref: './multiplayer/',
     external: false,
   },
   {
     id: 'offline_site',
-    shortLabel: 'Offline Site',
-    label: 'Offline Single-Player Site',
-    description: 'Solo offline companion with local browser saves, offline_vault.redb guides, and command reference — zero server needed.',
+    shortLabel: 'Offline',
+    label: 'Offline Site (Single-Player)',
+    description: 'Offline players hub: solo play on 127.0.0.1, offline_vault.redb, setup builder, platform guides, lobby bots and console commands — zero server needed.',
     url: OFFLINE_SITE_URL,
     relativeHref: './offline/',
     external: false,

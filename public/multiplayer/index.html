@@ -1,0 +1,927 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Project R — Multiplayer Site</title>
+    <meta name="description" content="Project R Multiplayer Site: host a private LAN session for online players. Share your host IPv4, open ports 3551, 3552, 3553 and 7777/udp, and squad up across PC, handheld and bridged consoles." />
+    <meta name="theme-color" content="#000000" />
+    <meta property="og:title" content="Project R — Multiplayer Site" />
+    <meta property="og:description" content="Private LAN multiplayer for older Fortnite builds. Host a session, invite your squad and keep shared progress in online_vault.redb." />
+    <meta property="og:type" content="website" />
+    <link rel="stylesheet" href="../site-media/site.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#top">Project <span>R</span> <span style="color: var(--dim); font-weight: 500;">Multiplayer</span></a>
+        <nav class="topnav" aria-label="Sections">
+          <a href="#lan">How it works</a>
+          <a href="#host">Host</a>
+          <a href="#builder">Session builder</a>
+          <a href="#join">Join</a>
+          <a href="#consoles">Consoles</a>
+          <a href="#bots">Bots &amp; Discord</a>
+          <a href="#faq">FAQ</a>
+          <a class="pill-link alt" href="../offline/index.html">Offline site</a>
+          <button type="button" class="menu-btn dots" id="menuBtn" aria-label="Open menu" aria-haspopup="dialog" aria-expanded="false" aria-controls="siteMenu" title="Open menu">
+            <span></span><span></span><span></span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <div class="menu-backdrop" id="menuBackdrop" hidden></div>
+    <aside class="menu-drawer" id="siteMenu" role="dialog" aria-modal="true" aria-label="Site menu" aria-hidden="true">
+      <div class="menu-head">
+        <span class="brand">Project <span>R</span> · Multiplayer</span>
+        <button type="button" class="menu-close" id="menuClose" aria-label="Close menu">×</button>
+      </div>
+
+      <div class="menu-group">
+        <div class="menu-title">On this page</div>
+        <a class="menu-item" href="#lan" data-menu-link><span class="mi-ico">01</span><span>How private LAN works<span class="mi-sub">Host, ports, vault split and consoles</span></span></a>
+        <a class="menu-item" href="#host" data-menu-link><span class="mi-ico">02</span><span>Host a session<span class="mi-sub">Five steps for the host machine</span></span></a>
+        <a class="menu-item" href="#builder" data-menu-link><span class="mi-ico">03</span><span>Session builder<span class="mi-sub">Generate ProjectR.toml and sync JSON</span></span></a>
+        <a class="menu-item" href="#join" data-menu-link><span class="mi-ico">04</span><span>Join a session<span class="mi-sub">What friends need to enter</span></span></a>
+        <a class="menu-item" href="#consoles" data-menu-link><span class="mi-ico">05</span><span>Console LAN bridge<span class="mi-sub">Xbox Dev Mode and Jailbroken PS5</span></span></a>
+        <a class="menu-item" href="#bots" data-menu-link><span class="mi-ico">06</span><span>Lobby Bots &amp; Discord<span class="mi-sub">Bots, party, voice relay and commands</span></span></a>
+        <a class="menu-item" href="#platforms" data-menu-link><span class="mi-ico">07</span><span>Platform guides<span class="mi-sub">Nine targets, one LAN stack</span></span></a>
+        <a class="menu-item" href="#showcase" data-menu-link><span class="mi-ico">08</span><span>Showcase<span class="mi-sub">Real PNG cosmetic renders</span></span></a>
+        <a class="menu-item" href="#faq" data-menu-link><span class="mi-ico">09</span><span>Multiplayer FAQ<span class="mi-sub">Common LAN questions</span></span></a>
+      </div>
+
+      <div class="menu-group">
+        <div class="menu-title">Quick actions</div>
+        <button type="button" class="menu-item accent" data-try="replay"><span class="mi-ico">▶</span><span>Replay intro<span class="mi-sub">Restart the hero video with sound</span></span></button>
+        <button type="button" class="menu-item" data-try="copy"><span class="mi-ico">{}</span><span>Copy ProjectR.toml<span class="mi-sub">Copies the session builder output</span></span></button>
+        <a class="menu-item" href="#builder" data-menu-link><span class="mi-ico">✎</span><span>Edit session settings<span class="mi-sub">Host IP, playlist, bots and ports</span></span></a>
+      </div>
+
+      <div class="menu-group">
+        <div class="menu-title">Project R sites</div>
+        <a class="menu-item" href="../offline/index.html"><span class="mi-ico">⇄</span><span>Offline site<span class="mi-sub">Solo single-player on 127.0.0.1</span></span></a>
+        <a class="menu-item" href="https://discord.gg/EU5dTS8aTf" target="_blank" rel="noopener noreferrer"><span class="mi-ico">◎</span><span>Discord server<span class="mi-sub">Find players and get help</span></span></a>
+        <a class="menu-item" href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0/releases/latest" target="_blank" rel="noopener noreferrer"><span class="mi-ico">↓</span><span>GitHub Releases<span class="mi-sub">Installers and SHA256SUMS.txt</span></span></a>
+      </div>
+      <p class="menu-note">Session settings stay in this browser only. Share your LAN IP with friends when you host.</p>
+    </aside>
+
+    <main id="top">
+      <!-- HERO -->
+      <section class="hero" aria-label="Intro">
+        <video id="introVideo" playsinline loop preload="auto">
+          <source src="../site-media/intro.mp4" type="video/mp4" />
+        </video>
+        <div class="hero-inner">
+          <div class="eyebrow">Project R · V3.0.0 · Private LAN Multiplayer</div>
+          <h1>Squad up.</h1>
+          <p class="tagline">Your lobby. Your LAN. Your rules.</p>
+          <p class="sub">
+            Host a session on your own network and invite friends on PC, handheld or a LAN-bridged console.
+            Shared matches use <code>online_vault.redb</code>, with the backend on <code>:3551</code> and XMPP on <code>:3552</code>.
+          </p>
+          <div class="hero-actions">
+            <button type="button" id="replayIntro" class="btn">&#9654;&nbsp; Replay intro</button>
+            <button type="button" id="toggleSound" class="btn ghost" aria-pressed="false" aria-label="Toggle intro sound">&#9835; Sound off</button>
+            <a class="btn ghost" href="#host">Host a session</a>
+            <a class="btn ghost" href="#join">Join a session</a>
+            <a class="btn ghost" href="../offline/index.html">Offline site</a>
+          </div>
+          <p class="hero-note">The intro plays again every time you open this page.<span id="soundHint"></span> Private LAN only. No live Epic connection.</p>
+        </div>
+      </section>
+
+      <!-- HOW IT WORKS -->
+      <section class="band" id="lan">
+        <div class="wrap reveal">
+          <div class="kicker">How private LAN works</div>
+          <h2 class="headline">One host machine.<br /><span class="soft">Everyone else joins it.</span></h2>
+          <p class="lede">
+            Online multiplayer in Project R means online <em>with your friends on the same network</em>.
+            One player hosts the backend and gameserver. Everyone else points their client at the host's private IPv4 address.
+          </p>
+          <div class="grid four section-pad-top">
+            <div class="card glow">
+              <div class="glyph">⌂</div>
+              <h3>Host on your PC</h3>
+              <p>The host runs <code>ProjectR-Backend</code>: HTTP <code>:3551</code>, XMPP bridge <code>:3552</code>, admin API <code>:3553</code> and gameserver UDP <code>:7777</code>.</p>
+            </div>
+            <div class="card">
+              <div class="glyph">⇄</div>
+              <h3>Friends point at your IP</h3>
+              <p>Each friend enters your host LAN IPv4 (for example <code>192.168.1.50</code>) in the portal, launcher or exported device config.</p>
+            </div>
+            <div class="card">
+              <div class="glyph">DB</div>
+              <h3>Shared vault stays separate</h3>
+              <p>LAN sessions save to <code>online_vault.redb</code>. Your solo <code>offline_vault.redb</code> unlocks never mix with shared lobbies.</p>
+            </div>
+            <div class="card">
+              <div class="glyph">◎</div>
+              <h3>Bots, party and Discord</h3>
+              <p>Lobby bots, parties, the voice relay and the Discord companion bot all run against the same host stack.</p>
+            </div>
+          </div>
+
+          <div class="callout gold">
+            <h3>Private LAN, not live services</h3>
+            <p>There is no public matchmaking, no Epic login and no internet requirement once the files are installed. Both offline and online modes work completely offline from Epic.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- HOST -->
+      <section class="band" id="host">
+        <div class="wrap reveal">
+          <div class="kicker">Host setup</div>
+          <h2 class="headline">Five steps to<br /><span class="soft">go live on your LAN.</span></h2>
+          <p class="lede">
+            Do this on the fastest machine on your network. Keep both the portal and the backend running while you play.
+          </p>
+
+          <div class="step-list">
+            <div class="step-item">
+              <div class="step-num">1</div>
+              <div>
+                <h3>Get Project R and start the portal</h3>
+                <p>The portal and its built-in lobby-bot engine need Node.js 20+ only. No Rust toolchain is required for the portal.</p>
+                <div class="copy-row"><code>cd Project-Rv1-1.0 &amp;&amp; npm install &amp;&amp; npm run dev</code><button type="button" class="copy-btn" data-copy="cd Project-Rv1-1.0 && npm install && npm run dev">Copy</button></div>
+                <p class="mt-18">Open <code>http://localhost:3000</code>. To let friends reach the portal on your LAN, set <code>HOST=0.0.0.0</code> in <code>.env</code>.</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-num">2</div>
+              <div>
+                <h3>Start the backend</h3>
+                <p>Prepare <code>ProjectR.toml</code> once, then run the backend in a second terminal on the host.</p>
+                <div class="copy-row"><code># Linux / macOS
+cp ProjectR.example.toml ProjectR.toml
+./ProjectR-Backend
+
+# Windows PowerShell
+Copy-Item ProjectR.example.toml ProjectR.toml
+.\ProjectR-Backend.exe</code><button type="button" class="copy-btn" data-copy="# Linux / macOS
+cp ProjectR.example.toml ProjectR.toml
+./ProjectR-Backend
+
+# Windows PowerShell
+Copy-Item ProjectR.example.toml ProjectR.toml
+.\ProjectR-Backend.exe">Copy</button></div>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-num">3</div>
+              <div>
+                <h3>Pick Online Multiplayer (Private LAN)</h3>
+                <p>In the portal, launcher or <code>ProjectR.toml</code>, set the mode to <code>online_multiplayer</code> and enter your host IPv4. The vault switches to <code>online_vault.redb</code>.</p>
+                <div class="copy-row"><code>[project]
+mode = "online_multiplayer"
+
+[storage]
+database_file = "./ProjectR_Data/online_vault.redb"</code><button type="button" class="copy-btn" data-copy="[project]
+mode = &quot;online_multiplayer&quot;
+
+[storage]
+database_file = &quot;./ProjectR_Data/online_vault.redb&quot;">Copy</button></div>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-num">4</div>
+              <div>
+                <h3>Allow the ports on the host firewall</h3>
+                <p>Open TCP <code>3551</code>, <code>3552</code>, <code>3553</code> and UDP <code>7777</code> for your private network only.</p>
+                <div class="copy-row"><code># Windows PowerShell (Administrator)
+New-NetFirewallRule -DisplayName "Project R LAN" -Direction Inbound -Protocol TCP -LocalPort 3551,3552,3553 -Action Allow
+New-NetFirewallRule -DisplayName "Project R Gameserver" -Direction Inbound -Protocol UDP -LocalPort 7777 -Action Allow
+
+# Linux (ufw)
+sudo ufw allow 3551:3553/tcp &amp;&amp; sudo ufw allow 7777/udp</code><button type="button" class="copy-btn" data-copy="# Windows PowerShell (Administrator)
+New-NetFirewallRule -DisplayName &quot;Project R LAN&quot; -Direction Inbound -Protocol TCP -LocalPort 3551,3552,3553 -Action Allow
+New-NetFirewallRule -DisplayName &quot;Project R Gameserver&quot; -Direction Inbound -Protocol UDP -LocalPort 7777 -Action Allow
+
+# Linux (ufw)
+sudo ufw allow 3551:3553/tcp && sudo ufw allow 7777/udp">Copy</button></div>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-num">5</div>
+              <div>
+                <h3>Start the game and share your IP</h3>
+                <p>Find your host LAN IPv4 (for example with <code>ipconfig</code> on Windows or <code>ip addr</code> on Linux), pick your build, and press Play. Give friends your IP, port list and build version.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid two mt-44">
+            <div class="card">
+              <span class="tag green">Host check</span>
+              <h3>Ports the host must allow</h3>
+              <ul class="list-check">
+                <li><strong>3551/tcp</strong> — HTTP game API</li>
+                <li><strong>3552/tcp</strong> — XMPP / WebSocket bridge</li>
+                <li><strong>3553/tcp</strong> — admin API</li>
+                <li><strong>7777/udp</strong> — gameserver</li>
+              </ul>
+            </div>
+            <div class="card">
+              <span class="tag gold">Consoles</span>
+              <h3>Xbox and PS5 need the LAN bridge</h3>
+              <p>In <code>ProjectR.toml</code>, set <code>lan_bridge_enabled = true</code> and <code>lan_host_ip</code> in the <code>[platform]</code> block, then export <code>DefaultEngine.ini</code> from the launcher.</p>
+              <div class="card-actions"><a class="btn ghost" href="#consoles">Console LAN bridge steps</a></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- BUILDER -->
+      <section class="band" id="builder">
+        <div class="wrap reveal">
+          <div class="kicker">Browser-only helper</div>
+          <h2 class="headline">Session builder.<br /><span class="soft">Ready in one copy.</span></h2>
+          <p class="lede">
+            Set your host details once. The page saves them in this browser, then generates a
+            <code>ProjectR.toml</code> snippet and the sync JSON for your session. Nothing is uploaded.
+          </p>
+
+          <div class="builder">
+            <div class="card">
+              <span class="tag green">Online multiplayer · Private LAN</span>
+              <h3>Host &amp; session</h3>
+              <div class="field-row">
+                <div class="field">
+                  <label for="mp-hostName">Host name</label>
+                  <input id="mp-hostName" type="text" maxlength="32" data-field="hostName" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="field">
+                  <label for="mp-lanHostIp">Host LAN IPv4 <span class="hint" id="ipHint"></span></label>
+                  <input id="mp-lanHostIp" type="text" inputmode="decimal" maxlength="15" data-field="lanHostIp" autocomplete="off" spellcheck="false" placeholder="192.168.1.50" />
+                </div>
+                <div class="field">
+                  <label for="mp-buildVersion">Build version</label>
+                  <input id="mp-buildVersion" type="text" maxlength="16" data-field="buildVersion" autocomplete="off" spellcheck="false" placeholder="44.10" />
+                </div>
+                <div class="field">
+                  <label for="mp-playlist">Playlist</label>
+                  <select id="mp-playlist" data-field="playlist">
+                    <option value="battle_royale">Battle Royale</option>
+                    <option value="zero_build">Zero Build</option>
+                    <option value="team_rumble">Team Rumble</option>
+                    <option value="creative_hub">Creative 1.0 Hub</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="mp-maxPlayers">Max players</label>
+                  <select id="mp-maxPlayers" data-field="maxPlayers">
+                    <option value="2">2</option>
+                    <option value="4">4</option>
+                    <option value="8">8</option>
+                    <option value="16">16</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="mp-aiBotFill">AI bot fill (0–99)</label>
+                  <input id="mp-aiBotFill" type="number" min="0" max="99" data-field="aiBotFill" />
+                </div>
+                <div class="field">
+                  <label for="mp-httpPort">HTTP port</label>
+                  <input id="mp-httpPort" type="number" min="1024" max="65535" data-field="httpPort" />
+                </div>
+                <div class="field">
+                  <label for="mp-xmppPort">XMPP port</label>
+                  <input id="mp-xmppPort" type="number" min="1024" max="65535" data-field="xmppPort" />
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="mp-adminPort">Admin port</label>
+                  <input id="mp-adminPort" type="number" min="1024" max="65535" data-field="adminPort" />
+                </div>
+                <div class="field">
+                  <label for="mp-gamePort">Gameserver UDP port</label>
+                  <input id="mp-gamePort" type="number" min="1024" max="65535" data-field="gamePort" />
+                </div>
+                <div class="field">
+                  <label for="mp-victoryCrowns">Victory Crowns</label>
+                  <input id="mp-victoryCrowns" type="number" min="0" max="99999" data-field="victoryCrowns" />
+                </div>
+                <div class="field">
+                  <label for="mp-rankedRank">Ranked rank label</label>
+                  <input id="mp-rankedRank" type="text" maxlength="32" data-field="rankedRank" autocomplete="off" placeholder="Unreal #1" />
+                </div>
+              </div>
+
+              <div class="toggles">
+                <div class="toggle-row">
+                  <div><div class="t-name">Console LAN bridge</div><div class="t-desc">Sets <code>lan_bridge_enabled = true</code> for Xbox Dev Mode and PS5.</div></div>
+                  <label class="switch"><input type="checkbox" data-toggle="lanBridge" aria-label="Console LAN bridge" /><span></span></label>
+                </div>
+                <div class="toggle-row">
+                  <div><div class="t-name">Disable Marks</div><div class="t-desc">Hide the mark / report button in LAN matches.</div></div>
+                  <label class="switch"><input type="checkbox" data-toggle="disableMarks" aria-label="Disable Marks" /><span></span></label>
+                </div>
+                <div class="toggle-row">
+                  <div><div class="t-name">Classic Emote Wheel</div><div class="t-desc">Use the older emote wheel layout.</div></div>
+                  <label class="switch"><input type="checkbox" data-toggle="classicEmoteWheel" aria-label="Classic Emote Wheel" /><span></span></label>
+                </div>
+              </div>
+
+              <div class="card-actions">
+                <button type="button" class="btn" id="saveMp">Save in browser</button>
+                <button type="button" class="btn ghost" id="copyMpToml">Copy TOML</button>
+                <button type="button" class="btn ghost" id="copyMpJson">Copy sync JSON</button>
+                <button type="button" class="btn ghost" id="exportMp">Export .json</button>
+                <button type="button" class="btn ghost" id="resetMp">Reset</button>
+                <label class="btn ghost" style="cursor: pointer; margin: 0;" for="importMp">Import .json</label>
+                <input id="importMp" type="file" accept="application/json,.json" hidden />
+              </div>
+            </div>
+
+            <div class="builder-side">
+              <div class="card">
+                <h3>ProjectR.toml snippet</h3>
+                <pre class="output-box" id="mpToml" aria-live="polite"></pre>
+                <div class="card-actions">
+                  <button type="button" class="btn ghost" data-copy-target="#mpToml" data-copy-msg="Copied ProjectR.toml snippet">Copy TOML</button>
+                </div>
+              </div>
+              <div class="card">
+                <h3>Portal sync JSON</h3>
+                <pre class="output-box" id="mpJson" style="min-height: 150px; max-height: 260px;" aria-live="polite"></pre>
+                <div class="card-actions">
+                  <button type="button" class="btn ghost" data-copy-target="#mpJson" data-copy-msg="Copied multiplayer sync JSON">Copy sync JSON</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- JOIN -->
+      <section class="band" id="join">
+        <div class="wrap reveal">
+          <div class="kicker">Join a session</div>
+          <h2 class="headline">Four things<br /><span class="soft">every friend needs.</span></h2>
+          <p class="lede">
+            Friends do not need to start a backend. They only need the same Project R files and build, your LAN IP,
+            and a free path through your host firewall.
+          </p>
+
+          <div class="grid two section-pad-top">
+            <div class="step-list" style="margin-top: 0;">
+              <div class="step-item">
+                <div class="step-num">1</div>
+                <div>
+                  <h3>Join the same network</h3>
+                  <p>Connect to the host's Wi-Fi or wired LAN. Both devices must be on the same private network.</p>
+                </div>
+              </div>
+              <div class="step-item">
+                <div class="step-num">2</div>
+                <div>
+                  <h3>Install the same build</h3>
+                  <p>Use the same Project R version and matching Fortnite build. Ask the host for the build version (for example <code>44.10</code> or <code>OT10</code>).</p>
+                </div>
+              </div>
+              <div class="step-item">
+                <div class="step-num">3</div>
+                <div>
+                  <h3>Enter the host LAN IP</h3>
+                  <p>Open the portal or launcher, select <strong>Online Multiplayer (Private LAN)</strong> and enter the host IPv4. On consoles, import the host's exported <code>DefaultEngine.ini</code>.</p>
+                </div>
+              </div>
+              <div class="step-item">
+                <div class="step-num">4</div>
+                <div>
+                  <h3>Launch and join the lobby</h3>
+                  <p>Start the game. XMPP presence on <code>:3552</code> connects you to the host's party, and the gameserver on UDP <code>:7777</code> carries the match.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <span class="tag blue">Troubleshooting</span>
+              <h3>Friends cannot connect?</h3>
+              <table class="spec" style="margin-top: 18px;">
+                <tbody>
+                  <tr><td>Wrong IP</td><td>Use the host's private IPv4 (<code>192.168.x.x</code>, <code>10.x.x.x</code> or <code>172.16–31.x.x</code>), not <code>127.0.0.1</code>.</td></tr>
+                  <tr><td>Firewall block</td><td>Allow TCP <code>3551</code>, <code>3552</code>, <code>3553</code> and UDP <code>7777</code> on the host.</td></tr>
+                  <tr><td>Different network</td><td>Guest Wi-Fi and VLANs often block device-to-device traffic. Put both devices on the same SSID or LAN.</td></tr>
+                  <tr><td>Console cannot reach host</td><td>Set <code>lan_bridge_enabled = true</code> and <code>lan_host_ip</code>, then re-export <code>DefaultEngine.ini</code>.</td></tr>
+                  <tr><td>Bots show offline</td><td>Keep the portal running. The built-in engine needs the portal on <code>:3000</code>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CONSOLES -->
+      <section class="band" id="consoles">
+        <div class="wrap reveal">
+          <div class="kicker">Console LAN bridge</div>
+          <h2 class="headline">Xbox and PS5<br /><span class="soft">join over your LAN.</span></h2>
+          <p class="lede">
+            Consoles do not run the backend. They talk to your host PC over the private LAN with the LAN bridge enabled.
+            Set this up on the host before installing the console build.
+          </p>
+          <div class="grid two section-pad-top">
+            <div class="card">
+              <span class="tag orange">Xbox Dev Mode</span>
+              <h3>Xbox Series X|S &amp; Xbox One</h3>
+              <ol style="margin: 14px 0 0; padding-left: 20px; color: var(--muted); font-size: 14.5px; line-height: 1.7;">
+                <li>Install the UWP/GDK build through Xbox Device Portal.</li>
+                <li>On the host, open the portal or launcher, select <strong>Xbox Dev Mode</strong> and enter your host LAN IP.</li>
+                <li>Click <strong>Export Device Config</strong>. This sets <code>lan_bridge_enabled = true</code> and <code>lan_host_ip</code> in the <code>[platform]</code> block.</li>
+                <li>Copy the generated <code>DefaultEngine.ini</code> into <code>FortniteGame/Config/</code> of your UWP/GDK build.</li>
+                <li>Allow TCP <code>3551</code> and <code>3552</code> on the host firewall, then start the backend.</li>
+              </ol>
+              <div class="copy-row"><code>[platform]
+target_device = "xbox_dev_mode"
+lan_bridge_enabled = true
+lan_host_ip = "192.168.1.50"</code><button type="button" class="copy-btn" data-copy="[platform]
+target_device = &quot;xbox_dev_mode&quot;
+lan_bridge_enabled = true
+lan_host_ip = &quot;192.168.1.50&quot;">Copy</button></div>
+            </div>
+            <div class="card">
+              <span class="tag orange">Jailbroken PS5</span>
+              <h3>PS5 (etaHEN / kstuff + Itemzflow)</h3>
+              <ol style="margin: 14px 0 0; padding-left: 20px; color: var(--muted); font-size: 14.5px; line-height: 1.7;">
+                <li>On the host, select <strong>Jailbroken PS5</strong> in the launcher and enter your host LAN IP.</li>
+                <li>Click <strong>Export Device Config</strong>, then start the backend.</li>
+                <li>Allow TCP <code>3551</code> and <code>3552</code> on the host firewall.</li>
+                <li>Copy the unpacked loose folder over FTP or exFAT USB, and launch it with Itemzflow (no <code>.pkg</code>).</li>
+                <li>Copy <code>DefaultEngine.ini</code> into <code>FortniteGame/Saved/Config/PS5/</code> and <code>FortniteGame/Config/</code>.</li>
+              </ol>
+              <div class="copy-row"><code>[platform]
+target_device = "ps5_jailbroken"
+lan_bridge_enabled = true
+lan_host_ip = "192.168.1.50"</code><button type="button" class="copy-btn" data-copy="[platform]
+target_device = &quot;ps5_jailbroken&quot;
+lan_bridge_enabled = true
+lan_host_ip = &quot;192.168.1.50&quot;">Copy</button></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- BOTS & DISCORD -->
+      <section class="band" id="bots">
+        <div class="wrap reveal">
+          <div class="kicker">Lobby Bots &amp; Discord</div>
+          <h2 class="headline">Fill the lobby.<br /><span class="soft">Keep the party together.</span></h2>
+          <p class="lede">
+            The host runs the portal, its built-in lobby-bot engine and the optional Discord bot. Friends use the
+            XMPP bridge and gameserver to join matches.
+          </p>
+          <div class="bot-strip">
+            <div class="terminal wrap-text"><span class="c-dim"># host machine: portal + built-in lobby bots</span>
+<span class="c-blue">curl</span> http://127.0.0.1:3000/api/lobby-bots
+<span class="c-blue">curl</span> -X POST http://127.0.0.1:3000/api/lobby-bots/spawn \
+  -H <span class="c-green">"Content-Type: application/json"</span> \
+  -d <span class="c-gold">'{"mode":"virtual","display_name":"Squad Mate"}'</span>
+
+<span class="c-dim"># optional: Rust backend takes over on :3553 when it is running</span>
+./ProjectR-Backend</div>
+            <div class="card">
+              <span class="tag green">Hosted by you</span>
+              <h3>What runs on the host</h3>
+              <ul class="list-check">
+                <li><strong>Lobby Bots</strong> — portal built-in engine on <code>:3000</code>, or Rust backend on <code>:3553</code> when it runs.</li>
+                <li><strong>Party engine</strong> — local party APIs on the host portal. Friends join your party from the portal.</li>
+                <li><strong>Voice relay</strong> — the portal's same-origin voice relay (<code>/ws/voice</code>) for party voice.</li>
+                <li><strong>Discord bot</strong> — <code>/bot</code>, <code>/party</code>, <code>/status</code> and the slash-command suite link to your host portal.</li>
+                <li><strong>Creative hubs</strong> — shared Creative 1.0 hubs use the host backend, just like LAN matches.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="callout">
+            <h3>Discord bot setup</h3>
+            <p>Add <code>DISCORD_BOT_TOKEN</code> and <code>DISCORD_CLIENT_ID</code> to the host's <code>.env</code>, run <code>npm run dev</code>, then open <strong>Discord Bot &amp; Servers</strong> in the portal to invite the bot and register slash commands.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- PLATFORMS -->
+      <section class="band" id="platforms">
+        <div class="wrap reveal">
+          <div class="kicker">Platform guides</div>
+          <h2 class="headline">Bring any device<br /><span class="soft">to the LAN party.</span></h2>
+          <p class="lede">
+            Every target gets a device-specific config export from the launcher: <code>DefaultEngine.ini</code>,
+            <code>GameUserSettings.ini</code> and the <code>[platform]</code> block for <code>ProjectR.toml</code>.
+          </p>
+          <div class="grid three section-pad-top">
+            <div class="card">
+              <span class="tag blue">Host or join</span>
+              <h3>Windows Desktop (x64)</h3>
+              <p>Unzip <code>ProjectR-Windows-x64.zip</code>, run <code>ProjectR-Backend.exe</code> on the host and <code>ProjectR-Launcher.exe</code> on every PC. Use Direct LAN on the same subnet.</p>
+            </div>
+            <div class="card">
+              <span class="tag blue">Join</span>
+              <h3>Gaming Laptop</h3>
+              <p>Pick the 1080p borderless high-refresh profile, VSync off, discrete GPU and MUX. Enter the host IP in the launcher.</p>
+            </div>
+            <div class="card">
+              <span class="tag blue">Join</span>
+              <h3>Windows Handheld</h3>
+              <p>ROG Ally, Legion Go and MSI Claw use 720p DX11 ES3.1 Performance Mode, gamepad mode and VRR uncapped pacing.</p>
+            </div>
+            <div class="card">
+              <span class="tag green">Host or join</span>
+              <h3>Linux Desktop</h3>
+              <p>Run the native <code>ProjectR-Backend</code> on the Linux host, or join with a Win64 client through Proton / Wine / Lutris.</p>
+            </div>
+            <div class="card">
+              <span class="tag green">Join</span>
+              <h3>Steam Deck &amp; Linux Handheld</h3>
+              <p>Pick Steam Deck / Linux Handheld in the launcher for the 1280×720 60 FPS preset, add as a Non-Steam Game and use Proton Experimental.</p>
+            </div>
+            <div class="card">
+              <span class="tag green">Join</span>
+              <h3>Chromebook (Crostini)</h3>
+              <p>Run the portal and backend in the Debian container on the host, or join as a friend through the Crostini GPU flag and Wine / Box64.</p>
+            </div>
+            <div class="card">
+              <span class="tag gold">Host or join</span>
+              <h3>Apple Silicon &amp; Intel Mac</h3>
+              <p>The Universal macOS build runs the portal, backend and launcher natively. Join with macOS builds, or Win64 through Whisky / CrossOver.</p>
+            </div>
+            <div class="card">
+              <span class="tag orange">LAN bridge</span>
+              <h3>Xbox Dev Mode</h3>
+              <p>Sideload the UWP/GDK build with Xbox Device Portal, then import the host's <code>DefaultEngine.ini</code>. See the <a href="#consoles">console steps</a>.</p>
+            </div>
+            <div class="card">
+              <span class="tag orange">LAN bridge</span>
+              <h3>Jailbroken PS5</h3>
+              <p>Copy the loose folder (no <code>.pkg</code>) and launch with Itemzflow. Import the host's <code>DefaultEngine.ini</code>. See the <a href="#consoles">console steps</a>.</p>
+            </div>
+          </div>
+
+          <div class="crosslink green">
+            <div>
+              <div class="cl-kicker">Playing alone?</div>
+              <div class="cl-title">Play solo offline on 127.0.0.1</div>
+              <div class="cl-sub">No network, no backend needed for browser tools, and a separate offline vault. The offline site has the solo setup steps, setup builder and command list.</div>
+            </div>
+            <a class="btn" href="../offline/index.html">Open the Offline site</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- SHOWCASE -->
+      <section class="band" id="showcase">
+        <div class="wrap reveal">
+          <div class="kicker">Showcase</div>
+          <h2 class="headline">Wear it into<br /><span class="soft">the lobby.</span></h2>
+          <p class="lede">Cosmetics unlock on the host and appear in LAN lobbies. Each render is a transparent PNG you can download.</p>
+          <div class="showcase">
+            <div class="show-card rarity-legendary">
+              <img src="../site-media/cosmetics/renegade-raider.png" alt="Renegade Raider outfit render" loading="lazy" />
+              <div class="s-name">Renegade Raider</div>
+              <div class="s-meta"><span>Outfit · CID_028</span><a href="../site-media/cosmetics/renegade-raider.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-legendary">
+              <img src="../site-media/cosmetics/midas-gold.png" alt="Midas Gold outfit render" loading="lazy" />
+              <div class="s-name">Midas Gold</div>
+              <div class="s-meta"><span>Outfit · CID_690</span><a href="../site-media/cosmetics/midas-gold.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-rare">
+              <img src="../site-media/cosmetics/octane.png" alt="Octane car body render" loading="lazy" />
+              <div class="s-name">Octane Classic</div>
+              <div class="s-meta"><span>Car Body · Octane</span><a href="../site-media/cosmetics/octane.png" download>PNG</a></div>
+            </div>
+            <div class="show-card rarity-legendary">
+              <img src="../site-media/cosmetics/sparks-guitar.png" alt="Sparks guitar render" loading="lazy" />
+              <div class="s-name">Sparks Guitar</div>
+              <div class="s-meta"><span>Instrument · Classic</span><a href="../site-media/cosmetics/sparks-guitar.png" download>PNG</a></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section class="band" id="faq">
+        <div class="wrap reveal">
+          <div class="kicker">Multiplayer FAQ</div>
+          <h2 class="headline">Before you host.</h2>
+          <div class="mt-28">
+            <details class="faq" open>
+              <summary>Is this public matchmaking or live Fortnite?</summary>
+              <p>Neither. Online multiplayer in Project R is private LAN play with your own host machine and your own squad. There is no live Epic connection and no public server browser.</p>
+            </details>
+            <details class="faq">
+              <summary>Do my friends need to install the backend?</summary>
+              <p>No. Only the host runs <code>ProjectR-Backend</code>. Friends install the same Project R version and Fortnite build, then point their client at the host's LAN IPv4 address.</p>
+            </details>
+            <details class="faq">
+              <summary>Which ports must the host open?</summary>
+              <p>TCP <code>3551</code> (HTTP game API), TCP <code>3552</code> (XMPP / WebSocket bridge), TCP <code>3553</code> (admin API) and UDP <code>7777</code> (gameserver). Keep them limited to your private network.</p>
+            </details>
+            <details class="faq">
+              <summary>Can I host without the Rust backend?</summary>
+              <p>You can run the portal, locker, Dataminer Studio and built-in lobby bots with Node.js only. LAN matches still need the backend and gameserver for the game client traffic on ports <code>3551</code>, <code>3552</code> and <code>7777</code>.</p>
+            </details>
+            <details class="faq">
+              <summary>Do offline unlocks show up in LAN sessions?</summary>
+              <p>No. Offline uses <code>offline_vault.redb</code> and LAN sessions use <code>online_vault.redb</code>. That keeps solo progress and shared-lobby progress apart by design.</p>
+            </details>
+            <details class="faq">
+              <summary>Where do voice and parties run?</summary>
+              <p>On the host portal. Party APIs and the same-origin voice relay (<code>/ws/voice</code>) run on the host's portal, so friends use the host portal URL in their browser for party voice and lobby bots.</p>
+            </details>
+            <details class="faq">
+              <summary>Does a console need its own host?</summary>
+              <p>No. Xbox Dev Mode and jailbroken PS5 connect over the LAN bridge to your host PC's backend. Enable <code>lan_bridge_enabled</code>, set <code>lan_host_ip</code> and import the exported <code>DefaultEngine.ini</code>.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- CLOSING -->
+      <section class="closing">
+        <h2>Host once.<br /><span class="soft">Play all night.</span></h2>
+        <p>Set your session up in the builder, share your LAN IP, and keep the host machine running.</p>
+        <div class="hero-actions">
+          <button type="button" class="btn" id="replayIntroBottom">&#9654;&nbsp; Replay intro</button>
+          <a class="btn ghost" href="#builder">Open session builder</a>
+          <a class="btn ghost" href="../offline/index.html">Offline site</a>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="foot-inner">
+        <span>Project R V3.0.0 · Multiplayer Site · Private LAN only</span>
+        <span class="foot-links">
+          <a href="../offline/index.html">Offline site</a>
+          <a href="https://discord.gg/EU5dTS8aTf" target="_blank" rel="noopener noreferrer">Discord</a>
+          <a href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </span>
+      </div>
+    </footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="../site-media/site.js"></script>
+    <script>
+      (function () {
+        'use strict';
+
+        var STORE_KEY = 'projectr.multiplayer.site.v2';
+        var DEFAULTS = {
+          hostName: 'ProjectRHost',
+          lanHostIp: '192.168.1.50',
+          buildVersion: '44.10',
+          playlist: 'battle_royale',
+          maxPlayers: '8',
+          aiBotFill: '25',
+          httpPort: '3551',
+          xmppPort: '3552',
+          adminPort: '3553',
+          gamePort: '7777',
+          victoryCrowns: '0',
+          rankedRank: '',
+          lanBridge: false,
+          disableMarks: false,
+          classicEmoteWheel: false
+        };
+
+        var state = Object.assign({}, DEFAULTS);
+        try {
+          var raw = localStorage.getItem(STORE_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') state = Object.assign({}, DEFAULTS, parsed);
+          }
+        } catch (err) {
+          state = Object.assign({}, DEFAULTS);
+        }
+
+        function $(sel) { return document.querySelector(sel); }
+        function $all(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }
+        function toast(msg) { if (window.ProjectRSite) window.ProjectRSite.toast(msg); }
+
+        function lanIsValid(ip) {
+          return /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/.test(String(ip || '').trim());
+        }
+        function clampInt(val, min, max, fallback) {
+          var n = parseInt(val, 10);
+          if (!isFinite(n)) n = fallback;
+          return Math.max(min, Math.min(max, n));
+        }
+        function port(val, fallback) { return clampInt(val, 1024, 65535, fallback); }
+
+        function payload() {
+          var ip = String(state.lanHostIp || DEFAULTS.lanHostIp).trim();
+          return {
+            mode: 'online_multiplayer',
+            vault: 'online_vault.redb',
+            hostName: String(state.hostName || DEFAULTS.hostName).trim().slice(0, 32) || DEFAULTS.hostName,
+            lanHostIp: ip,
+            buildVersion: String(state.buildVersion || DEFAULTS.buildVersion).trim().slice(0, 16),
+            playlist: state.playlist || 'battle_royale',
+            maxPlayers: clampInt(state.maxPlayers, 2, 16, 8),
+            aiBotFill: clampInt(state.aiBotFill, 0, 99, 25),
+            ports: {
+              http: port(state.httpPort, 3551),
+              xmpp: port(state.xmppPort, 3552),
+              admin: port(state.adminPort, 3553),
+              gameserverUdp: port(state.gamePort, 7777)
+            },
+            portalSync: {
+              disableMarks: !!state.disableMarks,
+              classicEmoteWheel: !!state.classicEmoteWheel,
+              victoryCrowns: clampInt(state.victoryCrowns, 0, 99999, 0),
+              rankedRank: String(state.rankedRank || '').trim().slice(0, 32)
+            },
+            lanBridge: !!state.lanBridge
+          };
+        }
+
+        function tomlText() {
+          var p = payload();
+          var ip = lanIsValid(p.lanHostIp) ? p.lanHostIp : '127.0.0.1';
+          return [
+            '# Project R — private LAN host (' + p.hostName + ')',
+            '[project]',
+            'name = "Project Rv1"',
+            'build_version = "' + p.buildVersion.replace(/"/g, '') + '"',
+            'mode = "online_multiplayer"',
+            'progression_mode = "unlock_all"',
+            '',
+            '[network]',
+            'bind_address = "0.0.0.0"',
+            'http_eos_port = ' + p.ports.http,
+            'xmpp_ws_port = ' + p.ports.xmpp,
+            'admin_api_port = ' + p.ports.admin,
+            'gameserver_udp_port = ' + p.ports.gameserverUdp,
+            '',
+            '[storage]',
+            'database_dir = "./ProjectR_Data"',
+            'database_file = "./ProjectR_Data/online_vault.redb"',
+            '',
+            '[platform]',
+            'target_device = "windows_desktop"',
+            'lan_bridge_enabled = ' + (p.lanBridge ? 'true' : 'false'),
+            'lan_host_ip = "' + ip + '"'
+          ].join('\n');
+        }
+
+        function paint() {
+          $all('[data-field]').forEach(function (el) {
+            if (document.activeElement === el) return;
+            var key = el.getAttribute('data-field');
+            el.value = state[key] === undefined || state[key] === null ? '' : state[key];
+          });
+          $all('[data-toggle]').forEach(function (el) {
+            el.checked = !!state[el.getAttribute('data-toggle')];
+          });
+          var ipInput = $('#mp-lanHostIp');
+          var hint = $('#ipHint');
+          if (ipInput) {
+            var ok = lanIsValid(state.lanHostIp);
+            ipInput.style.borderColor = ok ? '' : '#ff453a';
+            if (hint) hint.textContent = ok ? '' : 'Use a private LAN IPv4, not 127.0.0.1';
+          }
+          var toml = $('#mpToml');
+          if (toml) toml.textContent = tomlText();
+          var json = $('#mpJson');
+          if (json) json.textContent = JSON.stringify(payload(), null, 2);
+        }
+
+        function save(silent) {
+          try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (err) { /* ignore */ }
+          paint();
+          if (!silent) toast('Saved in this browser');
+        }
+
+        $all('[data-field]').forEach(function (el) {
+          el.addEventListener('input', function () {
+            var key = el.getAttribute('data-field');
+            var val = el.value;
+            if (key === 'aiBotFill') val = String(clampInt(val, 0, 99, 25));
+            if (key === 'victoryCrowns') val = String(clampInt(val, 0, 99999, 0));
+            if (key === 'httpPort' || key === 'xmppPort' || key === 'adminPort' || key === 'gamePort') {
+              val = String(clampInt(val, 1024, 65535, DEFAULTS[key]));
+            }
+            state[key] = val;
+            save(true);
+          });
+          el.addEventListener('change', function () {
+            state[el.getAttribute('data-field')] = el.value;
+            save(true);
+            toast('Session saved');
+          });
+        });
+        $all('[data-toggle]').forEach(function (el) {
+          el.addEventListener('change', function () {
+            state[el.getAttribute('data-toggle')] = el.checked;
+            save(true);
+            toast('Session saved');
+          });
+        });
+
+        var saveBtn = $('#saveMp');
+        if (saveBtn) saveBtn.addEventListener('click', function () { save(false); });
+
+        function copyText(text, msg) {
+          if (window.ProjectRSite) { window.ProjectRSite.copyText(text, msg); return; }
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast(msg); }, function () {});
+        }
+        var copyToml = $('#copyMpToml');
+        if (copyToml) copyToml.addEventListener('click', function () { copyText(tomlText(), 'Copied ProjectR.toml snippet'); });
+        var copyJson = $('#copyMpJson');
+        if (copyJson) copyJson.addEventListener('click', function () { copyText(JSON.stringify(payload(), null, 2), 'Copied multiplayer sync JSON'); });
+
+        var exportBtn = $('#exportMp');
+        if (exportBtn) exportBtn.addEventListener('click', function () {
+          var blob = new Blob([JSON.stringify(payload(), null, 2)], { type: 'application/json' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = 'projectr-session.json';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          toast('Exported projectr-session.json');
+        });
+
+        var importInput = $('#importMp');
+        if (importInput) importInput.addEventListener('change', function (ev) {
+          var file = ev.target && ev.target.files && ev.target.files[0];
+          if (!file) return;
+          var reader = new FileReader();
+          reader.onload = function () {
+            try {
+              var data = JSON.parse(String(reader.result || '{}'));
+              if (!data || typeof data !== 'object') throw new Error('bad');
+              var ports = data.ports || {};
+              var sync = data.portalSync || {};
+              state = Object.assign({}, DEFAULTS, {
+                hostName: String(data.hostName || DEFAULTS.hostName),
+                lanHostIp: String(data.lanHostIp || DEFAULTS.lanHostIp),
+                buildVersion: String(data.buildVersion || DEFAULTS.buildVersion),
+                playlist: String(data.playlist || DEFAULTS.playlist),
+                maxPlayers: String(data.maxPlayers || DEFAULTS.maxPlayers),
+                aiBotFill: String(data.aiBotFill !== undefined ? data.aiBotFill : DEFAULTS.aiBotFill),
+                httpPort: String(ports.http !== undefined ? ports.http : DEFAULTS.httpPort),
+                xmppPort: String(ports.xmpp !== undefined ? ports.xmpp : DEFAULTS.xmppPort),
+                adminPort: String(ports.admin !== undefined ? ports.admin : DEFAULTS.adminPort),
+                gamePort: String(ports.gameserverUdp !== undefined ? ports.gameserverUdp : DEFAULTS.gamePort),
+                victoryCrowns: String(sync.victoryCrowns !== undefined ? sync.victoryCrowns : '0'),
+                rankedRank: String(sync.rankedRank || ''),
+                lanBridge: !!data.lanBridge,
+                disableMarks: !!sync.disableMarks,
+                classicEmoteWheel: !!sync.classicEmoteWheel
+              });
+              save(true);
+              toast('Imported and saved in this browser');
+            } catch (err) {
+              toast('Invalid JSON file');
+            }
+            importInput.value = '';
+          };
+          reader.readAsText(file);
+        });
+
+        var resetBtn = $('#resetMp');
+        if (resetBtn) resetBtn.addEventListener('click', function () {
+          state = Object.assign({}, DEFAULTS);
+          try { localStorage.removeItem(STORE_KEY); } catch (err) { /* ignore */ }
+          paint();
+          toast('Reset to defaults');
+        });
+
+        $all('[data-try]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var action = btn.getAttribute('data-try');
+            if (action === 'replay') {
+              if (window.ProjectRSite) window.ProjectRSite.startIntro(true);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              toast('Intro replayed with sound');
+            } else if (action === 'copy') {
+              copyText(tomlText(), 'Copied ProjectR.toml snippet');
+            }
+          });
+        });
+
+        var bottomReplay = $('#replayIntroBottom');
+        if (bottomReplay) bottomReplay.addEventListener('click', function () {
+          if (window.ProjectRSite) window.ProjectRSite.startIntro(true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          toast('Intro replayed with sound');
+        });
+
+        paint();
+      })();
+    </script>
+  </body>
+</html>

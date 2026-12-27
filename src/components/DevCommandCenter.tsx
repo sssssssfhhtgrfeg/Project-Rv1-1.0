@@ -230,13 +230,13 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
         className="rounded-lg border border-zinc-800 bg-zinc-950 p-4 hover:border-cyan-500/50 transition-colors flex flex-col gap-1"
       >
         <div className="flex items-center justify-between text-sm font-semibold text-white">
-          <span>Online Site</span>
+          <span>Multiplayer Site</span>
           <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
         </div>
         <div className="text-[11px] font-mono text-cyan-400 truncate">
           sssssssfhhtgrfeg.github.io/Project-Rv1-1.0
         </div>
-        <div className="text-xs text-zinc-400 mt-1">Online Multiplayer portal (squads, parties, shared hubs)</div>
+        <div className="text-xs text-zinc-400 mt-1">Private LAN multiplayer site (host, join, session builder, bots)</div>
       </a>
       <a
         href="/offline/"

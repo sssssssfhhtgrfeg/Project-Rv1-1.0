@@ -85,7 +85,15 @@ export const DataminerStudioPanel: React.FC<Props> = ({
   unlockAllActive = false,
   onGrantToLocker,
 }) => {
-  const [activeTab, setActiveTab] = useState<'diff' | 'keys' | 'events' | 'hardware'>('diff');
+  const [activeTab, setActiveTab] = useState<'diff' | 'keys' | 'events' | 'hardware'>(() => {
+    try {
+      const tab = new URLSearchParams(window.location.search).get('tab');
+      if (tab === 'keys' || tab === 'events' || tab === 'hardware') return tab;
+    } catch {
+      // Ignore URL restrictions
+    }
+    return 'diff';
+  });
 
   // Keyring state
   const [keyring, setKeyring] = useState<AesKeyring | null>(null);

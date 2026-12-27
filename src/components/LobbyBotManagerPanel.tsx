@@ -82,6 +82,7 @@ interface LobbyBot {
 
 interface LobbySnapshot {
   type?: string;
+  source?: string;
   localOnly: boolean;
   liveConnected: boolean;
   vaultLocked: boolean;
@@ -302,12 +303,21 @@ export const LobbyBotManagerPanel: React.FC = () => {
     };
   }, [load, loadPresets, loadVault]);
 
-  // Optional live push from the local backend (plain HTTP dev server only).
+  // Optional live push: the built-in portal engine streams from the same origin,
+  // the optional Rust backend streams from its admin port. Polling still runs.
+  const engineSource = snapshot?.source;
+  const hasSnapshot = snapshot !== null;
   useEffect(() => {
-    if (typeof window === 'undefined' || window.location.protocol !== 'http:') return undefined;
+    if (typeof window === 'undefined' || !hasSnapshot) return undefined;
+    const isPortal = engineSource === 'portal';
+    if (!isPortal && window.location.protocol !== 'http:') return undefined;
     let ws: WebSocket | null = null;
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = isPortal
+      ? `${proto}//${window.location.host}/ws/lobby-bots`
+      : `ws://${window.location.hostname}:3553/ws/lobby-bots`;
     try {
-      ws = new WebSocket(`ws://${window.location.hostname}:3553/ws/lobby-bots`);
+      ws = new WebSocket(url);
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(String(event.data)) as LobbySnapshot;
@@ -329,7 +339,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
         // ignore
       }
     };
-  }, []);
+  }, [engineSource, hasSnapshot]);
 
   const bots = snapshot?.bots ?? [];
   const active = useMemo(
@@ -430,7 +440,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
       setSpawnOpen(false);
       setSpawnName('');
       setSpawnPresetId('');
-      flashNotice(`${data.bot.displayName} is ready on the local backend.`);
+      flashNotice(`${data.bot.displayName} is online.`);
     });
   };
 
@@ -621,19 +631,25 @@ export const LobbyBotManagerPanel: React.FC = () => {
               <Bot className="w-5 h-5 text-amber-400" />
               <h2 className="text-base font-semibold text-white">Lobby Bot Manager</h2>
               <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300">
-                Local backend
+                {snapshot?.source === 'portal' ? 'Portal built-in' : 'Local backend'}
               </span>
             </div>
             <p className="text-xs text-zinc-400 leading-relaxed max-w-3xl">
-              Spawn bots on your own Project R backend with one click. Virtual bots need no login.
-              Bots exist in the local backend, local XMPP bridge, and this dashboard only. They do not
-              connect to Epic&apos;s live servers or live parties.
+              Spawn bots with one click. They run inside the portal by default, so no separate
+              backend is needed. If the optional Project R backend is running, the portal uses it
+              instead. Virtual bots need no login. Bots exist in the local lobby-bot engine, local
+              XMPP bridge, and this dashboard only. They do not connect to Epic&apos;s live servers
+              or live parties.
             </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
               <span>
-                Backend:{' '}
+                Engine:{' '}
                 <span className={snapshot ? 'text-emerald-300' : 'text-red-300'}>
-                  {snapshot ? 'connected' : 'offline'}
+                  {snapshot
+                    ? snapshot.source === 'portal'
+                      ? 'portal built-in (no backend needed)'
+                      : 'Rust backend'
+                    : 'offline'}
                 </span>
               </span>
               <span>Bots: {bots.length}</span>
@@ -720,19 +736,22 @@ export const LobbyBotManagerPanel: React.FC = () => {
             <div className="space-y-3">
               <p className="text-xs text-zinc-400 leading-relaxed">
                 Optional. Link a secondary Epic account with its own{' '}
-                <span className="font-mono text-zinc-200">device_auth</span> values. The backend
-                validates them once against Epic&apos;s OAuth <span className="font-mono">device_auth</span>{' '}
-                grant, then stores <span className="font-mono">device_id</span> and{' '}
+                <span className="font-mono text-zinc-200">device_auth</span> values. The lobby-bot
+                engine checks them once against Epic&apos;s OAuth{' '}
+                <span className="font-mono">device_auth</span> grant when{' '}
+                <span className="font-mono">LOBBY_BOT_EPIC_CLIENT_ID</span> and{' '}
+                <span className="font-mono">LOBBY_BOT_EPIC_CLIENT_SECRET</span> are set, then stores{' '}
+                <span className="font-mono">device_id</span> and{' '}
                 <span className="font-mono">secret</span> encrypted with AES-256-GCM. Secrets are never
-                shown again or logged. Linked bots still run on the local backend only.
+                shown again or logged. Linked bots still run locally only.
               </p>
               {vault?.vaultLocked && (
                 <div className="rounded-md border border-amber-500/40 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-200 space-y-1">
                   <div className="font-semibold">Vault is locked</div>
                   <div>
                     Set <span className="font-mono">{vault.vaultKeyEnv || 'LOBBY_BOT_VAULT_KEY'}</span> in
-                    the backend environment to 32 random bytes (64 hex characters), then restart the
-                    backend.
+                    the environment to 32 random bytes (64 hex characters), then restart the portal or
+                    backend. The portal also makes a local key file automatically.
                   </div>
                   {vault.vaultKeyError && <div className="text-red-300">{vault.vaultKeyError}</div>}
                 </div>
@@ -751,7 +770,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                 <li>
                   Set <span className="font-mono text-zinc-200">LOBBY_BOT_EPIC_CLIENT_ID</span> and{' '}
                   <span className="font-mono text-zinc-200">LOBBY_BOT_EPIC_CLIENT_SECRET</span> for the
-                  backend so it can validate the grant.
+                  portal or backend so it can validate the grant.
                 </li>
                 <li>Paste the values below and press Link. Use Unlink &amp; Wipe to erase them any time.</li>
               </ol>
@@ -916,8 +935,8 @@ export const LobbyBotManagerPanel: React.FC = () => {
               </div>
             )}
             <p className="text-[11px] text-zinc-500">
-              Bots spawn on this machine&apos;s Project R backend only. No Epic credentials are needed
-              for Virtual mode.
+              Bots spawn on this machine only (portal built-in or the optional Rust backend). No Epic
+              credentials are needed for Virtual mode.
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -944,7 +963,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
       {/* Fleet */}
       {!snapshot && !error && (
         <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 text-xs text-zinc-400">
-          Loading lobby bots from the local backend...
+          Loading lobby bots...
         </div>
       )}
 
@@ -953,8 +972,8 @@ export const LobbyBotManagerPanel: React.FC = () => {
           <Bot className="w-8 h-8 text-zinc-600 mx-auto" />
           <div className="text-sm font-medium text-zinc-200">No lobby bots yet</div>
           <p className="text-xs text-zinc-500 max-w-md mx-auto">
-            Press <span className="text-amber-300">Spawn Instant Virtual Bot</span> to create one on your
-            local backend. No account login is needed.
+            Press <span className="text-amber-300">Spawn Instant Virtual Bot</span> to create one. Bots
+            run inside the portal, so no separate backend is needed. No account login is needed.
           </p>
           <button
             type="button"

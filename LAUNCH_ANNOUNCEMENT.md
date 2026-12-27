@@ -4,8 +4,8 @@ Project-Rv1-1.0 `V.01.20` brings full self-hosted **Fortnite Creative 1.0 (`v7.0
 
 ## Sites & Links
 
-- **Online Site (Static Host, No Backend Required):** [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/)
-- **Offline Standalone Site (Static / Disk, No Backend Required):** [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/)
+- **Multiplayer Site (Online / Private LAN, No Backend Required to View):** [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/multiplayer/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/multiplayer/)
+- **Offline Site (Single-Player, Static / Disk, No Backend Required):** [https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/)
 - **GitHub Repository & Releases:** [https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0](https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0)
 
 ## Highlights

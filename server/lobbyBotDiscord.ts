@@ -3,7 +3,8 @@ import { FORTNITE_PNGS, resolveCosmeticPngUrl } from './fortniteAssets.ts';
 
 /**
  * Discord `/bot` command group and button handlers.
- * All actions talk to the local Project R backend only (no Epic live connection).
+ * All actions talk to the local lobby-bot engine only (portal built-in or the optional Rust
+ * backend). No Epic live connection.
  */
 
 export interface BotOption {
@@ -84,7 +85,7 @@ function errText(err: unknown): string {
 }
 
 function footer(invoker: string): { text: string } {
-  return { text: `Project R Lobby Bots (local backend only) • @${invoker}` };
+  return { text: `Project R Lobby Bots (local only) • @${invoker}` };
 }
 
 function formatUptime(totalSeconds: number): string {
@@ -113,13 +114,13 @@ function actionRow(botId: string): unknown[] {
 
 async function getSnapshot(): Promise<Snapshot> {
   const res = await lobbyBotApi('GET', '');
-  if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+  if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
   return res.data as unknown as Snapshot;
 }
 
 async function getVaultEntries(): Promise<VaultEntry[]> {
   const res = await lobbyBotApi('GET', '/vault');
-  if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+  if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
   const entries = res.data['entries'];
   return Array.isArray(entries) ? (entries as VaultEntry[]) : [];
 }
@@ -181,7 +182,7 @@ export async function runBotSlashCommand(
         embed: {
           title: 'Lobby Bot Fleet (Local)',
           description:
-            'No lobby bots yet. Spawn one with `/bot spawn mode:virtual` — no account login needed.\n\nBots run on your own Project R backend only. They do not connect to Epic live servers or live parties.',
+            'No lobby bots yet. Spawn one with `/bot spawn mode:virtual` — no account login needed.\n\nBots run in your local portal (built-in) or the optional Project R backend only. They do not connect to Epic live servers or live parties.',
           color: COLOR_BLUE,
           footer: footer(invoker),
         },
@@ -192,7 +193,7 @@ export async function runBotSlashCommand(
     return {
       embed: {
         title: `Lobby Bot Fleet (${bots.length})`,
-        description: `${lines}${extra}\n\n*Local backend only — no Epic live connection.*`,
+        description: `${lines}${extra}\n\n*Local only — no Epic live connection.*`,
         color: COLOR_GOLD,
         thumbnail: { url: FORTNITE_PNGS.midas },
         footer: footer(invoker),
@@ -219,19 +220,19 @@ export async function runBotSlashCommand(
       payload['vault_id'] = entry.id;
     }
     const res = await lobbyBotApi('POST', '/spawn', payload);
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     const bot = res.data['bot'] as unknown as BotSummary;
     return {
       embed: {
         title: 'Lobby Bot Spawned',
         description: [
-          `**${bot.displayName}** is online on the local backend.`,
+          `**${bot.displayName}** is online on the local lobby-bot engine.`,
           `**Mode:** \`${bot.mode.toUpperCase()}\``,
           `**Bot ID:** \`${bot.id}\``,
           `**Account:** \`${bot.accountId}\``,
           `**State:** \`${bot.state}\``,
           '',
-          '*Local backend only — no Epic live connection.*',
+          '*Local only (portal built-in or optional backend) — no Epic live connection.*',
         ].join('\n'),
         color: COLOR_GREEN,
         thumbnail: { url: FORTNITE_PNGS.midas },
@@ -255,7 +256,7 @@ export async function runBotSlashCommand(
       device_id: deviceId,
       secret,
     });
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     const entry = res.data['entry'] as unknown as VaultEntry;
     return {
       ephemeral: true,
@@ -267,7 +268,7 @@ export async function runBotSlashCommand(
           `**Vault ID:** \`${entry.id}\``,
           'device_id and secret are now stored encrypted with AES-256-GCM. They are never shown again or logged.',
           '',
-          '*Linked bots still run on the local backend only — no Epic live connection.*',
+          '*Linked bots still run locally only — no Epic live connection.*',
         ].join('\n'),
         color: COLOR_GREEN,
         footer: footer(invoker),
@@ -284,7 +285,7 @@ export async function runBotSlashCommand(
     );
     if (!entry) throw new Error(`No vault entry matches '${ref}'.`);
     const res = await lobbyBotApi('DELETE', `/vault/${encodeURIComponent(entry.id)}`);
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     return {
       ephemeral: true,
       embed: {
@@ -299,7 +300,7 @@ export async function runBotSlashCommand(
   if (subName === 'stop') {
     const bot = await resolveBot(optStr(options, 'bot_id'));
     const res = await lobbyBotApi('POST', `/${encodeURIComponent(bot.id)}/stop`, {});
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     return {
       embed: {
         title: 'Lobby Bot Stopped',
@@ -316,7 +317,7 @@ export async function runBotSlashCommand(
     if (!query) throw new Error('query (cosmetic name or id) is required.');
     const bot = await resolveBot(optStr(options, 'bot_id'));
     const res = await lobbyBotApi('PATCH', `/${encodeURIComponent(bot.id)}/cosmetics`, { [slot.slot]: query });
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     const updated = res.data['bot'] as unknown as BotSummary;
     const value = updated.equipped[slot.slot] || '';
     return {
@@ -347,7 +348,7 @@ export async function runBotSlashCommand(
     if (Object.keys(payload).length === 0) throw new Error('Provide at least one of level, crowns or platform.');
     const bot = await resolveBot(optStr(options, 'bot_id'));
     const res = await lobbyBotApi('PATCH', `/${encodeURIComponent(bot.id)}/settings`, payload);
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     const updated = res.data['bot'] as unknown as BotSummary;
     return {
       embed: {
@@ -376,7 +377,7 @@ export async function runBotSlashCommand(
       ...(target ? { target } : {}),
       actor: invoker,
     });
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     const snap = res.data as unknown as Snapshot;
     const updated = (snap.bots || []).find((b) => b.id === bot.id) || bot;
     const roster =
@@ -409,7 +410,7 @@ export async function runBotSlashCommand(
     }
     const bot = await resolveBot(optStr(options, 'bot_id'));
     const res = await lobbyBotApi('PATCH', `/${encodeURIComponent(bot.id)}/settings`, { mode });
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     const updated = res.data['bot'] as unknown as BotSummary;
     return {
       embed: {
@@ -448,7 +449,7 @@ export async function runBotSlashCommand(
           : [...current, username]
         : current.filter((n) => n.toLowerCase() !== username.toLowerCase());
     const res = await lobbyBotApi('PATCH', `/${encodeURIComponent(bot.id)}/settings`, { whitelist: next });
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     return {
       embed: {
         title: `Whitelist Updated (${action})`,
@@ -464,7 +465,7 @@ export async function runBotSlashCommand(
     if (!message) throw new Error('message is required.');
     const bot = await resolveBot(optStr(options, 'bot_id'));
     const res = await lobbyBotApi('POST', `/${encodeURIComponent(bot.id)}/chat`, { message, from: invoker });
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     const reply = typeof res.data['reply'] === 'string' ? (res.data['reply'] as string) : '';
     return {
       embed: {
@@ -489,7 +490,7 @@ export async function runBotButtonAction(
 
   if (action === 'ready') {
     const res = await lobbyBotApi('POST', `/${enc}/party/action`, { action: 'ready' });
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     return {
       embed: {
         title: 'Ready Up',
@@ -502,7 +503,7 @@ export async function runBotButtonAction(
 
   if (action === 'stopemote') {
     const res = await lobbyBotApi('PATCH', `/${enc}/cosmetics`, { emote: '' });
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     return {
       embed: {
         title: 'Emote Cleared',
@@ -515,7 +516,7 @@ export async function runBotButtonAction(
 
   if (action === 'randomize') {
     const res = await lobbyBotApi('POST', `/${enc}/events`, { event: 'randomize' });
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     const updated = res.data['bot'] as unknown as BotSummary;
     return {
       embed: {
@@ -530,7 +531,7 @@ export async function runBotButtonAction(
 
   if (action === 'leave') {
     const res = await lobbyBotApi('POST', `/${enc}/party/action`, { action: 'leave' });
-    if (!res.ok) throw new Error(String(res.data['error'] || `Local backend returned HTTP ${res.status}.`));
+    if (!res.ok) throw new Error(String(res.data['error'] || `Lobby bot engine returned HTTP ${res.status}.`));
     return {
       embed: {
         title: 'Left Party',

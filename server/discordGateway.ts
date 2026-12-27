@@ -839,7 +839,7 @@ export function runCommandAgainstVault(
       return {
         title: 'Project R V3.0.0 — Static Sites & Releases',
         description: [
-          '**Online Site (Multiplayer):** https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/',
+          '**Multiplayer Site (Online / Private LAN):** https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/multiplayer/',
           '**Offline Site (Single-Player):** https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/',
           '**GitHub Repository & Releases:** https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0',
           '',

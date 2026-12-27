@@ -1,4 +1,4 @@
-name: Deploy Static Sites (Online & Offline)
+name: Deploy Static Sites (Multiplayer & Offline)
 
 on:
   push:
@@ -6,11 +6,9 @@ on:
       - main
       - master
     paths:
-      - 'src/**'
-      - 'public/**'
-      - 'index.html'
-      - 'vite.config.ts'
-      - 'package.json'
+      - 'public/offline/**'
+      - 'public/multiplayer/**'
+      - 'public/site-media/**'
       - '.github/workflows/deploy_pages.yml'
   workflow_dispatch:
 
@@ -30,18 +28,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-
-      - name: Build static Online + Offline sites (no backend required)
-        env:
-          VITE_PUBLIC_STATIC_BUILD: 'true'
-        run: npx vite build --base=/Project-Rv1-1.0/
+      # Publishes only the public static sites. The local dev site (public/devsite)
+      # and the full portal source are not part of the GitHub Pages artifact.
+      - name: Assemble static Multiplayer + Offline sites (no backend required)
+        run: |
+          rm -rf dist
+          mkdir -p dist
+          cp -R public/multiplayer dist/multiplayer
+          cp -R public/offline dist/offline
+          cp -R public/site-media dist/site-media
+          cat > dist/index.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+            <head>
+              <meta charset="UTF-8" />
+              <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+              <title>Project R — Multiplayer Site</title>
+              <meta http-equiv="refresh" content="0; url=./multiplayer/" />
+              <script>window.location.replace('./multiplayer/' + window.location.search + window.location.hash);</script>
+            </head>
+            <body style="background:#000;color:#f5f5f7;font-family:system-ui,sans-serif;padding:40px;">
+              <p>Opening the Project R Multiplayer site… <a href="./multiplayer/" style="color:#2997ff;">Continue</a></p>
+              <p><a href="./offline/" style="color:#a1a1a6;">Offline site</a></p>
+            </body>
+          </html>
+          HTML
+          touch dist/.nojekyll
+          find dist -maxdepth 2 -type f | sort
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
