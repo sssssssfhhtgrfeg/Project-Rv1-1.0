@@ -136,6 +136,11 @@ bool RewardReporter::PostOutpostSnapshot(const OutpostSnapshot& snapshot) {
     return PostJsonToBackend(L"/api/projectr/stw/outpost", json.str());
 }
 
+bool RewardReporter::PostCampaignCraftedInventory(const std::string& payload_json) {
+    if (payload_json.empty()) return false;
+    return PostJsonToBackend(L"/api/projectr/stw/outpost", payload_json);
+}
+
 bool RewardReporter::PostGameplayProgress(const std::string& account_id,
                                           int32_t gold_bars_delta,
                                           const std::string& quest_id,

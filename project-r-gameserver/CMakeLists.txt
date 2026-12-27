@@ -28,6 +28,7 @@ if(WIN32)
         src/commands/ChatCommandRouter.cpp
         src/portal/PortalSyncSettings.cpp
         src/portal/CreatorPreferences.cpp
+        src/stw/StwFounderReplication.cpp
     )
 
     target_include_directories(ProjectR_GS PRIVATE
@@ -36,6 +37,7 @@ if(WIN32)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dataminer
         ${CMAKE_CURRENT_SOURCE_DIR}/src/commands
         ${CMAKE_CURRENT_SOURCE_DIR}/src/portal
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/stw
     )
 
     target_compile_definitions(ProjectR_GS PRIVATE
@@ -112,3 +114,13 @@ target_include_directories(emote_playback_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/portal
 )
 add_test(NAME emote_playback_test COMMAND emote_playback_test)
+
+add_executable(stw_founder_runtime_test
+    tests/stw_founder_runtime_test.cpp
+    src/stw/StwFounderReplication.cpp
+)
+target_include_directories(stw_founder_runtime_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/stw
+)
+add_test(NAME stw_founder_runtime_test COMMAND stw_founder_runtime_test)

@@ -1,4 +1,5 @@
 #include "ue5_reflection.hpp"
+#include "src/stw/StwFounderReplication.hpp"
 #include <algorithm>
 #include <atomic>
 #include <mutex>
@@ -11,6 +12,9 @@ namespace {
 struct CraftedItem {
     std::string template_id;
     uint32_t durability = 100;
+    uint32_t power_level = 130;
+    bool is_founder = false;
+    std::string vfx_profile;
 };
 
 std::mutex g_stw_mtx;
@@ -139,6 +143,7 @@ bool StwManager::ConfigureMission(const std::string& playlist_id, uint32_t power
             (void)ref.InvokeNamedFunction(gm, "ApplyHeroLoadoutPerks");
             (void)ref.InvokeNamedFunction(gm, "StartMissionObjective");
         }
+        (void)ReplicateFounderItemEffects("Hero:HID_Commando_012_Founders_M_SR_T05");
     }
 
     BotManager::Instance().SpawnHuskWave(1, type, g_power_level.load());
@@ -168,17 +173,44 @@ bool StwManager::ActivatePylon(const std::string& pylon_kind) {
     return true;
 }
 
+bool StwManager::ReplicateFounderItemEffects(const std::string& template_id) {
+    if (IsStwItemCraftBlocked(template_id)) return false;
+    const auto vfx = ResolveStwFounderVfxProfile(template_id);
+    if (!vfx.is_founder_exclusive) return false;
+
+    auto& ref = ProjectR::UE5::ReflectionResolver::Instance();
+    if (ref.IsInitialized()) {
+        if (ProjectR::UE5::UObject* def = ref.FindObjectByFullName(template_id)) {
+            (void)ref.InvokeNamedFunction(def, "ApplyFoundersVisualOverride");
+            (void)ref.InvokeNamedFunction(def, "ForceNetUpdate");
+        } else if (ProjectR::UE5::UObject* pc = ref.FindObjectByFullName("FortPlayerControllerZone")) {
+            (void)ref.InvokeNamedFunction(pc, "ClientReplicateFoundersWeaponFX");
+        }
+    }
+    return true;
+}
+
 bool StwManager::CraftSchematic(const std::string& template_id, uint32_t durability) {
-    if (!g_stw_active.load() || template_id.empty()) return false;
+    if (!g_stw_active.load() || IsStwItemCraftBlocked(template_id)) return false;
+    const auto vfx = ResolveStwFounderVfxProfile(template_id);
+    if (vfx.is_founder_exclusive) {
+        (void)ReplicateFounderItemEffects(template_id);
+    }
     std::lock_guard<std::mutex> lock(g_stw_mtx);
-    g_crafted_weapons.push_back({template_id, std::clamp<uint32_t>(durability, 1, 500)});
+    g_crafted_weapons.push_back({
+        template_id,
+        std::clamp<uint32_t>(durability, 1, 500),
+        std::clamp<uint32_t>(g_power_level.load(), 34, 144),
+        vfx.is_founder_exclusive,
+        vfx.decal_material_asset
+    });
     return true;
 }
 
 bool StwManager::PlaceTrap(const std::string& trap_id, uint32_t durability) {
-    if (!g_stw_active.load() || trap_id.empty()) return false;
+    if (!g_stw_active.load() || IsStwItemCraftBlocked(trap_id)) return false;
     std::lock_guard<std::mutex> lock(g_stw_mtx);
-    g_placed_traps.push_back({trap_id, std::clamp<uint32_t>(durability, 1, 300)});
+    g_placed_traps.push_back({trap_id, std::clamp<uint32_t>(durability, 1, 300), g_power_level.load(), false, ""});
     ++g_structures_built;
     return true;
 }
@@ -223,6 +255,7 @@ bool StwManager::CommitOutpostAndRewards(bool victory, const std::string& accoun
     const auto type = MissionType();
     OutpostSnapshot snap;
     std::string zone;
+    std::vector<CraftedSchematicRecord> commit_records;
     {
         std::lock_guard<std::mutex> lock(g_stw_mtx);
         zone = g_zone_name;
@@ -234,14 +267,31 @@ bool StwManager::CommitOutpostAndRewards(bool victory, const std::string& accoun
         for (const auto& t : g_placed_traps) dur_sum += static_cast<double>(t.durability);
         snap.avg_trap_durability = g_placed_traps.empty() ? 1.0 : (dur_sum / g_placed_traps.size());
 
+        for (const auto& crafted : g_crafted_weapons) {
+            if (IsStwItemCraftBlocked(crafted.template_id)) continue;
+            commit_records.push_back({
+                crafted.template_id,
+                crafted.durability,
+                crafted.power_level,
+                crafted.is_founder,
+                crafted.vfx_profile
+            });
+        }
+
         std::ostringstream json;
         json << "{\"zone\":\"" << zone << "\",\"structures\":" << g_structures_built
              << ",\"traps\":" << g_placed_traps.size()
-             << ",\"crafted_weapons\":" << g_crafted_weapons.size() << "}";
+             << ",\"crafted_weapons\":" << commit_records.size() << "}";
         snap.serialized_state_json = json.str();
     }
 
     const bool outpost_ok = RewardReporter::Instance().PostOutpostSnapshot(snap);
+    bool craft_commit_ok = true;
+    if (!commit_records.empty() && !account_id.empty()) {
+        const std::string craft_json =
+            SerializeCampaignCraftCommitJson(account_id, zone, commit_records);
+        craft_commit_ok = RewardReporter::Instance().PostCampaignCraftedInventory(craft_json);
+    }
 
     MatchRewardPayload reward;
     reward.account_id = account_id;
@@ -255,7 +305,7 @@ bool StwManager::CommitOutpostAndRewards(bool victory, const std::string& accoun
     reward.gold_bars_delta = victory ? 250 : 50;
     const bool reward_ok = RewardReporter::Instance().PostMatchReward(reward);
 
-    return outpost_ok && reward_ok;
+    return outpost_ok && craft_commit_ok && reward_ok;
 }
 
 void StwManager::Reset() {

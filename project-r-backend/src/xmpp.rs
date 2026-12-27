@@ -68,7 +68,7 @@ pub fn build_profile_updated_stanza(
 
     let _ = writer.write_event(Event::Start(BytesStart::new("body")));
     let payload = serde_json::json!({
-        "type": "com.epicgames.mcp.profile_updated",
+        "type": "com.epicgames.mcp.profileUpdated",
         "profileId": profile_id,
         "profileRevision": profile_revision,
         "payload": {

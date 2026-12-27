@@ -1252,6 +1252,9 @@ pub enum McpProfileId {
     Theater1,
     Theater2,
     Outpost,
+    Outpost0,
+    CollectionBookSchematics0,
+    CollectionBookPeople0,
     Creative,
     Metadata,
 }
@@ -1266,6 +1269,9 @@ impl McpProfileId {
             Self::Theater1 => "theater1",
             Self::Theater2 => "theater2",
             Self::Outpost => "outpost",
+            Self::Outpost0 => "outpost0",
+            Self::CollectionBookSchematics0 => "collection_book_schematics0",
+            Self::CollectionBookPeople0 => "collection_book_people0",
             Self::Creative => "creative",
             Self::Metadata => "metadata",
         }
@@ -1280,13 +1286,16 @@ impl McpProfileId {
             "theater1" => Some(Self::Theater1),
             "theater2" => Some(Self::Theater2),
             "outpost" => Some(Self::Outpost),
+            "outpost0" => Some(Self::Outpost0),
+            "collection_book_schematics0" => Some(Self::CollectionBookSchematics0),
+            "collection_book_people0" => Some(Self::CollectionBookPeople0),
             "creative" => Some(Self::Creative),
             "metadata" => Some(Self::Metadata),
             _ => None,
         }
     }
 
-    pub fn all() -> [Self; 9] {
+    pub fn all() -> [Self; 12] {
         [
             Self::Athena,
             Self::CommonCore,
@@ -1295,6 +1304,9 @@ impl McpProfileId {
             Self::Theater1,
             Self::Theater2,
             Self::Outpost,
+            Self::Outpost0,
+            Self::CollectionBookSchematics0,
+            Self::CollectionBookPeople0,
             Self::Creative,
             Self::Metadata,
         ]
@@ -1593,6 +1605,14 @@ pub struct AccountVault {
     pub scratched_8ball_percent: u8,
     pub stw_power_level: u32,
     pub stw_twine_peaks_unlocked: bool,
+    #[serde(default)]
+    pub stw_max_applied: bool,
+    #[serde(default = "default_stw_tier_mode")]
+    pub stw_tier_mode: String,
+    #[serde(default = "default_stw_perk_mode")]
+    pub stw_perk_mode: String,
+    #[serde(default = "default_true")]
+    pub stw_include_founders: bool,
     pub profiles: BTreeMap<String, McpProfile>,
     pub locker_v4_loadouts: BTreeMap<String, LockerV4Loadout>,
     pub active_locker_v4_id: String,
@@ -1603,6 +1623,14 @@ pub struct AccountVault {
     pub portal_sync: PortalSyncSettings,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+fn default_stw_tier_mode() -> String {
+    "auto_era_max".to_string()
+}
+
+fn default_stw_perk_mode() -> String {
+    "standard_godroll".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

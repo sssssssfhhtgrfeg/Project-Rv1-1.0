@@ -131,6 +131,8 @@ StwRuntimeHooks BuildDefaultHooks() {
     h.set_cooldowns = [](bool) {};
     h.set_infinite_energy = [](bool) {};
     h.set_power_level = [](uint32_t) {};
+    h.max_inventory = [](const std::string&, uint32_t max_slots) { return max_slots <= 240; };
+    h.drop_modded_pack = [](const std::string&, const std::vector<std::string>& ids) { return !ids.empty(); };
 #endif
     return h;
 }
@@ -316,7 +318,8 @@ ChatCommandResponse ChatCommandRouter::Execute(const SessionContext& ctx,
         (verb == "giveweapon" || verb == "givetraps" || verb == "givemats" ||
          verb == "ssdwave" || verb == "skipwave" || verb == "resetbase" ||
          verb == "spawnhusk" || verb == "spawnmsk" ||
-         verb == "cooldowns" || verb == "energy" || verb == "setpl");
+         verb == "cooldowns" || verb == "energy" || verb == "setpl" ||
+         verb == "stwmax" || verb == "dropmodded");
 
     if (!is_sandbox_cmd) {
         res.status = "unknown_command";
@@ -564,6 +567,46 @@ ChatCommandResponse ChatCommandRouter::Execute(const SessionContext& ctx,
         res.ok = true;
         res.status = "ok";
         res.reply = "F.O.R.T. Power Level override set to PL " + std::to_string(pl) + ".";
+        return res;
+    }
+
+    if (verb == "stwmax") {
+        if (!ctx.CanUseSandboxCheats()) {
+            res.ok = false;
+            res.status = "forbidden_public_multiplayer";
+            res.reply = "Blocked: !stwmax is restricted to Offline / Sandbox sessions.";
+            return res;
+        }
+        const bool ok = hooks_.max_inventory ? hooks_.max_inventory(ctx.account_id, 240) : true;
+        res.ok = ok;
+        res.status = ok ? "ok" : "runtime_failed";
+        res.reply = ok
+            ? "STW Max Inventory refilled (240 Backpack cap, PL 144/145 ready)."
+            : "Failed to refill STW Max Inventory.";
+        return res;
+    }
+
+    if (verb == "dropmodded") {
+        if (!ctx.CanUseSandboxCheats()) {
+            res.ok = false;
+            res.status = "forbidden_public_multiplayer";
+            res.reply = "Blocked: !dropmodded is restricted to Offline / Sandbox sessions.";
+            return res;
+        }
+        const std::vector<std::string> pack = {
+            "WID_Assault_Auto_Founders_SR_Crystal_T05",
+            "WID_Assault_GraveDigger_R_Crystal_T05",
+            "WID_Launcher_Pumpkin_R_Ore_T05",
+            "WID_Launcher_StormKing_WRATH_Ore_T05",
+            "WID_Edged_Sword_StormKing_Crystal_T05",
+        };
+        const bool ok = hooks_.drop_modded_pack ? hooks_.drop_modded_pack(ctx.account_id, pack) : true;
+        res.ok = ok;
+        res.status = ok ? "ok" : "runtime_failed";
+        res.affected_ids = pack;
+        res.reply = ok
+            ? "Dropped modded pack pickups: Nocturno, Grave Digger, Jack-O-Launcher, MSK Wrath, MSK Ravager."
+            : "Failed to spawn modded pickup pack.";
         return res;
     }
 

@@ -44,6 +44,7 @@
   - [Portal Sync](#tutorial--portal-sync)
   - [Dataminer Studio](#tutorial--dataminer-studio)
   - [In-Game Showcase Commands](#tutorial--in-game-showcase-commands)
+  - [Save the World Tools](#tutorial--save-the-world-tools)
   - [Offline Single Player vs Online Multiplayer (Private LAN)](#tutorial--offline-single-player-vs-online-multiplayer-private-lan)
   - [Offline Site & Multiplayer Site](#tutorial--offline-site--multiplayer-site)
   - [Local Emote Path](#tutorial--local-emote-path)
@@ -56,6 +57,7 @@
 
 ## ✨ What's Inside (V3.0.0 Dataminer & Showcase Suite)
 
+- **🛡️ Save the World Hub (Portal Tab):** A dedicated **Save the World** portal tab with four tools: **Max Inventory & Perks** (cross-era STW max from `Cert-CL-3532353` to `v44.10+`, modded perks, Backpack/Storage fill and the 1920×1080 summary card), **Armory Collage Checker** (released-only STW armory collage with real PNG renders), **Founders & Exclusives** (verified Founder's Pack, promotional and Storm King catalog with bundle grants) and **Missions** (Stonewood through Twine Peaks PL 145). Applying STW max blocks Online Progression commits with HTTP `403` until you reset the STW inventory.
 - **🦾 Lobby Bots Built Into the Portal (No Backend Needed):** The portal starts its own lobby-bot engine on `/api/lobby-bots` and `/ws/lobby-bots`. Spawn, customize and party up bots from the **Lobby Bots** tab or with Discord `/bot` commands using only the portal. If the optional Rust backend is running, the portal uses it instead (same API, plus local XMPP presence).
 - **🔍 Adaptive `.pak`/`.utoc` Asset Diff Scanner:** Automatically detects system hardware tiers (Low-Spec 256MB streamed chunking, Mid-Range parallel indexing, and Workstation `mmap`), scans installed Fortnite container catalogs, compares assets against baseline (`asset_baseline.json`), and exposes rich JSON, Markdown, and CSV diff reports.
 - **🔑 Dynamic AES Keyring & Watcher:** Hot-reload master and per-pak GUID AES keys without restarting the server or client (`POST /api/admin/aes/reload`), complete with background file stabilization guards via `scripts/watch_new_season.py`.
@@ -478,6 +480,34 @@ The showcase engine is SEH-safe and only acts on your local offline/private sess
 4. Allow the ports on your host firewall: `3551/tcp` (HTTP), `3552/tcp` (XMPP/WS), `3553/tcp` (admin), `7777/udp` (gameserver).
 5. Share your LAN IP with your squad and have them point their client/device at it (in the portal or launcher for older builds, or via the exported `DefaultEngine.ini` for consoles).
 6. Solo and shared data stay apart in separate `redb` vaults. Both modes work completely offline from Epic.
+
+---
+
+### Tutorial — Save the World Tools
+
+Open the portal (`npm run dev`), then pick **Save the World** in the sidebar (or open `http://localhost:3000/?view=stw`). Each tool has its own direct link:
+
+| Tool | Direct link | What it does |
+| --- | --- | --- |
+| **Max Inventory & Perks** | `/?view=stw&tab=max` | Applies cross-era STW max: PL 145 / 144 gear, modded 6× perks, Backpack (`<= 240`) and Storage (`<= 160`) fill, 8 survivor squads and Founder heroes. Renders the `1920×1080` PNG summary card. |
+| **Armory Collage Checker** | `/?view=stw&tab=armory` | Builds a released-only STW armory collage with real PNG renders, category filters, sorting and a Founders-only toggle. |
+| **Founders & Exclusives** | `/?view=stw&tab=exclusives` | Browses the verified retail STW catalog (Founder's Pack tiers, PS+/Xbox/Twitch Prime promos, Starter Packs, Birthday Brigade, Storm King Mythics) and grants bundles to the Locker. |
+| **Missions** | `/?view=stw&tab=missions` | Lists Save the World missions from Stonewood through Twine Peaks PL 145 with V-Bucks rewards. |
+
+The **Armory Collage Checker** is also available in **Locker & Stats** (switch the Locker Checker to STW mode). The dev site's three-dot menu links to all four tools.
+
+**STW API endpoints:**
+
+| Endpoint | Method | Purpose |
+| --- | --- | --- |
+| `/api/projectr/stw/status` | `GET` | Current STW max state, tier/perk mode, PL, counts and isolation lock |
+| `/api/projectr/stw/max-inventory` | `POST` | Apply cross-era STW max (`tierMode`, `perkMode`, `includeFounders`, `fillBackpack`, `fillStorage`) |
+| `/api/projectr/stw/reset-inventory` | `POST` | Reset STW max state and clear the Online Progression `403` guard |
+| `/api/projectr/stw/drop-pack` | `POST` | Fill Backpack (`<= 240` slots) with a preset (`all`, `msk`, `founders`, `traps`) |
+| `/api/projectr/stw/summary-card/:accountId.png` | `GET` | Render the composite `1920×1080` PNG summary card |
+| `/api/projectr/online-progression/commit` | `POST` | Guarded Online Progression commit (returns `403` while STW max is active) |
+| `/api/stw/locker/cache-status`, `/cache-warm`, `/render` | `GET` / `POST` | STW armory icon cache and collage renderer |
+| `/api/stw/exclusives/list`, `/inspect/:itemId`, `/grant`, `/max-sandbox`, `/render` | `GET` / `POST` | Verified STW exclusives browser, bundle grants and showcase renderer |
 
 ---
 

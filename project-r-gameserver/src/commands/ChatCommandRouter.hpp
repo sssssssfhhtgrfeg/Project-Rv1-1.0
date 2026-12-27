@@ -46,6 +46,8 @@ struct StwRuntimeHooks {
     std::function<void(bool cooldowns_enabled)> set_cooldowns;
     std::function<void(bool infinite_energy)> set_infinite_energy;
     std::function<void(uint32_t power_level)> set_power_level;
+    std::function<bool(const std::string& account_id, uint32_t max_slots)> max_inventory;
+    std::function<bool(const std::string& account_id, const std::vector<std::string>& template_ids)> drop_modded_pack;
 };
 
 struct ChatCommandResponse {

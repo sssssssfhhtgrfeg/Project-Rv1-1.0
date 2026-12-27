@@ -4,8 +4,11 @@ mod legacy_importer;
 mod lobby_bot;
 mod mcp;
 mod portal_sync;
+mod security;
 mod services;
 mod shop_ai;
+mod stw;
+mod stw_catalog_filter;
 mod xmpp;
 mod dataminer;
 
@@ -1275,13 +1278,61 @@ async fn mcp_client_command(
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
             }
         }
+        "CraftWorldItem"
+        | "UpgradeItemBulk"
+        | "PromoteItem"
+        | "ConvertItem"
+        | "RecycleItemBatch"
+        | "SetHeroLoadout"
+        | "AssignWorkerToSquad"
+        | "PurchaseOrUpgradeHomebaseNode" => {
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                if let Some(res) = stw::max_inventory::handle_stw_mcp_operation(
+                    vault,
+                    operation.as_str(),
+                    &payload,
+                ) {
+                    res
+                } else {
+                    Ok(())
+                }
+            });
+            match updated {
+                Ok(vault) => {
+                    broadcast_profile_updates(
+                        &state,
+                        &account_id,
+                        &vault,
+                        &["campaign", "theater0", "outpost0"],
+                        operation.as_str(),
+                    );
+                    mcp_profile_response(&vault, parsed_profile, Vec::new())
+                }
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
         // Standard read/quest profile operations (ClaimMfaEnabled, ClientQuestLogin, QueryProfile, UpdateQuestClientObjectives, ClaimQuestReward, etc.)
         _ => {
             let vault = match state.store.get_or_create_account(&account_id, "ProjectRUser") {
                 Ok(v) => v,
                 Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
             };
-            let Some(mut profile) = vault.profiles.get(parsed_profile.as_str()).cloned() else {
+            let is_stw_profile = matches!(
+                parsed_profile,
+                McpProfileId::Campaign
+                    | McpProfileId::Theater0
+                    | McpProfileId::Theater1
+                    | McpProfileId::Theater2
+                    | McpProfileId::Outpost
+                    | McpProfileId::Outpost0
+                    | McpProfileId::CollectionBookSchematics0
+                    | McpProfileId::CollectionBookPeople0
+            );
+            let Some(mut profile) = (if is_stw_profile {
+                stw::max_inventory::adapt_for_query(&vault, parsed_profile, &client_ver)
+            } else {
+                vault.profiles.get(parsed_profile.as_str()).cloned()
+            }) else {
                 return api_error(StatusCode::NOT_FOUND, "Profile not found");
             };
             portal_sync::fill_missing_profile_attributes(
@@ -1387,8 +1438,19 @@ async fn match_reward(
     let msk_mythic_cache = raw.get("msk_mythic_cache").and_then(|v| v.as_bool()).unwrap_or(false);
     let match_id = raw.get("match_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
+    if let Ok(existing) = state.store.get_or_create_account(&account_id, "ProjectRUser") {
+        if is_public_online_mode(&state) {
+            if let Err(msg) = security::isolation::ensure_online_progression_allowed(&existing) {
+                return api_error(StatusCode::FORBIDDEN, msg);
+            }
+        }
+    }
+
     let mut reward_res = None;
     let updated = state.store.mutate_account(&account_id, |vault| {
+        if is_public_online_mode(&state) {
+            security::isolation::ensure_online_progression_allowed(vault)?;
+        }
         reward_res = Some(shop_ai::apply_match_reward(&state.config, vault, &req));
         if let Some(athena) = vault.profiles.get_mut("athena") {
             if let Some(attrs) = athena.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
@@ -2557,6 +2619,406 @@ async fn projectr_stw_backpack_spawn_post(
     }
 }
 
+async fn dedicated_server_grant_stw_exclusive_bundle(
+    headers: HeaderMap,
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let existing_online_prog = is_public_online_mode(&state)
+        || state
+            .store
+            .get_account(&account_id)
+            .map(|v| v.progression_mode == ProgressionMode::Progression)
+            .unwrap_or(false);
+    if existing_online_prog {
+        if let Err(err) = verify_admin_header(&headers) {
+            return err;
+        }
+    }
+
+    let bundle_key = payload
+        .get("bundle")
+        .or_else(|| payload.get("bundleKey"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("founders_ultimate")
+        .to_string();
+
+    let custom_perks: Option<Vec<String>> = payload
+        .get("perks")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(ToString::to_string))
+                .collect()
+        });
+    let custom_power_level = payload
+        .get("power_level")
+        .or_else(|| payload.get("powerLevel"))
+        .and_then(|v| v.as_u64())
+        .map(|n| n as u32);
+
+    let mut summary = json!({});
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        let online_prog = is_public_online_mode(&state)
+            || vault.progression_mode == ProgressionMode::Progression;
+        summary = mcp::campaign::grant_stw_exclusive_bundle(
+            vault,
+            &bundle_key,
+            online_prog,
+            custom_perks.as_deref(),
+            custom_power_level,
+        )?;
+        Ok(())
+    });
+
+    match updated {
+        Ok(vault) => {
+            if let Some(bundle_enum) = stw_catalog_filter::StwBundleId::parse(&bundle_key) {
+                let items = stw_catalog_filter::items_for_bundle(bundle_enum);
+                let resolver = state.asset_resolver.clone();
+                tokio::spawn(async move {
+                    for item in items {
+                        let _ = resolver
+                            .fetch_and_cache_stw_png(
+                                item.category.as_str(),
+                                item.template_id,
+                                item.png_url,
+                            )
+                            .await;
+                    }
+                });
+            }
+            broadcast_profile_updates(
+                &state,
+                &account_id,
+                &vault,
+                &["campaign", "athena", "common_core"],
+                "GrantStwExclusiveBundle",
+            );
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "ok": true,
+                    "accountId": account_id,
+                    "result": summary
+                })),
+            )
+        }
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct StwExclusivesListQuery {
+    category: Option<String>,
+}
+
+async fn projectr_stw_exclusives_list(
+    Query(q): Query<StwExclusivesListQuery>,
+) -> impl IntoResponse {
+    let cat = q
+        .category
+        .as_deref()
+        .and_then(stw_catalog_filter::StwExclusiveCategory::parse);
+    let items: Vec<_> = stw_catalog_filter::filtered_retail_catalog(cat)
+        .into_iter()
+        .map(|item| {
+            json!({
+                "templateId": item.template_id,
+                "weaponId": item.weapon_id,
+                "name": item.name,
+                "category": item.category.as_str(),
+                "targetProfile": item.target_profile,
+                "rarity": item.rarity,
+                "editionOrSource": item.edition_or_source,
+                "isSchematic": item.is_schematic,
+                "tags": item.tags,
+                "defaultPerks": item.default_perks,
+                "vfxProfile": item.vfx_profile,
+                "pngUrl": item.png_url
+            })
+        })
+        .collect();
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "count": items.len(),
+            "items": items,
+            "evolutionPaths": stw_catalog_filter::evolution_path_json()
+        })),
+    )
+}
+
+async fn projectr_stw_max_inventory(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(mut req): Json<stw::max_inventory::StwMaxInventoryRequest>,
+) -> impl IntoResponse {
+    let account_id = req
+        .account_id
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "ProjectR_OfflineUser".to_string());
+    if req.build_version.is_none() {
+        req.build_version = Some(extract_client_version(&headers, &state));
+    }
+    let mut summary = json!({});
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        summary = stw::max_inventory::apply_stw_max_inventory(vault, &req)?;
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(
+                &state,
+                &account_id,
+                &vault,
+                &[
+                    "campaign",
+                    "theater0",
+                    "outpost0",
+                    "collection_book_schematics0",
+                    "collection_book_people0",
+                ],
+                "StwMaxInventory",
+            );
+            (StatusCode::OK, Json(summary))
+        }
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn projectr_stw_reset_inventory(
+    State(state): State<Arc<AppState>>,
+    body: Option<Json<serde_json::Value>>,
+) -> impl IntoResponse {
+    let payload = body.map(|b| b.0).unwrap_or_else(|| json!({}));
+    let account_id = payload
+        .get("accountId")
+        .or_else(|| payload.get("account_id"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let mut summary = json!({});
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        summary = stw::max_inventory::reset_stw_inventory(vault);
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(
+                &state,
+                &account_id,
+                &vault,
+                &[
+                    "campaign",
+                    "theater0",
+                    "outpost0",
+                    "collection_book_schematics0",
+                    "collection_book_people0",
+                ],
+                "StwResetInventory",
+            );
+            (StatusCode::OK, Json(summary))
+        }
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn projectr_stw_drop_pack(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = payload
+        .get("accountId")
+        .or_else(|| payload.get("account_id"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let preset = payload
+        .get("preset")
+        .and_then(|v| v.as_str())
+        .unwrap_or("all")
+        .to_string();
+    let mut summary = json!({});
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        summary = stw::max_inventory::apply_stw_drop_pack(vault, &preset)?;
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(
+                &state,
+                &account_id,
+                &vault,
+                &["theater0"],
+                "StwDropPack",
+            );
+            (StatusCode::OK, Json(summary))
+        }
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn projectr_stw_summary_card_png(
+    Path(raw_account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = raw_account_id
+        .trim_end_matches(".png")
+        .trim()
+        .to_string();
+    let vault = match state.store.get_or_create_account(&account_id, "ProjectRUser") {
+        Ok(v) => v,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, [(header::CONTENT_TYPE, "text/plain")], e.into_bytes()).into_response(),
+    };
+    match stw::summary_card::render_stw_summary_card_png(&vault) {
+        Ok(bytes) => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "image/png")],
+            bytes,
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            [(header::CONTENT_TYPE, "text/plain")],
+            e.into_bytes(),
+        )
+            .into_response(),
+    }
+}
+
+async fn projectr_stw_exclusives_inspect(Path(item_id): Path<String>) -> impl IntoResponse {
+    if let Some(item) = stw_catalog_filter::inspect_stw_item(&item_id) {
+        (
+            StatusCode::OK,
+            Json(json!({
+                "ok": true,
+                "item": {
+                    "templateId": item.template_id,
+                    "weaponId": item.weapon_id,
+                    "name": item.name,
+                    "category": item.category.as_str(),
+                    "targetProfile": item.target_profile,
+                    "rarity": item.rarity,
+                    "editionOrSource": item.edition_or_source,
+                    "isSchematic": item.is_schematic,
+                    "tags": item.tags,
+                    "defaultPerks": item.default_perks,
+                    "vfxProfile": item.vfx_profile,
+                    "pngUrl": item.png_url,
+                    "evolutionPaths": stw_catalog_filter::evolution_path_json()
+                }
+            })),
+        )
+    } else {
+        api_error(
+            StatusCode::NOT_FOUND,
+            format!("Verified retail STW item not found or excluded by filter: {item_id}"),
+        )
+    }
+}
+
+async fn projectr_stw_exclusives_grant(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = payload
+        .get("account_id")
+        .or_else(|| payload.get("accountId"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    dedicated_server_grant_stw_exclusive_bundle(
+        headers,
+        Path(account_id),
+        State(state),
+        Json(payload),
+    )
+    .await
+}
+
+async fn projectr_stw_max_sandbox(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err.into_response();
+    }
+    let account_id = payload
+        .get("account_id")
+        .or_else(|| payload.get("accountId"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("ProjectR_OfflineUser")
+        .to_string();
+    let include_modded = payload
+        .get("includeModdedSandbox")
+        .or_else(|| payload.get("include_modded"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+
+    let mut result_json = json!({});
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        let online_prog = is_public_online_mode(&state)
+            || vault.progression_mode == ProgressionMode::Progression;
+        result_json = mcp::campaign::max_stw_sandbox_vault(vault, include_modded, online_prog)?;
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(
+                &state,
+                &account_id,
+                &vault,
+                &["campaign", "athena", "common_core", "theater0"],
+                "MaxStwSandboxVault",
+            );
+            (StatusCode::OK, Json(result_json)).into_response()
+        }
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e).into_response(),
+    }
+}
+
+async fn asset_stw_png_get(
+    Path((category, template_id)): Path<(String, String)>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let Some(item) = stw_catalog_filter::inspect_stw_item(&template_id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "STW item not found in verified catalog" })),
+        )
+            .into_response();
+    };
+    match state
+        .asset_resolver
+        .fetch_and_cache_stw_png(&category, item.template_id, item.png_url)
+        .await
+    {
+        Ok((bytes, _rel_key)) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "image/png"),
+                (header::CACHE_CONTROL, "public, max-age=86400"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            axum::body::Body::from(bytes),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": format!("Failed caching STW PNG ({template_id}): {err}") })),
+        )
+            .into_response(),
+    }
+}
+
 async fn shield_post_telemetry(
     headers: HeaderMap,
     State(state): State<Arc<AppState>>,
@@ -3213,7 +3675,17 @@ async fn gameplay_progress(
     let gold_delta = body.get("gold_bars_delta").and_then(|v| v.as_i64()).unwrap_or(0);
     let quest_id = body.get("quest_id").and_then(|v| v.as_str()).unwrap_or("");
     let increment = body.get("increment").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    if is_public_online_mode(&state) {
+        if let Ok(existing) = state.store.get_or_create_account(account_id, "ProjectRUser") {
+            if let Err(msg) = security::isolation::ensure_online_progression_allowed(&existing) {
+                return api_error(StatusCode::FORBIDDEN, msg);
+            }
+        }
+    }
     let updated = state.store.mutate_account(account_id, |vault| {
+        if is_public_online_mode(&state) {
+            security::isolation::ensure_online_progression_allowed(vault)?;
+        }
         if let Some(athena) = vault.profiles.get_mut("athena") {
             if let Some(attrs) = athena.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
                 let current_gold = attrs.get("gold_bars").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -4511,6 +4983,19 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/api/projectr/stw/backpack/spawn", post(projectr_stw_backpack_spawn_post))
         .route("/api/projectr/stw/outpost", post(stw_outpost_save))
         .route("/api/projectr/stw/outpost/:account_id", get(stw_outpost_get))
+        .route(
+            "/fortnite/api/game/v2/profile/:account_id/dedicated_server/GrantStwExclusiveBundle",
+            post(dedicated_server_grant_stw_exclusive_bundle),
+        )
+        .route("/api/projectr/stw/exclusives", get(projectr_stw_exclusives_list))
+        .route("/api/projectr/stw/exclusives/inspect/:item_id", get(projectr_stw_exclusives_inspect))
+        .route("/api/projectr/stw/exclusives/grant", post(projectr_stw_exclusives_grant))
+        .route("/api/projectr/stw/max_sandbox", post(projectr_stw_max_sandbox))
+        .route("/api/projectr/stw/max-inventory", post(projectr_stw_max_inventory))
+        .route("/api/projectr/stw/reset-inventory", post(projectr_stw_reset_inventory))
+        .route("/api/projectr/stw/drop-pack", post(projectr_stw_drop_pack))
+        .route("/api/projectr/stw/summary-card/:account_id", get(projectr_stw_summary_card_png))
+        .route("/api/assets/stw/:category/:template_id", get(asset_stw_png_get))
         .route("/api/projectr/locker/equip", post(projectr_locker_equip))
         .route(
             "/api/projectr/portal/sync",
@@ -4589,6 +5074,16 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
         .route("/api/projectr/stw/outpost", post(stw_outpost_save))
         .route("/api/projectr/stw/grant", post(projectr_stw_grant_post))
         .route("/api/projectr/stw/founder", post(projectr_stw_founder_post))
+        .route("/api/projectr/stw/exclusives/grant", post(projectr_stw_exclusives_grant))
+        .route("/api/projectr/stw/max_sandbox", post(projectr_stw_max_sandbox))
+        .route("/api/projectr/stw/max-inventory", post(projectr_stw_max_inventory))
+        .route("/api/projectr/stw/reset-inventory", post(projectr_stw_reset_inventory))
+        .route("/api/projectr/stw/drop-pack", post(projectr_stw_drop_pack))
+        .route("/api/projectr/stw/summary-card/:account_id", get(projectr_stw_summary_card_png))
+        .route(
+            "/fortnite/api/game/v2/profile/:account_id/dedicated_server/GrantStwExclusiveBundle",
+            post(dedicated_server_grant_stw_exclusive_bundle),
+        )
         .route("/api/projectr/locker/grant_all_clean", post(projectr_locker_grant_all_clean))
         .route("/api/assets/sync", post(asset_sync_post))
         .route("/api/projectr/shield/telemetry", post(shield_post_telemetry))

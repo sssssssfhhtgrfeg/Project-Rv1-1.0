@@ -42,6 +42,22 @@ import {
   getSeasonPngUrl,
   resolveCosmeticPngUrl,
 } from './fortniteAssets.ts';
+import {
+  applyStwSandboxMax,
+  grantStwBundleToVault,
+  inspectStwExclusiveItem,
+  listFilteredStwExclusives,
+  renderStwExclusivesShowcaseCard,
+  type StwBundleId,
+  type StwExclusiveCategory,
+} from './stwExclusives.ts';
+import {
+  applyStwCrossEraMaxToVault,
+  applyStwDropPackInVault,
+  renderStwSummaryCardPng,
+  type StwPerkMode,
+  type StwTierMode,
+} from './stwCrossEraMax.ts';
 
 const DISCORD_GATEWAY_URL = 'wss://gateway.discord.gg/?v=10&encoding=json';
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
@@ -1220,6 +1236,283 @@ export function startDiscordBotGateway(token: string) {
                 }
               } catch (err) {
                 await sendError(err instanceof Error ? err.message : String(err));
+              }
+            })();
+            return;
+          }
+
+          if (commandName === 'stw-exclusives') {
+            gatewayStatus.handledInteractions += 1;
+            const sub = options[0];
+            const subName = String(sub?.name || 'list').toLowerCase();
+            const subOptions = Array.isArray(sub?.options) ? sub.options || [] : [];
+            const vault = getVault();
+            const isOnlineProgression = vault.progressionMode === 'progression';
+
+            const canAdminOrMod = (() => {
+              if (isAuthorizedDiscordAdmin({ member: memberObj, user: rootUser })) return true;
+              try {
+                const perms = BigInt(memberObj.permissions || '0');
+                const MANAGE_GUILD = 0x20n;
+                const MODERATE_MEMBERS = 0x10000000000n;
+                return (perms & MANAGE_GUILD) !== 0n || (perms & MODERATE_MEMBERS) !== 0n;
+              } catch {
+                return false;
+              }
+            })();
+
+            if ((subName === 'grant' || subName === 'max' || subName === 'max-inventory' || subName === 'drop-pack') && isOnlineProgression && !canAdminOrMod) {
+              void fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  type: 4,
+                  data: {
+                    flags: 64,
+                    embeds: [
+                      {
+                        title: 'Permission Denied (Online Progression)',
+                        description:
+                          'Granting STW Founder/exclusive bundles or maxing inventory in **Online Progression** mode requires Discord Admin/Moderator permission (`MANAGE_GUILD` / `ADMINISTRATOR`) or `DISCORD_OWNER_ID`. Anyone can test them in Offline / Sandbox mode.',
+                        color: 0xdc2626,
+                      },
+                    ],
+                  },
+                }),
+              }).catch(() => {});
+              return;
+            }
+
+            void (async () => {
+              await fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: 5 }),
+              });
+
+              const patchUrl = `${DISCORD_API_BASE}/webhooks/${applicationId}/${interactionToken}/messages/@original`;
+              try {
+                if (subName === 'inspect') {
+                  const itemId = optStr(subOptions, 'item_id') || '';
+                  const found = inspectStwExclusiveItem(itemId);
+                  if (!found) {
+                    await fetch(patchUrl, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        embeds: [{
+                          title: 'STW Item Not Found or Excluded',
+                          description: `\`${itemId}\` is either not in the catalog or blocked by the \`DevOnly\` / unreleased STW exclusion filter.`,
+                          color: 0xdc2626,
+                        }],
+                      }),
+                    });
+                    return;
+                  }
+                  const card = await renderStwExclusivesShowcaseCard({
+                    title: found.name,
+                    subtitle: `${found.templateId} • ${found.editionOrSource}`,
+                    items: [found],
+                    maxTiles: 1,
+                  });
+                  const form = new FormData();
+                  form.append(
+                    'payload_json',
+                    JSON.stringify({
+                      embeds: [{
+                        title: `STW Exclusive Inspect — ${found.name}`,
+                        color: 0xf5c542,
+                        description: [
+                          `**Template ID:** \`${found.templateId}\``,
+                          found.weaponId ? `**Weapon ID:** \`${found.weaponId}\`` : '',
+                          `**Source:** \`${found.editionOrSource}\` | **Profile:** \`${found.targetProfile}\``,
+                          `**Rarity:** \`${found.rarity.toUpperCase()}\` | **Evolution:** \`Copper T1 -> Brightcore/Sunbeam PL 130 / Supercharged 144\``,
+                          found.defaultPerks.length > 0 ? `**Default Perks:** \`${found.defaultPerks.join(', ')}\`` : '',
+                        ].filter(Boolean).join('\n'),
+                        image: { url: `attachment://${card.filename}` },
+                      }],
+                      attachments: [{ id: 0, filename: card.filename }],
+                    }),
+                  );
+                  form.append('files[0]', new Blob([new Uint8Array(card.buffer)], { type: 'image/png' }), card.filename);
+                  await fetch(patchUrl, { method: 'PATCH', body: form });
+                  return;
+                }
+
+                if (subName === 'grant') {
+                  const targetUser = optStr(subOptions, 'user') || invoker;
+                  const bundle = (optStr(subOptions, 'bundle') || 'founders_ultimate') as StwBundleId;
+                  const res = grantStwBundleToVault(bundle, {
+                    actor: `Discord:${invoker}->${targetUser}`,
+                    isOnlineProgression,
+                  });
+                  const card = await renderStwExclusivesShowcaseCard({
+                    title: `STW Exclusive Bundle Granted — ${bundle}`,
+                    subtitle: `Target: ${targetUser} • ${res.items.length} verified retail items • Mode: ${isOnlineProgression ? 'Online Progression' : 'Offline / Sandbox'}`,
+                    items: res.items,
+                  });
+                  const form = new FormData();
+                  form.append(
+                    'payload_json',
+                    JSON.stringify({
+                      embeds: [{
+                        title: `STW Bundle Granted — ${bundle}`,
+                        color: 0x22c55e,
+                        description: [
+                          `**Target:** \`${targetUser}\` | **Mode:** \`${isOnlineProgression ? 'Online Progression' : 'Offline / Sandbox'}\``,
+                          `**Newly Granted:** \`${res.grantedCount}\` | **Duplicates Skipped:** \`${res.skippedDuplicates}\``,
+                          '**Evolution Path:** Starts at Tier 1 Copper (PL 34) with full evolution up to Tier 5 Brightcore/Sunbeam (PL 130) & Supercharged PL 144.',
+                        ].join('\n'),
+                        image: { url: `attachment://${card.filename}` },
+                      }],
+                      attachments: [{ id: 0, filename: card.filename }],
+                    }),
+                  );
+                  form.append('files[0]', new Blob([new Uint8Array(card.buffer)], { type: 'image/png' }), card.filename);
+                  await fetch(patchUrl, { method: 'PATCH', body: form });
+                  return;
+                }
+
+                if (subName === 'max') {
+                  const includeModded = optBool(subOptions, 'include_modded') ?? !isOnlineProgression;
+                  const maxed = applyStwSandboxMax({
+                    includeModdedSandbox: includeModded,
+                    isOnlineProgression,
+                    actor: `Discord:${invoker}`,
+                  });
+                  const card = await renderStwExclusivesShowcaseCard({
+                    title: 'STW Maxed — All Mythics, Founders & PL 145 Squads',
+                    subtitle: `PL ${maxed.powerLevel} • ${maxed.squadCount} Mythic Squads (${maxed.slottedSurvivors} Survivors) • ${maxed.moddedSandboxCount} Sandbox Modded Presets`,
+                    items: maxed.allItems,
+                    maxTiles: 24,
+                  });
+                  const form = new FormData();
+                  form.append(
+                    'payload_json',
+                    JSON.stringify({
+                      embeds: [{
+                        title: 'Save the World Inventory, Mythics & Squads Maxed',
+                        color: 0xfacc15,
+                        description: [
+                          `**Power Level:** \`${maxed.powerLevel}\` | **F.O.R.T.:** \`3,240\` | **Research:** \`120/120\` | **Twine Peaks:** \`Unlocked\``,
+                          `**Storm King Mythics:** \`${maxed.mythicsCount}/5\` | **Survivor Squads:** \`${maxed.squadCount} Squads (${maxed.slottedSurvivors} Mythic/Legendary)\``,
+                          `**Sandbox Modded Weapons:** \`${maxed.moddedSandboxCount}\` (Double-Element & PL 144 presets isolated from Online Progression)`,
+                          `**New Items Granted:** \`${maxed.totalGranted}\``,
+                        ].join('\n'),
+                        image: { url: `attachment://${card.filename}` },
+                      }],
+                      attachments: [{ id: 0, filename: card.filename }],
+                    }),
+                  );
+                  form.append('files[0]', new Blob([new Uint8Array(card.buffer)], { type: 'image/png' }), card.filename);
+                  await fetch(patchUrl, { method: 'PATCH', body: form });
+                  return;
+                }
+
+                if (subName === 'max-inventory') {
+                  const tierRaw = optStr(subOptions, 'tier') || 'auto_era_max';
+                  const tierMode: StwTierMode =
+                    tierRaw === 'pl_130' || tierRaw === 'pl_144' ? tierRaw : 'auto_era_max';
+                  const perkRaw = optStr(subOptions, 'perks') || 'standard_godroll';
+                  const perkMode: StwPerkMode =
+                    perkRaw === 'legacy_double_element' || perkRaw === 'modded_6x_godroll'
+                      ? perkRaw
+                      : 'standard_godroll';
+                  const includeFounders = optBool(subOptions, 'founders') ?? true;
+                  const snap = applyStwCrossEraMaxToVault({
+                    tierMode,
+                    perkMode,
+                    includeFounders,
+                    fillBackpack: true,
+                    fillStorage: true,
+                  });
+                  const pngBuffer = await renderStwSummaryCardPng(snap.accountId);
+                  const filename = `stw_max_${snap.accountId.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}.png`;
+                  const form = new FormData();
+                  form.append(
+                    'payload_json',
+                    JSON.stringify({
+                      embeds: [{
+                        title: `STW Cross-Era Max Applied — PL ${snap.powerLevel} (Item PL ${snap.itemPowerLevel})`,
+                        color: 0xf59e0b,
+                        description: [
+                          `**Build Era:** \`${snap.buildVersion}\` (CL \`${snap.clientCl.toLocaleString()}\`) | **Perks:** \`${snap.perkMode}\``,
+                          `**Schematics:** \`${snap.counts.schematics}\` (Sunbeam + Brightcore) | **Heroes:** \`${snap.counts.heroes}\` | **Survivors:** \`${snap.counts.survivors}\``,
+                          `**Backpack:** \`${snap.counts.backpackSlots}/${snap.counts.backpackCap}\` | **Storage:** \`${snap.counts.storageSlots}/${snap.counts.storageCap}\``,
+                          `**Collection Book:** \`${snap.counts.collectionBookSchematics}\` schematics / \`${snap.counts.collectionBookPeople}\` people (\`cb:\` UUIDv5)`,
+                          '**Hygiene & Isolation:** Zero TBD, zero unreleased, zero dupes, zero pink PH icons • **Online Progression 403 locked**.',
+                        ].join('\n'),
+                        image: { url: `attachment://${filename}` },
+                      }],
+                      attachments: [{ id: 0, filename }],
+                    }),
+                  );
+                  form.append('files[0]', new Blob([new Uint8Array(pngBuffer)], { type: 'image/png' }), filename);
+                  await fetch(patchUrl, { method: 'PATCH', body: form });
+                  return;
+                }
+
+                if (subName === 'drop-pack') {
+                  const preset = (optStr(subOptions, 'preset') || 'all').toLowerCase();
+                  const drop = applyStwDropPackInVault(preset);
+                  const v = getVault();
+                  const pngBuffer = await renderStwSummaryCardPng(v.accountId);
+                  const filename = `stw_drop_${preset}.png`;
+                  const form = new FormData();
+                  form.append(
+                    'payload_json',
+                    JSON.stringify({
+                      embeds: [{
+                        title: `STW Drop Pack Filled — ${preset.toUpperCase()}`,
+                        color: 0x34d399,
+                        description: `**Backpack Slots:** \`${drop.backpackSlots}/${drop.backpackCap}\` (\`theater0\`)\nAll items passed released-only, zero-dupe & zero-pink-PH checks.`,
+                        image: { url: `attachment://${filename}` },
+                      }],
+                      attachments: [{ id: 0, filename }],
+                    }),
+                  );
+                  form.append('files[0]', new Blob([new Uint8Array(pngBuffer)], { type: 'image/png' }), filename);
+                  await fetch(patchUrl, { method: 'PATCH', body: form });
+                  return;
+                }
+
+                // Default subcommand: list [category]
+                const cat = optStr(subOptions, 'category') as StwExclusiveCategory | undefined;
+                const items = listFilteredStwExclusives(cat);
+                const card = await renderStwExclusivesShowcaseCard({
+                  title: `STW Verified Exclusives${cat ? ` (${cat})` : ''}`,
+                  subtitle: `${items.length} official released items • Zero DevOnly / Unreleased assets`,
+                  items,
+                  maxTiles: 24,
+                });
+                const previewNames = items.slice(0, 12).map((i) => `• **${i.name}** (\`${i.templateId}\`)`).join('\n');
+                const form = new FormData();
+                form.append(
+                  'payload_json',
+                  JSON.stringify({
+                    embeds: [{
+                      title: `Save the World Rare & Exclusive Catalog (${items.length} items)`,
+                      color: 0x38bdf8,
+                      description: `${previewNames}${items.length > 12 ? `\n*...and ${items.length - 12} more items.*` : ''}`,
+                      image: { url: `attachment://${card.filename}` },
+                    }],
+                    attachments: [{ id: 0, filename: card.filename }],
+                  }),
+                );
+                form.append('files[0]', new Blob([new Uint8Array(card.buffer)], { type: 'image/png' }), card.filename);
+                await fetch(patchUrl, { method: 'PATCH', body: form });
+              } catch (err) {
+                await fetch(patchUrl, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    embeds: [{
+                      title: 'STW Exclusives Error',
+                      description: err instanceof Error ? err.message : 'Failed processing /stw-exclusives.',
+                      color: 0xdc2626,
+                    }],
+                  }),
+                }).catch(() => {});
               }
             })();
             return;

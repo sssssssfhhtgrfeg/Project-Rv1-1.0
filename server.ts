@@ -53,6 +53,34 @@ import {
   type LockerSource,
   type LockerTheme,
 } from './server/lockerChecker.ts';
+import {
+  getStwCacheStats,
+  getStwIndex,
+  renderStwCollage,
+  type StwCategoryFilter,
+  type StwSortMode,
+  type StwTheme,
+} from './server/stwLockerChecker.ts';
+import {
+  STW_EVOLUTION_PATH,
+  applyStwSandboxMax,
+  getItemsForStwBundle,
+  grantStwBundleToVault,
+  inspectStwExclusiveItem,
+  listFilteredStwExclusives,
+  renderStwExclusivesShowcaseCard,
+  type StwBundleId,
+  type StwExclusiveCategory,
+} from './server/stwExclusives.ts';
+import {
+  applyStwCrossEraMaxToVault,
+  applyStwDropPackInVault,
+  isOnlineProgressionBlocked,
+  renderStwSummaryCardPng,
+  resetStwCrossEraInventoryInVault,
+  type StwPerkMode,
+  type StwTierMode,
+} from './server/stwCrossEraMax.ts';
 import { rotateVaultShopLive } from './server/shopSync.ts';
 import { resolveCosmeticPngUrl } from './server/fortniteAssets.ts';
 import { getBotGatewayStatus, startDiscordBotGateway } from './server/discordGateway.ts';
@@ -1022,6 +1050,143 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
       },
     ],
   },
+  {
+    name: 'stw-exclusives',
+    description: 'Browse, inspect, grant, or max Save the World Founder, Platform, Event & Mythic items',
+    type: 1,
+    category: 'Shop & STW',
+    example: '/stw-exclusives grant user:ProjectRUser bundle:founders_ultimate',
+    options: [
+      {
+        name: 'list',
+        description: 'List verified retail STW exclusives & render PNG showcase card',
+        type: 1,
+        options: [
+          {
+            name: 'category',
+            description: 'Optional category filter',
+            type: 3,
+            required: false,
+            choices: [
+              { name: "Founder's Packs", value: 'founders' },
+              { name: 'Platform & Promotional (PS+/Xbox/Twitch/Battle Breakers)', value: 'platform_promo' },
+              { name: 'STW Starter Packs', value: 'starter_packs' },
+              { name: 'Storm King Mythics, Birthday & Event', value: 'event_mythics' },
+              { name: 'Cross-Mode BR Founder Cosmetics', value: 'cross_mode_br' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'grant',
+        description: 'Grant a verified STW exclusive bundle (Admin/Mod in Online Progression; open in Sandbox)',
+        type: 1,
+        options: [
+          {
+            name: 'user',
+            description: 'Target account ID or Discord user',
+            type: 3,
+            required: true,
+          },
+          {
+            name: 'bundle',
+            description: 'Exclusive bundle key',
+            type: 3,
+            required: true,
+            choices: [
+              { name: "Founder's Ultimate (Nocturno + All Limited Pairs + BR)", value: 'founders_ultimate' },
+              { name: "Founder's Limited (4 Class Packs + Revolt + BR)", value: 'founders_limited' },
+              { name: 'Platform Exclusives (PS+ / Xbox / Twitch / Promos)', value: 'platform_ps_xbox' },
+              { name: 'All STW Starter Packs (Metal Team Leader -> Vinderbot)', value: 'starter_packs_all' },
+              { name: 'Battle Breakers (Razor, Kurohomura, Arcade Banner)', value: 'battle_breakers' },
+              { name: 'Birthday Brigade Heroes & Cake Sploder', value: 'birthday_heroes' },
+              { name: 'Mythic Storm King (All 5 MSK Schematics)', value: 'storm_king_mythics' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'inspect',
+        description: 'Inspect an STW Founder/exclusive item & render its verified PNG card',
+        type: 1,
+        options: [
+          {
+            name: 'item_id',
+            description: 'Item name or template ID (e.g. Nocturno, Blazing Masamune, Razor)',
+            type: 3,
+            required: true,
+          },
+        ],
+      },
+      {
+        name: 'max',
+        description: 'Max STW inventory, all Mythics, PL 145 Survivor Squads, and Sandbox modded weapons',
+        type: 1,
+        options: [
+          {
+            name: 'include_modded',
+            description: 'Include Offline/Sandbox double-element & PL 144 presets (default true)',
+            type: 5,
+            required: false,
+          },
+        ],
+      },
+      {
+        name: 'max-inventory',
+        description: 'All-in-One cross-era STW max (PL 130/144, 240/160 caps, zero TBD/dupes/PH) + 1920x1080 PNG',
+        type: 1,
+        options: [
+          {
+            name: 'tier',
+            description: 'Power level tier mode',
+            type: 3,
+            required: false,
+            choices: [
+              { name: 'Auto-Era Max', value: 'auto_era_max' },
+              { name: 'PL 130 (Legacy Cap)', value: 'pl_130' },
+              { name: 'PL 144 (Supercharged)', value: 'pl_144' },
+            ],
+          },
+          {
+            name: 'perks',
+            description: 'Schematic perk preset',
+            type: 3,
+            required: false,
+            choices: [
+              { name: 'Standard God-Roll', value: 'standard_godroll' },
+              { name: 'Legacy Dual-Element (Sandbox)', value: 'legacy_double_element' },
+              { name: 'Modded 6x God-Roll (Sandbox)', value: 'modded_6x_godroll' },
+            ],
+          },
+          {
+            name: 'founders',
+            description: "Include Founder's Pack exclusives (default true)",
+            type: 5,
+            required: false,
+          },
+        ],
+      },
+      {
+        name: 'drop-pack',
+        description: 'Fill Backpack (up to 240 slots) with curated STW drop pack weapons/traps',
+        type: 1,
+        options: [
+          {
+            name: 'preset',
+            description: 'Drop pack preset',
+            type: 3,
+            required: false,
+            choices: [
+              { name: 'All Ranged & Melee Weapons', value: 'all' },
+              { name: 'Storm King Mythics', value: 'msk' },
+              { name: "Founder's Exclusives", value: 'founders' },
+              { name: 'All 15 Canonical Traps', value: 'traps' },
+            ],
+          },
+        ],
+      },
+    ],
+  },
 ];
 
 function readProjectRTomlClientId(): string {
@@ -1090,7 +1255,7 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.method === 'GET' && req.path.startsWith('/api/downloads/')) return true;
   if (req.method === 'GET' && req.path.startsWith('/auth/callback')) return true;
   if (req.path.startsWith('/api/vault')) return true;
-  if (req.path.startsWith('/api/locker')) return true;
+  if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
   if (req.path.startsWith('/api/projectr')) return true;
   if (req.path.startsWith('/api/voice/')) return true;
   if (req.path.startsWith('/api/dataminer')) return true;
@@ -1749,16 +1914,24 @@ app.get('/api/locker/catalog', async (req, res) => {
       'back_blings',
       'pickaxes',
       'gliders',
+      'contrails',
       'emotes',
+      'sprays',
+      'emoticons',
+      'toys',
       'wraps',
       'kicks',
       'sidekicks',
       'vehicles',
       'instruments',
+      'auras',
       'jam_tracks',
       'lego',
       'fall_guys',
       'sprites',
+      'music_packs',
+      'loading_screens',
+      'banners',
       'extras',
     ]);
     const allowedSorts = new Set<LockerSortMode>(['rarity', 'price', 'season', 'alphabetical']);
@@ -1829,16 +2002,24 @@ app.post('/api/locker/render', async (req, res) => {
       'back_blings',
       'pickaxes',
       'gliders',
+      'contrails',
       'emotes',
+      'sprays',
+      'emoticons',
+      'toys',
       'wraps',
       'kicks',
       'sidekicks',
       'vehicles',
       'instruments',
+      'auras',
       'jam_tracks',
       'lego',
       'fall_guys',
       'sprites',
+      'music_packs',
+      'loading_screens',
+      'banners',
       'extras',
     ];
     const sorts = ['rarity', 'price', 'season', 'alphabetical'];
@@ -1879,16 +2060,24 @@ app.post('/api/locker/render', async (req, res) => {
       'back_blings',
       'pickaxes',
       'gliders',
+      'contrails',
       'emotes',
+      'sprays',
+      'emoticons',
+      'toys',
       'wraps',
       'kicks',
       'sidekicks',
       'vehicles',
       'instruments',
+      'auras',
       'jam_tracks',
       'lego',
       'fall_guys',
       'sprites',
+      'music_packs',
+      'loading_screens',
+      'banners',
       'extras',
     ]);
     const rawCat = String(body['category'] || 'all') as LockerCategoryFilter;
@@ -1906,6 +2095,7 @@ app.post('/api/locker/render', async (req, res) => {
       season: typeof body['season'] === 'string' ? body['season'] : 'all',
       sort,
       exclusivesOnly: Boolean(body['exclusivesOnly']),
+      preserveFullResolution: true,
       displayNameOverride:
         typeof body['displayName'] === 'string' && body['displayName'].trim()
           ? body['displayName'].trim()
@@ -1934,6 +2124,8 @@ app.post('/api/locker/render', async (req, res) => {
             eliminations: v.stats.eliminations,
             matchesPlayed: v.stats.matchesPlayed,
             stwPowerLevel: v.stwPowerLevel,
+            victoryCrowns: v.victoryCrowns ?? 0,
+            rankedRank: v.rankedRank || 'Unranked',
             solidGoldPeelyPercent: v.solidGoldPeelyPercent,
             scratched8BallPercent: v.scratched8BallPercent,
           }
@@ -1946,6 +2138,351 @@ app.post('/api/locker/render', async (req, res) => {
       error: err instanceof Error ? err.message : 'Failed to generate locker image.',
     });
   }
+});
+
+app.get('/api/stw/locker/cache-status', (_req, res) => {
+  res.json({ ok: true, cache: getStwCacheStats() });
+});
+
+app.post('/api/stw/locker/cache-warm', async (req, res) => {
+  if (req.body !== undefined && !hasExactJsonKeys(req.body, [])) {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  try {
+    await getStwIndex(true);
+    res.json({ ok: true, cache: getStwCacheStats() });
+  } catch (err) {
+    res.status(502).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to refresh STW catalog.',
+    });
+  }
+});
+
+app.post('/api/stw/locker/render', async (req, res) => {
+  try {
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (!hasExactJsonKeys(body, ['category', 'sort', 'theme', 'foundersOnly', 'displayName'])) {
+      res.status(400).json({ error: 'Invalid request payload.' });
+      return;
+    }
+    const allowedCats = new Set<StwCategoryFilter>([
+      'all',
+      'founders',
+      'heroes',
+      'ranged',
+      'melee',
+      'traps',
+      'survivors',
+      'defenders',
+      'team_perks',
+      'gadgets',
+      'ingredients',
+      'resources',
+      'ammo',
+      'llamas',
+    ]);
+    const allowedSorts = new Set<StwSortMode>(['rarity', 'tier', 'alphabetical', 'subtype']);
+    const allowedThemes = new Set<StwTheme>(['ak47', 'fortnite_gg']);
+
+    const category =
+      typeof body['category'] === 'string' && allowedCats.has(body['category'] as StwCategoryFilter)
+        ? (body['category'] as StwCategoryFilter)
+        : 'all';
+    const sort =
+      typeof body['sort'] === 'string' && allowedSorts.has(body['sort'] as StwSortMode)
+        ? (body['sort'] as StwSortMode)
+        : 'rarity';
+    const theme =
+      typeof body['theme'] === 'string' && allowedThemes.has(body['theme'] as StwTheme)
+        ? (body['theme'] as StwTheme)
+        : 'ak47';
+
+    const result = await renderStwCollage({
+      category,
+      sort,
+      theme,
+      foundersOnly: Boolean(body['foundersOnly']),
+      displayNameOverride:
+        typeof body['displayName'] === 'string' && body['displayName'].trim()
+          ? body['displayName'].trim().slice(0, 80)
+          : undefined,
+    });
+    const v = getVault();
+    res.json({
+      ok: true,
+      summary: result.summary,
+      stwStats: {
+        stwPowerLevel: v.stwPowerLevel,
+        stwTwinePeaksUnlocked: v.stwTwinePeaksUnlocked,
+        stwMissionsCompleted: v.stats.stwMissionsCompleted,
+        vbucks: v.vbucks,
+        buildVersion: v.buildVersion,
+      },
+      imageDataUrl: `data:${result.summary.mimeType};base64,${result.buffer.toString('base64')}`,
+    });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to generate STW armory image.',
+    });
+  }
+});
+
+app.get('/api/stw/exclusives/list', (req, res) => {
+  const catRaw = typeof req.query['category'] === 'string' ? req.query['category'].trim() : undefined;
+  const allowed: Set<StwExclusiveCategory> = new Set([
+    'founders',
+    'platform_promo',
+    'starter_packs',
+    'event_mythics',
+    'cross_mode_br',
+  ]);
+  const category = catRaw && allowed.has(catRaw as StwExclusiveCategory) ? (catRaw as StwExclusiveCategory) : undefined;
+  const items = listFilteredStwExclusives(category);
+  res.json({ ok: true, count: items.length, items, evolutionPaths: STW_EVOLUTION_PATH });
+});
+
+app.get('/api/stw/exclusives/inspect/:itemId', (req, res) => {
+  const found = inspectStwExclusiveItem(req.params.itemId || '');
+  if (!found) {
+    res.status(404).json({ ok: false, error: 'Verified retail STW item not found or excluded by filter.' });
+    return;
+  }
+  res.json({ ok: true, item: found, evolutionPaths: STW_EVOLUTION_PATH });
+});
+
+app.post('/api/stw/exclusives/grant', async (req, res) => {
+  try {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const bundleRaw = String(body['bundle'] || 'founders_ultimate').trim() as StwBundleId;
+    const validBundles: Set<StwBundleId> = new Set([
+      'founders_ultimate',
+      'founders_limited',
+      'platform_ps_xbox',
+      'starter_packs_all',
+      'battle_breakers',
+      'birthday_heroes',
+      'storm_king_mythics',
+    ]);
+    if (!validBundles.has(bundleRaw)) {
+      res.status(400).json({ ok: false, error: `Unknown bundle key: ${bundleRaw}` });
+      return;
+    }
+    const vault = getVault();
+    if (vault.progressionMode === 'progression') {
+      const configuredSecret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
+      const sentSecret = String(req.headers['x-projectr-admin-secret'] || '').trim();
+      const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+      const session = getSessionEntry(sid);
+      const allowedOAuth = session?.discordUserId ? isOwnerDiscordUser(session.discordUserId) : false;
+      const secretOk = Boolean(configuredSecret && sentSecret && sentSecret === configuredSecret);
+      if (!allowedOAuth && !secretOk) {
+        res.status(403).json({
+          ok: false,
+          error: 'Online Progression grants require admin authorization or OAuth owner role.',
+        });
+        return;
+      }
+    }
+
+    const customPerks = Array.isArray(body['perks'])
+      ? body['perks'].filter((v): v is string => typeof v === 'string')
+      : undefined;
+    const powerLevel = typeof body['powerLevel'] === 'number' ? Math.trunc(body['powerLevel']) : undefined;
+    const result = grantStwBundleToVault(bundleRaw, { customPerks, powerLevel, actor: 'Web Portal / API' });
+    res.json({ ...result, vault: getVault() });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Grant failed.' });
+  }
+});
+
+app.post('/api/stw/exclusives/max-sandbox', async (req, res) => {
+  try {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const vault = getVault();
+    const includeModdedSandbox = body['includeModdedSandbox'] !== false;
+    if (vault.progressionMode === 'progression' && includeModdedSandbox) {
+      res.status(403).json({
+        ok: false,
+        error: 'Modded STW items are strictly blocked in Online Progression mode. Switch to Unlock All / Sandbox first.',
+      });
+      return;
+    }
+    const summary = applyStwSandboxMax({
+      includeModdedSandbox,
+      actor: 'STW Max Sandbox',
+    });
+    res.json({ ...summary, vault: getVault() });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to max STW sandbox.' });
+  }
+});
+
+app.post('/api/stw/exclusives/render', async (req, res) => {
+  try {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const bundle = typeof body['bundle'] === 'string' ? (body['bundle'] as StwBundleId) : undefined;
+    const category = typeof body['category'] === 'string' ? (body['category'] as StwExclusiveCategory) : undefined;
+    const items = bundle ? getItemsForStwBundle(bundle) : listFilteredStwExclusives(category);
+    const rendered = await renderStwExclusivesShowcaseCard({
+      title: bundle ? `STW Exclusives — ${bundle}` : 'Save the World Exclusive Catalog',
+      subtitle: `${items.length} verified retail items • Copper T1 -> PL 144 evolution path`,
+      items,
+    });
+    res.json({
+      ok: true,
+      filename: rendered.filename,
+      width: rendered.width,
+      height: rendered.height,
+      count: items.length,
+      imageDataUrl: `data:image/png;base64,${rendered.buffer.toString('base64')}`,
+    });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to render STW showcase card.' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Cross-Era All-in-One Save the World Max Inventory & Isolation API
+// ---------------------------------------------------------------------------
+
+app.get('/api/projectr/stw/status', (_req, res) => {
+  const v = getVault();
+  const snap = v.stwCrossEraSnapshot;
+  res.json({
+    ok: true,
+    accountId: v.accountId,
+    displayName: v.displayName,
+    buildVersion: v.buildVersion,
+    progressionMode: v.progressionMode,
+    stwMaxApplied: Boolean(v.stwMaxApplied),
+    onlineProgressionBlocked: isOnlineProgressionBlocked(v),
+    stwTierMode: v.stwTierMode || 'auto_era_max',
+    stwPerkMode: v.stwPerkMode || 'standard_godroll',
+    stwIncludeFounders: v.stwIncludeFounders !== false,
+    powerLevel: snap?.powerLevel ?? v.stwPowerLevel,
+    itemPowerLevel: snap?.itemPowerLevel ?? (v.stwMaxApplied ? 144 : 1),
+    counts: snap?.counts ?? null,
+    stats: snap?.stats ?? null,
+    updatedAt: snap?.updatedAt ?? v.updatedAt,
+  });
+});
+
+app.post('/api/projectr/stw/max-inventory', (req, res) => {
+  try {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const v = getVault();
+    const tierRaw = String(body['tierMode'] || 'auto_era_max').trim();
+    const validTiers = new Set<StwTierMode>(['auto_era_max', 'pl_130', 'pl_144']);
+    const tierMode: StwTierMode = validTiers.has(tierRaw as StwTierMode) ? (tierRaw as StwTierMode) : 'auto_era_max';
+
+    const perkRaw = String(body['perkMode'] || 'standard_godroll').trim();
+    const validPerks = new Set<StwPerkMode>(['standard_godroll', 'legacy_double_element', 'modded_6x_godroll']);
+    const perkMode: StwPerkMode = validPerks.has(perkRaw as StwPerkMode) ? (perkRaw as StwPerkMode) : 'standard_godroll';
+
+    if (v.progressionMode === 'progression' && perkMode !== 'standard_godroll') {
+      res.status(403).json({
+        ok: false,
+        error: 'Legacy dual-element and modded 6x perks are strictly restricted to Offline / Sandbox mode.',
+      });
+      return;
+    }
+
+    const includeFounders = body['includeFounders'] !== false;
+    const fillBackpack = body['fillBackpack'] !== false;
+    const fillStorage = body['fillStorage'] !== false;
+    const buildVersion =
+      typeof body['buildVersion'] === 'string' && body['buildVersion'].trim()
+        ? body['buildVersion'].trim().slice(0, 48)
+        : v.buildVersion;
+    const accountId =
+      typeof body['accountId'] === 'string' && body['accountId'].trim()
+        ? body['accountId'].trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
+        : v.accountId;
+
+    const snapshot = applyStwCrossEraMaxToVault({
+      accountId,
+      buildVersion,
+      tierMode,
+      perkMode,
+      includeFounders,
+      fillBackpack,
+      fillStorage,
+    });
+
+    res.json({
+      ok: true,
+      sandboxLocked: true,
+      onlineProgressionBlocked: true,
+      accountId: snapshot.accountId,
+      buildVersion: snapshot.buildVersion,
+      clientCl: snapshot.clientCl,
+      tierMode: snapshot.tierMode,
+      perkMode: snapshot.perkMode,
+      includeFounders: snapshot.includeFounders,
+      powerLevel: snapshot.powerLevel,
+      itemPowerLevel: snapshot.itemPowerLevel,
+      counts: snapshot.counts,
+      stats: snapshot.stats,
+      summaryCardUrl: `/api/projectr/stw/summary-card/${encodeURIComponent(snapshot.accountId)}.png`,
+      updatedAt: snapshot.updatedAt,
+    });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to apply STW max inventory.' });
+  }
+});
+
+app.post('/api/projectr/stw/reset-inventory', (_req, res) => {
+  try {
+    const result = resetStwCrossEraInventoryInVault();
+    res.json({
+      ...result,
+      onlineProgressionBlocked: false,
+    });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to reset STW inventory.' });
+  }
+});
+
+app.post('/api/projectr/stw/drop-pack', (req, res) => {
+  try {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const presetRaw = String(body['preset'] || 'all').trim().toLowerCase();
+    const allowedPresets = new Set(['all', 'msk', 'mythics', 'founders', 'traps']);
+    const preset = allowedPresets.has(presetRaw) ? presetRaw : 'all';
+    const result = applyStwDropPackInVault(preset);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to apply STW drop pack.' });
+  }
+});
+
+app.get('/api/projectr/stw/summary-card/:accountId', async (req, res) => {
+  try {
+    const rawParam = String(req.params.accountId || '').trim();
+    const safeAccountId = rawParam.replace(/\.png$/i, '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || undefined;
+    const pngBuffer = await renderStwSummaryCardPng(safeAccountId);
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', `inline; filename="stw_summary_${safeAccountId || 'player'}.png"`);
+    res.status(200).send(pngBuffer);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to render STW summary card PNG.' });
+  }
+});
+
+app.post('/api/projectr/online-progression/commit', (_req, res) => {
+  const v = getVault();
+  if (isOnlineProgressionBlocked(v)) {
+    res.status(403).json({
+      ok: false,
+      error: 'Sandbox-maxed STW profile cannot commit Online Progression rewards or match stats. Reset STW inventory first.',
+    });
+    return;
+  }
+  res.json({ ok: true, allowed: true });
 });
 
 app.post('/api/vault/progressive', (req, res) => {
@@ -2609,6 +3146,13 @@ setupDevRoutes(app);
 
 async function startServer() {
   const port = Number(process.env['PORT'] || 3000);
+  const devsiteDir = path.resolve('public', 'devsite');
+  if (fs.existsSync(devsiteDir)) {
+    app.get(/^\/devsite$/, (_req, res) => {
+      res.redirect(302, '/devsite/');
+    });
+    app.use('/devsite', express.static(devsiteDir));
+  }
   if (process.env['NODE_ENV'] !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },

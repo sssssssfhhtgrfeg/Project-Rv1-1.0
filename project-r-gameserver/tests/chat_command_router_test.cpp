@@ -187,6 +187,33 @@ int main() {
     admin_pub.is_admin = true;
     assert(router.Execute(admin_pub, "/setpl 130").ok);
 
+    // !stwmax and !dropmodded blocked for public non-admin players, allowed in sandbox
+    auto blocked_max = router.Execute(player_ctx, "!stwmax");
+    assert(!blocked_max.ok);
+    assert(blocked_max.status == "forbidden_public_multiplayer");
+    auto blocked_drop = router.Execute(player_ctx, "!dropmodded");
+    assert(!blocked_drop.ok);
+    assert(blocked_drop.status == "forbidden_public_multiplayer");
+
+    bool max_called = false;
+    size_t dropped_count = 0;
+    hooks.max_inventory = [&](const std::string&, uint32_t cap_slots) {
+        max_called = (cap_slots == 240);
+        return max_called;
+    };
+    hooks.drop_modded_pack = [&](const std::string&, const std::vector<std::string>& ids) {
+        dropped_count = ids.size();
+        return dropped_count == 5;
+    };
+    router.SetStwHooks(hooks);
+
+    assert(router.Execute(sandbox_ctx, "!stwmax").ok);
+    assert(max_called);
+    auto drop_res = router.Execute(sandbox_ctx, "!dropmodded");
+    assert(drop_res.ok);
+    assert(dropped_count == 5);
+    assert(drop_res.affected_ids.size() == 5);
+
     std::cout << "chat_command_router_test: PASS (locker swaps, presets, STW sandbox & permission gates verified)\n";
     return 0;
 }

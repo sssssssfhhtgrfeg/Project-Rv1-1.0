@@ -12,6 +12,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 pub const PNG_CACHE_ROOT: &str = "./cache/assets/png";
+pub const STW_CACHE_ROOT: &str = "assets/cache/stw";
 pub const GG_ITEMS_CACHE_FILE: &str = "./cache/cosmetics/fortnite_gg_items.json";
 pub const FORTNITE_API_COSMETICS_ALL: &str = "https://fortnite-api.com/v2/cosmetics?language=en";
 pub const FORTNITE_API_SHOP: &str = "https://fortnite-api.com/v2/shop?language=en";
@@ -281,7 +282,11 @@ pub fn is_allowed_png_source_url(url: &str) -> bool {
         .next()
         .unwrap_or("")
         .to_ascii_lowercase();
-    (host == "fortnite.gg" || host == "fortnite-api.com") && lower.contains(".png")
+    let allowed_host = host == "fortnite.gg"
+        || host == "fortnite-api.com"
+        || (host == "cdn.jsdelivr.net"
+            && lower.contains("cdn.jsdelivr.net/gh/peglegfn/peglegresources/"));
+    allowed_host && lower.contains(".png")
 }
 
 pub fn is_blocked_cosmetic_name_or_id(id: &str, name: &str) -> bool {
@@ -880,5 +885,44 @@ impl AssetResolverService {
         }
 
         Err(last_err)
+    }
+
+    pub async fn fetch_and_cache_stw_png(
+        &self,
+        category_raw: &str,
+        bare_id_raw: &str,
+        source_url: &str,
+    ) -> Result<(Vec<u8>, String), String> {
+        let category = sanitize_asset_segment(category_raw)?;
+        let bare = bare_id_raw.split(':').last().unwrap_or(bare_id_raw);
+        let safe_id = sanitize_asset_segment(bare)?;
+
+        let root = PathBuf::from(STW_CACHE_ROOT);
+        let dir_path = root.join(&category);
+        fs::create_dir_all(&dir_path)
+            .map_err(|e| format!("Failed creating STW PNG cache dir: {e}"))?;
+
+        let canonical_root = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        let canonical_dir = fs::canonicalize(&dir_path).unwrap_or_else(|_| dir_path.clone());
+        if !canonical_dir.starts_with(&canonical_root) {
+            return Err("Path traversal denied".to_string());
+        }
+
+        let filename = format!("{safe_id}.png");
+        let file_path = dir_path.join(&filename);
+        let rel_key = format!("assets/cache/stw/{category}/{filename}");
+
+        if file_path.exists() {
+            if let Ok(disk_bytes) = fs::read(&file_path) {
+                if is_png_magic_bytes(&disk_bytes) {
+                    return Ok((disk_bytes, rel_key));
+                }
+                let _ = fs::remove_file(&file_path);
+            }
+        }
+
+        let png_bytes = self.fetch_verified_png(source_url).await?;
+        let _ = fs::write(&file_path, &png_bytes);
+        Ok((png_bytes, rel_key))
     }
 }

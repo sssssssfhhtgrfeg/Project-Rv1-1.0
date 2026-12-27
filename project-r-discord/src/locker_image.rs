@@ -36,10 +36,14 @@ pub fn is_allowed_png_url(url: &str) -> bool {
         return false;
     }
     if trimmed.starts_with("http://127.0.0.1") {
-        return lower.contains("/api/assets/png/");
+        return lower.contains("/api/assets/png/") || lower.contains("/api/assets/stw/");
     }
     let after = &trimmed["https://".len()..];
     let host = after.split('/').next().unwrap_or("").to_ascii_lowercase();
+    if host == "cdn.jsdelivr.net" {
+        return lower.starts_with("https://cdn.jsdelivr.net/gh/peglegfn/peglegresources/")
+            && lower.contains(".png");
+    }
     (host == "fortnite.gg" || host == "fortnite-api.com") && lower.contains(".png")
 }
 
@@ -1264,4 +1268,187 @@ pub async fn render_ak47_square_card(
         counts,
         exclusives_count,
     })
+}
+
+const STW_CACHE_ROOT: &str = "assets/cache/stw";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StwShowcaseItem {
+    #[serde(rename = "templateId")]
+    pub template_id: String,
+    pub name: String,
+    pub category: String,
+    pub rarity: String,
+    #[serde(rename = "editionOrSource")]
+    pub edition_or_source: String,
+    #[serde(rename = "pngUrl")]
+    pub png_url: String,
+}
+
+fn sanitize_stw_token(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    let trimmed = cleaned.trim_matches('_');
+    if trimmed.is_empty() {
+        "unknown".to_string()
+    } else {
+        trimmed.chars().take(120).collect()
+    }
+}
+
+pub async fn cache_stw_exclusive_png(
+    client: &Client,
+    category: &str,
+    template_id: &str,
+    png_url: &str,
+) -> Option<RgbaImage> {
+    if !is_allowed_png_url(png_url) {
+        return None;
+    }
+    let root = Path::new(STW_CACHE_ROOT);
+    let safe_cat = sanitize_stw_token(category);
+    let safe_id = sanitize_stw_token(template_id);
+    let cat_dir = root.join(&safe_cat);
+    let _ = fs::create_dir_all(&cat_dir);
+    let file_path = cat_dir.join(format!("{safe_id}.png"));
+
+    if let (Ok(canon_root), Ok(canon_dir)) = (fs::canonicalize(root), fs::canonicalize(&cat_dir)) {
+        if !canon_dir.starts_with(&canon_root) {
+            return None;
+        }
+    }
+
+    if file_path.exists() {
+        if let Ok(raw_disk) = fs::read(&file_path) {
+            if is_png_magic_bytes(&raw_disk) {
+                if let Ok(img) = image::load_from_memory_with_format(&raw_disk, image::ImageFormat::Png) {
+                    return Some(img.to_rgba8());
+                }
+            }
+        }
+        let _ = fs::remove_file(&file_path);
+    }
+
+    let resp = client.get(png_url.trim()).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let ct = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ct.contains("webp") {
+        return None;
+    }
+    let bytes = resp.bytes().await.ok()?;
+    if !is_png_magic_bytes(&bytes) {
+        return None;
+    }
+    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
+    let _ = fs::write(&file_path, &bytes);
+    Some(img.to_rgba8())
+}
+
+pub async fn render_stw_exclusives_showcase_card(
+    client: &Client,
+    title_label: &str,
+    items: &[StwShowcaseItem],
+) -> Result<(Vec<u8>, String, usize), String> {
+    let shown: Vec<&StwShowcaseItem> = items.iter().take(24).collect();
+    let count = shown.len().max(1) as u32;
+    let cols: u32 = if count <= 1 {
+        1
+    } else if count <= 4 {
+        2
+    } else if count <= 9 {
+        3
+    } else if count <= 16 {
+        4
+    } else {
+        6
+    };
+    let rows: u32 = (count + cols - 1) / cols;
+    let pad: u32 = 28;
+    let gap: u32 = 12;
+    let tile_w: u32 = if cols == 1 { 280 } else if cols <= 3 { 188 } else { 156 };
+    let tile_h: u32 = tile_w + 26;
+    let header_h: u32 = 104;
+    let footer_h: u32 = 46;
+    let width = (pad * 2 + cols * tile_w + (cols - 1) * gap).max(620);
+    let height = header_h + rows * tile_h + (rows.saturating_sub(1)) * gap + footer_h + pad;
+
+    let mut canvas = RgbaImage::from_fn(width, height, |_x, y| {
+        let t = y as f32 / height.max(1) as f32;
+        Rgba([
+            (11.0 + 12.0 * t) as u8,
+            (16.0 + 13.0 * t) as u8,
+            (28.0 + 18.0 * t) as u8,
+            255,
+        ])
+    });
+
+    // Header accent
+    draw_filled_rect_mut(
+        &mut canvas,
+        Rect::at(pad as i32, 16).of_size(width - pad * 2, 74),
+        Rgba([15, 23, 42, 238]),
+    );
+    draw_filled_rect_mut(
+        &mut canvas,
+        Rect::at(pad as i32, 16).of_size(7, 74),
+        Rgba([245, 197, 66, 255]),
+    );
+
+    let grid_total_w = cols * tile_w + (cols - 1) * gap;
+    let start_x = (width.saturating_sub(grid_total_w)) / 2;
+
+    for (idx, item) in shown.iter().enumerate() {
+        let col = (idx as u32) % cols;
+        let row = (idx as u32) / cols;
+        let x = start_x + col * (tile_w + gap);
+        let y = header_h + row * (tile_h + gap);
+        let (outer, inner, bar) = rarity_colors(&item.rarity, true);
+        draw_bordered_tile(&mut canvas, x, y, tile_w, tile_h, outer, inner, bar, true);
+
+        if let Some(icon) = cache_stw_exclusive_png(
+            client,
+            &item.category,
+            &item.template_id,
+            &item.png_url,
+        )
+        .await
+        {
+            let target_dim = tile_w.saturating_sub(24).min(tile_h.saturating_sub(42));
+            let scaled = imageops::resize(
+                &icon,
+                target_dim,
+                target_dim,
+                imageops::FilterType::Triangle,
+            );
+            let ix = x + (tile_w.saturating_sub(scaled.width())) / 2;
+            let iy = y + (tile_h.saturating_sub(28 + scaled.height())) / 2;
+            imageops::overlay(&mut canvas, &scaled, ix as i64, iy as i64);
+        }
+    }
+
+    draw_filled_rect_mut(
+        &mut canvas,
+        Rect::at(pad as i32, (height - footer_h - 10) as i32).of_size(width - pad * 2, 36),
+        Rgba([15, 23, 42, 235]),
+    );
+    draw_filled_rect_mut(
+        &mut canvas,
+        Rect::at(0, (height - 5) as i32).of_size(width, 5),
+        Rgba([245, 197, 66, 255]),
+    );
+
+    let png_bytes = encode_png_under_limit(&canvas, MAX_DISCORD_BYTES)?;
+    let filename = format!("projectr_stw_{}.png", sanitize_stw_token(title_label));
+    Ok((png_bytes, filename, shown.len()))
 }
