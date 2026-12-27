@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isPlaceholderIconUrl } from './phIconDetector.ts';
+import { hasPhMarker, isPhPlaceholderEntry, isPlaceholderIconUrl } from './phIconDetector.ts';
 
 export type PurgeCategoryKey =
   | 'br_core'
@@ -254,15 +254,22 @@ export function evaluatePurgeCandidate(candidate: PurgeCandidate): PurgeDecision
     return { purged: true, reason: 'placeholder_or_missing_asset', detail: `Invalid or missing display name: "${name}"`, category };
   }
 
-  // Rule 4b: Pink "PH" or missing icon placeholder URL/tokens
+  // Rule 4b: Pink "PH", [PH], standalone PH, or missing icon placeholder URL/tokens
   if (
     PINK_PH_TOKEN_REGEX.test(tidLower) ||
     PINK_PH_TOKEN_REGEX.test(assetPath.toLowerCase()) ||
-    isPlaceholderIconUrl(candidate.iconUrl || undefined) ||
-    isPlaceholderIconUrl(tid) ||
-    isPlaceholderIconUrl(assetPath)
+    hasPhMarker(name) ||
+    hasPhMarker(desc) ||
+    isPhPlaceholderEntry({
+      id: rawId,
+      templateId: tid,
+      name,
+      description: desc,
+      iconUrl: candidate.iconUrl,
+      assetPath,
+    })
   ) {
-    return { purged: true, reason: 'placeholder_or_missing_asset', detail: 'Placeholder / pink PH icon token detected', category };
+    return { purged: true, reason: 'placeholder_or_missing_asset', detail: 'Placeholder / PH / pink PH icon token detected', category };
   }
   if (candidate.requireIcon && !candidate.iconUrl?.trim()) {
     return { purged: true, reason: 'placeholder_or_missing_asset', detail: 'Missing required icon asset', category };
@@ -368,7 +375,7 @@ export function sanitizeCosmeticVariants<T extends CosmeticVariantChannelLike>(
         return false;
       }
       const hay = `${opt.tag || ''} ${opt.name || ''} ${opt.variantToken || ''} ${(opt.tags || []).join(' ')}`.toLowerCase();
-      if (VARIANT_DEV_REGEX.test(hay) || isPlaceholderIconUrl(opt.image)) {
+      if (VARIANT_DEV_REGEX.test(hay) || hasPhMarker(opt.name) || hasPhMarker(opt.tag) || hasPhMarker(opt.variantToken) || isPlaceholderIconUrl(opt.image)) {
         strippedCount += 1;
         return false;
       }

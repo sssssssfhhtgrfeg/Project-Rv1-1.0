@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   Bot,
   Check,
   ChevronLeft,
@@ -9,9 +10,11 @@ import {
   ExternalLink,
   FileText,
   Gamepad2,
+  Heart,
   Link2,
   LogOut,
   Menu,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -222,6 +225,20 @@ interface StwMission {
   vbucksReward: number;
 }
 
+type SyncProfileScope = 'both' | 'offline' | 'online';
+
+interface CustomLockerPreset {
+  id: string;
+  name: string;
+  scope: SyncProfileScope;
+  loadout: EquippedLoadout;
+  emotes?: string[];
+  isFavorite?: boolean;
+  isArchived?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 interface PortalVaultState {
   accountId: string;
   displayName: string;
@@ -259,6 +276,14 @@ interface PortalVaultState {
   equipped: EquippedLoadout;
   spriteProgress?: Record<string, SpriteMasteryStatus>;
   grantedItems: LockerItem[];
+  favoriteTemplateIds?: string[];
+  archivedTemplateIds?: string[];
+  offlineFavoriteTemplateIds?: string[];
+  onlineFavoriteTemplateIds?: string[];
+  offlineArchivedTemplateIds?: string[];
+  onlineArchivedTemplateIds?: string[];
+  customPresets?: CustomLockerPreset[];
+  activePresetId?: string | null;
   shopRotationId: string;
   shopRotatedAt: string;
   shopSource?: 'live' | 'curated';
@@ -684,6 +709,14 @@ export default function App() {
   const [grantTemplateInput, setGrantTemplateInput] = useState('');
   const [lockerCategory, setLockerCategory] = useState<LockerCategoryFilter>('All');
   const [lockerSearch, setLockerSearch] = useState('');
+  const [syncScope, setSyncScope] = useState<SyncProfileScope>('both');
+  const [lockerFavOnly, setLockerFavOnly] = useState(false);
+  const [lockerArchiveMode, setLockerArchiveMode] = useState<'all' | 'exclude' | 'only'>('all');
+  const [newPresetName, setNewPresetName] = useState('');
+  const [newPresetFavorite, setNewPresetFavorite] = useState(false);
+  const [presetFilter, setPresetFilter] = useState<'all' | 'favorites' | 'archived'>('all');
+  const [renamingPresetId, setRenamingPresetId] = useState<string | null>(null);
+  const [renamingPresetText, setRenamingPresetText] = useState('');
 
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<number | null>(null);
@@ -752,6 +785,8 @@ export default function App() {
         limit: '48',
         sort: 'rarity',
       });
+      if (lockerFavOnly) params.set('favoritesOnly', 'true');
+      if (lockerArchiveMode !== 'all') params.set('archivedMode', lockerArchiveMode);
       const resp = await fetch(`/api/locker/catalog?${params.toString()}`);
       if (!resp.ok) return;
       const json = (await resp.json()) as {
@@ -773,7 +808,7 @@ export default function App() {
     } finally {
       setLockerCatalogLoading(false);
     }
-  }, [lockerCategory, lockerCatalogPage, lockerSearch, lockerSeasonFilter]);
+  }, [lockerArchiveMode, lockerCategory, lockerCatalogPage, lockerFavOnly, lockerSearch, lockerSeasonFilter]);
 
   const loadStatus = useCallback(async () => {
     setLoadingStatus(true);
@@ -1126,6 +1161,52 @@ export default function App() {
     return out;
   }, [vault]);
 
+  const activeFavoriteSet = useMemo(() => {
+    const out = new Set<string>();
+    if (!vault) return out;
+    const lists =
+      syncScope === 'offline'
+        ? [vault.offlineFavoriteTemplateIds]
+        : syncScope === 'online'
+          ? [vault.onlineFavoriteTemplateIds]
+          : [vault.favoriteTemplateIds, vault.offlineFavoriteTemplateIds, vault.onlineFavoriteTemplateIds];
+    for (const arr of lists) {
+      for (const id of arr || []) {
+        const canon = canonicalizeTemplateId(id).toLowerCase();
+        if (canon) out.add(canon);
+      }
+    }
+    return out;
+  }, [syncScope, vault]);
+
+  const activeArchivedSet = useMemo(() => {
+    const out = new Set<string>();
+    if (!vault) return out;
+    const lists =
+      syncScope === 'offline'
+        ? [vault.offlineArchivedTemplateIds]
+        : syncScope === 'online'
+          ? [vault.onlineArchivedTemplateIds]
+          : [vault.archivedTemplateIds, vault.offlineArchivedTemplateIds, vault.onlineArchivedTemplateIds];
+    for (const arr of lists) {
+      for (const id of arr || []) {
+        const canon = canonicalizeTemplateId(id).toLowerCase();
+        if (canon) out.add(canon);
+      }
+    }
+    return out;
+  }, [syncScope, vault]);
+
+  const filteredCustomPresets = useMemo(() => {
+    const list = vault?.customPresets || [];
+    return list.filter((p) => {
+      if (syncScope !== 'both' && p.scope !== 'both' && p.scope !== syncScope) return false;
+      if (presetFilter === 'favorites') return Boolean(p.isFavorite) && !p.isArchived;
+      if (presetFilter === 'archived') return Boolean(p.isArchived);
+      return !p.isArchived;
+    });
+  }, [presetFilter, syncScope, vault?.customPresets]);
+
   const filteredLockerItems = useMemo(() => {
     if (!vault) return [];
     const q = lockerSearch.trim().toLowerCase();
@@ -1155,6 +1236,12 @@ export default function App() {
     });
 
     return baseItems.filter((item) => {
+      const canonLower = canonicalizeTemplateId(item.templateId).toLowerCase();
+      const isFav = activeFavoriteSet.has(canonLower);
+      const isArch = activeArchivedSet.has(canonLower);
+      if (lockerFavOnly && !isFav) return false;
+      if (lockerArchiveMode === 'only' && !isArch) return false;
+      if (lockerArchiveMode === 'exclude' && isArch) return false;
       if (lockerCategory !== 'All') {
         if (lockerCategory === 'Extras') {
           if (item.category !== 'Other') return false;
@@ -1179,7 +1266,7 @@ export default function App() {
         item.category.toLowerCase().includes(q)
       );
     });
-  }, [lockerCategory, lockerSearch, vault]);
+  }, [activeArchivedSet, activeFavoriteSet, lockerArchiveMode, lockerCategory, lockerFavOnly, lockerSearch, vault]);
 
   const filteredSprites = useMemo(() => {
     const q = spriteSearch.trim().toLowerCase();
@@ -2764,19 +2851,310 @@ export default function App() {
                     </form>
                   </div>
 
-                  {/* Curated Loadout Presets */}
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4 space-y-3 shadow-[0_2px_10px_rgba(0,0,0,0.22)]">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  {/* Custom & Curated Loadout Presets (Offline + Online Sync) */}
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4 space-y-4 shadow-[0_2px_10px_rgba(0,0,0,0.22)]">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-[#8E8E93]" />
+                        <Sparkles className="w-4 h-4 text-[#0A84FF]" />
                         <span className="text-[14px] font-semibold text-[#F5F5F7]">
-                          Curated Loadout Presets
+                          Locker Presets &amp; Sync
+                        </span>
+                        <span className="text-[12px] text-[#8E8E93]">
+                          ({vault?.customPresets?.length || 0} custom · {(vault?.favoriteTemplateIds?.length || 0)} fav · {(vault?.archivedTemplateIds?.length || 0)} archived)
                         </span>
                       </div>
-                      <span className="text-[12px] text-[#8E8E93]">
-                        Unreal Ranked · Lobby &amp; In-Match Sync
-                      </span>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex items-center gap-1 rounded-xl bg-[#2C2C2E]/70 border border-white/[0.08] p-1 text-[11px]">
+                          <span className="px-2 text-[#8E8E93] whitespace-nowrap">Sync Scope:</span>
+                          {(
+                            [
+                              { id: 'both', label: 'Offline + Online' },
+                              { id: 'offline', label: 'Offline' },
+                              { id: 'online', label: 'Online' },
+                            ] as Array<{ id: SyncProfileScope; label: string }>
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setSyncScope(opt.id)}
+                              className={`px-2 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
+                                syncScope === opt.id
+                                  ? 'bg-[#0A84FF] text-white'
+                                  : 'text-[#8E8E93] hover:text-[#F5F5F7]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
+
+                    {/* Make & Name Custom Preset */}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const clean = newPresetName.trim();
+                        if (!clean) return;
+                        void mutateVault(
+                          '/api/vault/presets/create',
+                          {
+                            name: clean,
+                            scope: syncScope,
+                            loadout: vault?.equipped || {},
+                            isFavorite: newPresetFavorite,
+                          },
+                          `Saved custom preset "${clean}" (${syncScope === 'both' ? 'Offline + Online' : syncScope}).`,
+                        ).then((ok) => {
+                          if (ok) {
+                            setNewPresetName('');
+                            setNewPresetFavorite(false);
+                          }
+                        });
+                      }}
+                      className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/45 p-2.5"
+                    >
+                      <input
+                        type="text"
+                        value={newPresetName}
+                        onChange={(e) => setNewPresetName(e.target.value)}
+                        maxLength={64}
+                        placeholder="Name new preset (saves current Outfit, Pickaxe, Kicks, Sidekick, Wrap…)..."
+                        className="flex-1 h-9 px-3 rounded-lg border border-white/[0.08] bg-[#1C1C1E] text-xs text-white placeholder:text-[#636366] focus:outline-none focus:border-[#0A84FF]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setNewPresetFavorite((v) => !v)}
+                        title="Mark preset as favorite"
+                        className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                          newPresetFavorite
+                            ? 'bg-[#FF375F]/15 border-[#FF375F]/40 text-[#FF375F]'
+                            : 'bg-[#1C1C1E] border-white/[0.08] text-[#8E8E93] hover:text-white'
+                        }`}
+                      >
+                        <Heart className={`w-3.5 h-3.5 ${newPresetFavorite ? 'fill-[#FF375F]' : ''}`} />
+                        Fav
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={vaultBusy || !newPresetName.trim()}
+                        className="h-9 px-4 rounded-lg bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Save Current Preset
+                      </button>
+                    </form>
+
+                    {/* My Custom Presets List */}
+                    {(vault?.customPresets?.length || 0) > 0 && (
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[12px] font-medium text-[#E5E5EA]">
+                            My Custom Presets
+                          </span>
+                          <div className="inline-flex items-center gap-1 rounded-lg bg-[#2C2C2E]/60 p-0.5 text-[11px]">
+                            {(
+                              [
+                                { id: 'all', label: 'Active' },
+                                { id: 'favorites', label: 'Favorites' },
+                                { id: 'archived', label: 'Archived' },
+                              ] as Array<{ id: 'all' | 'favorites' | 'archived'; label: string }>
+                            ).map((tab) => (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setPresetFilter(tab.id)}
+                                className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
+                                  presetFilter === tab.id
+                                    ? 'bg-white text-black'
+                                    : 'text-[#8E8E93] hover:text-white'
+                                }`}
+                              >
+                                {tab.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {filteredCustomPresets.length === 0 ? (
+                          <div className="rounded-xl border border-dashed border-white/[0.1] px-4 py-4 text-center text-xs text-[#8E8E93]">
+                            No custom presets match this filter.
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                            {filteredCustomPresets.map((preset) => {
+                              const isActivePreset = vault?.activePresetId === preset.id;
+                              const isRenaming = renamingPresetId === preset.id;
+                              return (
+                                <div
+                                  key={preset.id}
+                                  className={`p-3 rounded-xl border transition-all space-y-2 ${
+                                    isActivePreset
+                                      ? 'border-[#0A84FF]/60 bg-[#0A84FF]/10'
+                                      : 'border-white/[0.08] bg-[#2C2C2E]/55'
+                                  }`}
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0 flex-1">
+                                      {isRenaming ? (
+                                        <div className="flex items-center gap-1.5">
+                                          <input
+                                            type="text"
+                                            value={renamingPresetText}
+                                            onChange={(e) => setRenamingPresetText(e.target.value)}
+                                            maxLength={64}
+                                            className="flex-1 h-7 px-2 rounded bg-[#1C1C1E] border border-[#0A84FF] text-xs text-white focus:outline-none"
+                                          />
+                                          <button
+                                            type="button"
+                                            disabled={vaultBusy || !renamingPresetText.trim()}
+                                            onClick={() => {
+                                              const nextName = renamingPresetText.trim();
+                                              if (!nextName) return;
+                                              void mutateVault(
+                                                '/api/vault/presets/update',
+                                                { id: preset.id, name: nextName },
+                                                `Renamed preset to "${nextName}".`,
+                                              ).then((ok) => {
+                                                if (ok) setRenamingPresetId(null);
+                                              });
+                                            }}
+                                            className="px-2 h-7 rounded bg-[#0A84FF] text-white text-[11px] font-semibold"
+                                          >
+                                            Save
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setRenamingPresetId(null)}
+                                            className="px-2 h-7 rounded bg-[#1C1C1E] text-[#8E8E93] text-[11px]"
+                                          >
+                                            Cancel
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                          <span className="text-[13px] font-semibold text-[#F5F5F7] truncate">
+                                            {preset.name}
+                                          </span>
+                                          <span className="px-1.5 py-0.5 rounded bg-[#1C1C1E] border border-white/[0.08] text-[10px] text-[#8E8E93]">
+                                            {preset.scope === 'both' ? 'Offline + Online' : preset.scope}
+                                          </span>
+                                        </div>
+                                      )}
+                                      <div className="mt-1 text-[11px] text-[#8E8E93] truncate font-mono">
+                                        {preset.loadout.character.split(':')[1] || preset.loadout.character} ·{' '}
+                                        {preset.loadout.pickaxe.split(':')[1] || preset.loadout.pickaxe}
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={vaultBusy}
+                                        onClick={() =>
+                                          void mutateVault(
+                                            '/api/vault/preset/load',
+                                            { presetId: preset.id },
+                                            `Loaded custom preset "${preset.name}".`,
+                                          )
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-[#0A84FF] hover:bg-[#2E96FF] text-white text-[11px] font-semibold"
+                                      >
+                                        {isActivePreset ? 'Active' : 'Load'}
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.07]">
+                                    <button
+                                      type="button"
+                                      disabled={vaultBusy}
+                                      onClick={() => {
+                                        setRenamingPresetId(preset.id);
+                                        setRenamingPresetText(preset.name);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#1C1C1E] hover:bg-[#2C2C2E] text-[11px] text-[#E5E5EA]"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                      Rename
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={vaultBusy}
+                                      onClick={() =>
+                                        void mutateVault(
+                                          '/api/vault/presets/update',
+                                          { id: preset.id, isFavorite: !preset.isFavorite },
+                                          `${!preset.isFavorite ? 'Favorited' : 'Unfavorited'} preset "${preset.name}".`,
+                                        )
+                                      }
+                                      className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] ${
+                                        preset.isFavorite
+                                          ? 'bg-[#FF375F]/15 text-[#FF375F]'
+                                          : 'bg-[#1C1C1E] hover:bg-[#2C2C2E] text-[#E5E5EA]'
+                                      }`}
+                                    >
+                                      <Heart className={`w-3 h-3 ${preset.isFavorite ? 'fill-[#FF375F]' : ''}`} />
+                                      {preset.isFavorite ? 'Favorited' : 'Favorite'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={vaultBusy}
+                                      onClick={() =>
+                                        void mutateVault(
+                                          '/api/vault/presets/update',
+                                          { id: preset.id, isArchived: !preset.isArchived },
+                                          `${!preset.isArchived ? 'Archived' : 'Unarchived'} preset "${preset.name}".`,
+                                        )
+                                      }
+                                      className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] ${
+                                        preset.isArchived
+                                          ? 'bg-[#0A84FF]/15 text-[#0A84FF]'
+                                          : 'bg-[#1C1C1E] hover:bg-[#2C2C2E] text-[#E5E5EA]'
+                                      }`}
+                                    >
+                                      <Archive className="w-3 h-3" />
+                                      {preset.isArchived ? 'Unarchive' : 'Archive'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={vaultBusy}
+                                      onClick={() =>
+                                        void mutateVault(
+                                          '/api/vault/presets/update',
+                                          { id: preset.id, useCurrentLoadout: true },
+                                          `Updated "${preset.name}" with current loadout.`,
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#1C1C1E] hover:bg-[#2C2C2E] text-[11px] text-[#E5E5EA]"
+                                    >
+                                      <RefreshCw className="w-3 h-3" />
+                                      Overwrite
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={vaultBusy}
+                                      onClick={() =>
+                                        void mutateVault(
+                                          '/api/vault/presets/delete',
+                                          { id: preset.id },
+                                          `Deleted preset "${preset.name}".`,
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-red-950/30 hover:bg-red-900/40 text-[11px] text-red-200 ml-auto"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      Delete
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {/* Preset 1 */}
@@ -3056,6 +3434,50 @@ export default function App() {
                           </button>
                         </div>
 
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLockerFavOnly((v) => !v);
+                            setLockerCatalogPage(1);
+                          }}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-medium whitespace-nowrap ${
+                            lockerFavOnly
+                              ? 'bg-[#FF375F]/15 border-[#FF375F]/40 text-[#FF375F]'
+                              : 'border-white/[0.08] bg-[#2C2C2E]/60 text-[#E5E5EA] hover:bg-[#2C2C2E]'
+                          }`}
+                        >
+                          <Heart className={`w-3.5 h-3.5 ${lockerFavOnly ? 'fill-[#FF375F]' : ''}`} />
+                          Favorites
+                        </button>
+
+                        <div className="inline-flex rounded-xl border border-white/[0.08] overflow-hidden text-xs">
+                          {(
+                            [
+                              { id: 'all', label: 'All' },
+                              { id: 'exclude', label: 'Unarchived' },
+                              { id: 'only', label: 'Archived' },
+                            ] as Array<{ id: 'all' | 'exclude' | 'only'; label: string }>
+                          ).map((mode) => (
+                            <button
+                              key={mode.id}
+                              type="button"
+                              onClick={() => {
+                                setLockerArchiveMode(mode.id);
+                                setLockerCatalogPage(1);
+                              }}
+                              className={`px-2.5 py-1.5 font-medium whitespace-nowrap ${
+                                lockerArchiveMode === mode.id
+                                  ? mode.id === 'only'
+                                    ? 'bg-[#0A84FF] text-white'
+                                    : 'bg-white text-black font-semibold'
+                                  : 'bg-[#2C2C2E]/60 text-[#E5E5EA] hover:bg-[#2C2C2E]'
+                              }`}
+                            >
+                              {mode.label}
+                            </button>
+                          ))}
+                        </div>
+
                         <select
                           value={lockerSeasonFilter}
                           onChange={(e) => {
@@ -3178,9 +3600,12 @@ export default function App() {
                               const isEquipped =
                                 Boolean(targetSlot) &&
                                 vault?.equipped[targetSlot!]?.toLowerCase() === item.templateId.toLowerCase();
+                              const canonLower = canonicalizeTemplateId(item.templateId).toLowerCase();
+                              const isFav = activeFavoriteSet.has(canonLower);
+                              const isArch = activeArchivedSet.has(canonLower);
                               const imgSrc = item.iconUrl || item.fallbackIconUrl || '';
                               return (
-                                <tr key={`${item.templateId}-${idx}`} className="hover:bg-[#2C2C2E]/40">
+                                <tr key={`${item.templateId}-${idx}`} className={`hover:bg-[#2C2C2E]/40 ${isArch ? 'opacity-55' : ''}`}>
                                   <td className="py-2 px-5 font-medium text-white">
                                     <div className="flex items-center gap-3 min-w-[210px]">
                                       <div className="w-10 h-10 shrink-0 rounded border border-white/[0.08] bg-[#2C2C2E]/60 flex items-center justify-center overflow-hidden p-0.5">
@@ -3222,7 +3647,49 @@ export default function App() {
                                   <td className="py-2 px-4 font-mono text-[11px] text-[#8E8E93] max-w-xs truncate">
                                     {item.templateId}
                                   </td>
-                                  <td className="py-2 px-5 text-right whitespace-nowrap space-x-2">
+                                  <td className="py-2 px-5 text-right whitespace-nowrap space-x-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={vaultBusy}
+                                      title={isFav ? 'Remove from Favorites' : 'Add to Favorites (Offline + Online)'}
+                                      onClick={() =>
+                                        void mutateVault(
+                                          '/api/vault/cosmetic/favorite',
+                                          { templateId: item.templateId, favorite: !isFav, scope: syncScope },
+                                          `${!isFav ? 'Favorited' : 'Unfavorited'} ${item.name} (${syncScope === 'both' ? 'Offline + Online' : syncScope}).`,
+                                        ).then(() => {
+                                          if (lockerFavOnly) void loadLockerCatalog();
+                                        })
+                                      }
+                                      className={`inline-flex items-center p-1.5 rounded border transition-colors ${
+                                        isFav
+                                          ? 'border-[#FF375F]/40 bg-[#FF375F]/15 text-[#FF375F]'
+                                          : 'border-white/[0.08] bg-[#1C1C1E] hover:bg-[#2C2C2E] text-[#8E8E93]'
+                                      }`}
+                                    >
+                                      <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-[#FF375F]' : ''}`} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={vaultBusy}
+                                      title={isArch ? 'Unarchive item' : 'Archive item (Offline + Online)'}
+                                      onClick={() =>
+                                        void mutateVault(
+                                          '/api/vault/cosmetic/archive',
+                                          { templateId: item.templateId, archived: !isArch, scope: syncScope },
+                                          `${!isArch ? 'Archived' : 'Unarchived'} ${item.name} (${syncScope === 'both' ? 'Offline + Online' : syncScope}).`,
+                                        ).then(() => {
+                                          if (lockerArchiveMode !== 'all') void loadLockerCatalog();
+                                        })
+                                      }
+                                      className={`inline-flex items-center p-1.5 rounded border transition-colors ${
+                                        isArch
+                                          ? 'border-[#0A84FF]/40 bg-[#0A84FF]/15 text-[#0A84FF]'
+                                          : 'border-white/[0.08] bg-[#1C1C1E] hover:bg-[#2C2C2E] text-[#8E8E93]'
+                                      }`}
+                                    >
+                                      <Archive className="w-3.5 h-3.5" />
+                                    </button>
                                     {targetSlot && (
                                       <button
                                         type="button"
@@ -3324,8 +3791,11 @@ export default function App() {
                             const isEquipped =
                               Boolean(targetSlot) &&
                               vault?.equipped[targetSlot!]?.toLowerCase() === item.templateId.toLowerCase();
+                            const canonLower = canonicalizeTemplateId(item.templateId).toLowerCase();
+                            const isFav = activeFavoriteSet.has(canonLower);
+                            const isArch = activeArchivedSet.has(canonLower);
                             return (
-                              <tr key={`${item.templateId}-${idx}`} className="hover:bg-[#2C2C2E]/40">
+                              <tr key={`${item.templateId}-${idx}`} className={`hover:bg-[#2C2C2E]/40 ${isArch ? 'opacity-55' : ''}`}>
                                 <td className="py-2.5 px-5 font-medium text-white whitespace-nowrap">
                                   <div className="flex items-center gap-2.5">
                                     {item.iconUrl && (
@@ -3344,7 +3814,45 @@ export default function App() {
                                 <td className="py-2.5 px-4 font-mono text-[11px] text-[#8E8E93] max-w-xs truncate">
                                   {item.templateId}
                                 </td>
-                                <td className="py-2.5 px-5 text-right whitespace-nowrap space-x-2">
+                                <td className="py-2.5 px-5 text-right whitespace-nowrap space-x-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={vaultBusy}
+                                    title={isFav ? 'Remove from Favorites' : 'Favorite (Offline + Online)'}
+                                    onClick={() =>
+                                      void mutateVault(
+                                        '/api/vault/cosmetic/favorite',
+                                        { templateId: item.templateId, favorite: !isFav, scope: syncScope },
+                                        `${!isFav ? 'Favorited' : 'Unfavorited'} ${item.name}.`,
+                                      )
+                                    }
+                                    className={`inline-flex items-center p-1.5 rounded border transition-colors ${
+                                      isFav
+                                        ? 'border-[#FF375F]/40 bg-[#FF375F]/15 text-[#FF375F]'
+                                        : 'border-white/[0.08] bg-[#1C1C1E] hover:bg-[#2C2C2E] text-[#8E8E93]'
+                                    }`}
+                                  >
+                                    <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-[#FF375F]' : ''}`} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={vaultBusy}
+                                    title={isArch ? 'Unarchive item' : 'Archive item (Offline + Online)'}
+                                    onClick={() =>
+                                      void mutateVault(
+                                        '/api/vault/cosmetic/archive',
+                                        { templateId: item.templateId, archived: !isArch, scope: syncScope },
+                                        `${!isArch ? 'Archived' : 'Unarchived'} ${item.name}.`,
+                                      )
+                                    }
+                                    className={`inline-flex items-center p-1.5 rounded border transition-colors ${
+                                      isArch
+                                        ? 'border-[#0A84FF]/40 bg-[#0A84FF]/15 text-[#0A84FF]'
+                                        : 'border-white/[0.08] bg-[#1C1C1E] hover:bg-[#2C2C2E] text-[#8E8E93]'
+                                    }`}
+                                  >
+                                    <Archive className="w-3.5 h-3.5" />
+                                  </button>
                                   {targetSlot && (
                                     <button
                                       type="button"

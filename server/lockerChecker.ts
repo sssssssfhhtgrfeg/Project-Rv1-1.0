@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
-import { getVault, type LockerItem } from './vaultStore.ts';
+import {
+  getVault,
+  getVaultArchivedSet,
+  getVaultFavoriteSet,
+  type LockerItem,
+} from './vaultStore.ts';
 import {
   clearFortniteAssetCache,
   fortniteGgPngUrl,
@@ -10,7 +15,9 @@ import {
   LEGACY_ID_ALIASES,
 } from './fortniteAssets.ts';
 import {
+  hasPhMarker,
   isGreenEmPlaceholderIconBuffer,
+  isPhPlaceholderEntry,
   isPinkPlaceholderIconBuffer,
   isPlaceholderIconUrl,
 } from './phIconDetector.ts';
@@ -794,7 +801,14 @@ export function isUnreleasedBlacklisted(
     return true;
   }
 
-  // 5. NPC-only, test, dev, blank, placeholder, TBD, and duplicate internal assets
+  // 5. NPC-only, test, dev, blank, placeholder, PH/[PH], TBD, and duplicate internal assets
+  if (
+    hasPhMarker(id) ||
+    hasPhMarker(name) ||
+    hasPhMarker(desc)
+  ) {
+    return true;
+  }
   if (
     idLower.startsWith('cid_npc_') ||
     idLower.startsWith('bid_npc_') ||
@@ -888,6 +902,7 @@ function reclassifyIndexEntries(index: CompactMetaIndex): void {
       m.isReleased &&
       (!m.iconUrl ||
         !m.name?.trim() ||
+        isPhPlaceholderEntry(m) ||
         isUnreleasedBlacklisted(m.id, m.name, '', m.backendType, m.rarity) ||
         isInternalIconlessAsset(m.id, m.name, m.backendType, Boolean(m.iconUrl)) ||
         (hasAuthoritativeBanners && m.id.toLowerCase().startsWith('bannertoken_')))
@@ -1988,11 +2003,17 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
 } {
   const vault = getVault();
   const isUnlockAll = vault.progressionMode === 'unlock_all';
+  const favSet = getVaultFavoriteSet(vault, 'both');
+  const archSet = getVaultArchivedSet(vault, 'both');
   const items: Record<string, { templateId: string; attributes: Record<string, unknown>; quantity: number }> = {};
   const seen = new Set<string>();
   let unreleasedExcluded = 0;
 
   const insertCosmetic = (meta: CosmeticMetadata) => {
+    if (isPhPlaceholderEntry(meta)) {
+      unreleasedExcluded += 1;
+      return;
+    }
     const key = meta.id.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
@@ -2018,11 +2039,13 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
       });
     }
 
+    const tidLower = meta.templateId.toLowerCase();
     items[meta.templateId] = {
       templateId: meta.templateId,
       attributes: {
         item_seen: true,
-        favorite: false,
+        favorite: favSet.has(tidLower),
+        archived: archSet.has(tidLower),
         max_level_bonus: 0,
         xp: 0,
         level: 1,
@@ -2034,7 +2057,7 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
 
   if (isUnlockAll) {
     for (const meta of Object.values(index.itemsById)) {
-      if (!meta.isReleased) {
+      if (!meta.isReleased || isPhPlaceholderEntry(meta)) {
         unreleasedExcluded += 1;
         continue;
       }
@@ -2043,8 +2066,12 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
   }
 
   for (const item of vault.grantedItems) {
+    if (isPhPlaceholderEntry(item)) {
+      unreleasedExcluded += 1;
+      continue;
+    }
     const meta = lookupCosmetic(index, item.templateId, item);
-    if (!meta.isReleased) {
+    if (!meta.isReleased || isPhPlaceholderEntry(meta)) {
       unreleasedExcluded += 1;
       continue;
     }
@@ -2101,6 +2128,16 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
               favorite_glider: vault.equipped.glider,
               favorite_dance: [vault.equipped.emote, '', '', '', '', ''],
               favorite_itemwraps: [vault.equipped.wrap, '', '', '', '', '', ''],
+              favorite_shoes: vault.equipped.shoes || '',
+              favorite_companion: vault.equipped.companion || '',
+              loadout_presets: (vault.customPresets || []).map((p) => ({
+                id: p.id,
+                name: p.name,
+                scope: p.scope,
+                isFavorite: Boolean(p.isFavorite),
+                isArchived: Boolean(p.isArchived),
+                loadout: p.loadout,
+              })),
             },
           },
           commandRevision: 1,
@@ -3827,6 +3864,8 @@ export interface CatalogQueryOptions {
   season?: string;
   search?: string;
   exclusivesOnly?: boolean;
+  favoritesOnly?: boolean;
+  archivedMode?: 'all' | 'exclude' | 'only';
   sort?: LockerSortMode;
   page?: number;
   limit?: number;
@@ -3842,17 +3881,30 @@ export async function queryCosmeticCatalog(opts: CatalogQueryOptions = {}): Prom
   cacheStats: ReturnType<typeof getCosmeticCacheStats>;
 }> {
   const index = await getCosmeticIndex(false);
+  const vault = getVault();
+  const favSet = getVaultFavoriteSet(vault, 'both');
+  const archSet = getVaultArchivedSet(vault, 'both');
   const category = opts.category || 'all';
   const season = normalizeSeasonFilter(opts.season);
   const search = (opts.search || '').trim().toLowerCase();
   const exclusivesOnly = Boolean(opts.exclusivesOnly || category === 'exclusives');
+  const favoritesOnly = Boolean(opts.favoritesOnly);
+  const archivedMode = opts.archivedMode || 'all';
   const sortMode: LockerSortMode = opts.sort || 'rarity';
   const limit = Math.max(1, Math.min(120, Number(opts.limit) || 48));
   const requestedPage = Math.max(1, Number(opts.page) || 1);
 
-  const released = Object.values(index.itemsById || {}).filter((m) => m.isReleased);
+  const released = Object.values(index.itemsById || {}).filter(
+    (m) => m.isReleased && !isPhPlaceholderEntry(m),
+  );
 
   const filtered = released.filter((m) => {
+    const tidLower = m.templateId.toLowerCase();
+    const isFav = favSet.has(tidLower);
+    const isArch = archSet.has(tidLower);
+    if (favoritesOnly && !isFav) return false;
+    if (archivedMode === 'only' && !isArch) return false;
+    if (archivedMode === 'exclude' && isArch) return false;
     if (exclusivesOnly && !m.exclusive) return false;
     if (!matchesSeasonFilter(m, season)) return false;
     if (category !== 'all' && category !== 'exclusives') {

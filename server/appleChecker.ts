@@ -1,9 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
-import { getVault } from './vaultStore.ts';
+import { getVault, getVaultArchivedSet, getVaultFavoriteSet } from './vaultStore.ts';
 import { evaluatePurgeCandidate } from './releasePurge.ts';
-import { isGreenEmPlaceholderIconBuffer, isPinkPlaceholderIconBuffer } from './phIconDetector.ts';
+import {
+  isGreenEmPlaceholderIconBuffer,
+  isPhPlaceholderEntry,
+  isPinkPlaceholderIconBuffer,
+} from './phIconDetector.ts';
 import { getVerifiedReleasedStwCatalog, type StwMaxEntry } from './stwCrossEraMax.ts';
 
 export type LosslessGroup = 'locker' | 'stw';
@@ -45,7 +49,7 @@ export type StwCategoryKey =
 
 export type AllCategoryKey = LockerCategoryKey | StwCategoryKey;
 export type OwnershipState = 'OWNED' | 'SLOTTED' | 'OWNED_AND_SLOTTED' | 'MISSING';
-export type OwnershipFilter = 'all' | 'owned' | 'slotted' | 'missing' | 'exclusives';
+export type OwnershipFilter = 'all' | 'owned' | 'slotted' | 'missing' | 'exclusives' | 'favorites' | 'archived';
 
 export interface CategoryMeta {
   key: AllCategoryKey;
@@ -114,6 +118,8 @@ export interface CheckerItemRecord {
   standard_perk: string | null;
   perks: string[];
   quantity: number;
+  is_favorite?: boolean;
+  is_archived?: boolean;
 }
 
 export interface CategorySummaryRow {
@@ -328,6 +334,7 @@ function buildAllRecordsForAccount(): CheckerItemRecord[] {
       };
       for (const m of Object.values(parsed.itemsById || {})) {
         if (!m?.isReleased) continue;
+        if (isPhPlaceholderEntry(m)) continue;
         const dec = evaluatePurgeCandidate({
           id: m.id,
           templateId: m.templateId,
@@ -425,6 +432,16 @@ function buildAllRecordsForAccount(): CheckerItemRecord[] {
   const seenStwResourceNames = new Set<string>();
   const stwCatalog: StwMaxEntry[] = getVerifiedReleasedStwCatalog();
   for (const entry of stwCatalog) {
+    if (isPhPlaceholderEntry({
+      id: entry.baseArchetypeId,
+      templateId: entry.schematicTemplateId,
+      name: entry.displayName,
+      description: entry.description,
+      iconUrl: entry.iconUrl,
+      assetPath: entry.assetPath,
+    })) {
+      continue;
+    }
     const key = entry.schematicTemplateId.toLowerCase();
     if (uniqueRecords.has(key)) continue;
 
@@ -607,11 +624,18 @@ export function queryLosslessChecker(options?: {
     else filtered = filtered.filter((r) => r.category === catFilter);
   }
 
+  const favSet = getVaultFavoriteSet(vault, 'both');
+  const archSet = getVaultArchivedSet(vault, 'both');
+  const isFavRecord = (r: CheckerItemRecord) => favSet.has(r.template_id.toLowerCase());
+  const isArchRecord = (r: CheckerItemRecord) => archSet.has(r.template_id.toLowerCase());
+
   const ownFilter: OwnershipFilter = options?.ownership || 'all';
   if (ownFilter === 'owned') filtered = filtered.filter((r) => r.ownership_state === 'OWNED' || r.ownership_state === 'OWNED_AND_SLOTTED');
   else if (ownFilter === 'slotted') filtered = filtered.filter((r) => r.ownership_state === 'SLOTTED' || r.ownership_state === 'OWNED_AND_SLOTTED');
   else if (ownFilter === 'missing') filtered = filtered.filter((r) => r.ownership_state === 'MISSING');
   else if (ownFilter === 'exclusives') filtered = filtered.filter((r) => r.is_exclusive_or_og);
+  else if (ownFilter === 'favorites') filtered = filtered.filter((r) => isFavRecord(r));
+  else if (ownFilter === 'archived') filtered = filtered.filter((r) => isArchRecord(r));
 
   if (options?.rarity && options.rarity !== 'all') {
     const rar = options.rarity.toLowerCase();
@@ -657,7 +681,11 @@ export function queryLosslessChecker(options?: {
   const pageSize = Math.max(1, Math.min(200, Math.trunc(options?.pageSize ?? 60)));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.max(1, Math.min(totalPages, Math.trunc(options?.page ?? 1)));
-  const slice = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const slice = filtered.slice((page - 1) * pageSize, page * pageSize).map((item) => ({
+    ...item,
+    is_favorite: isFavRecord(item),
+    is_archived: isArchRecord(item),
+  }));
 
   const stwSnap = vault.stwCrossEraSnapshot;
   const overallTotal = lockerTotal + stwTotal;

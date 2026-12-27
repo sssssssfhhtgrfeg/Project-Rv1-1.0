@@ -316,6 +316,8 @@ export function AppleItemCard({
   iconUrl,
   iconFallback = 'layers',
   dimmed = false,
+  isFavorite = false,
+  isArchived = false,
   onClick,
 }: {
   name: string;
@@ -324,6 +326,8 @@ export function AppleItemCard({
   iconUrl?: string | null;
   iconFallback?: string;
   dimmed?: boolean;
+  isFavorite?: boolean;
+  isArchived?: boolean;
   onClick: () => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -337,10 +341,10 @@ export function AppleItemCard({
       type="button"
       onClick={onClick}
       className={`group w-full text-left rounded-xl bg-[#1C1C1E] border border-white/[0.08] hover:border-white/[0.16] hover:bg-[#232326] p-2.5 transition-all duration-200 ease-[cubic-bezier(0.25,0.1,0.25,1)] cursor-pointer flex flex-col gap-2 ${
-        dimmed ? 'opacity-40 hover:opacity-75' : ''
+        dimmed || isArchived ? 'opacity-45 hover:opacity-80' : ''
       }`}
     >
-      <div className="pr-pedestal aspect-square w-full rounded-lg flex items-center justify-center overflow-hidden p-1.5">
+      <div className="pr-pedestal relative aspect-square w-full rounded-lg flex items-center justify-center overflow-hidden p-1.5">
         {iconUrl && !imgFailed ? (
           <img
             src={iconUrl}
@@ -353,6 +357,26 @@ export function AppleItemCard({
         ) : (
           <CategoryIcon name={iconFallback} className="w-7 h-7 text-[#8E8E93]/60" />
         )}
+        {(isFavorite || isArchived) ? (
+          <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+            {isFavorite ? (
+              <span
+                title="Favorited (Offline + Online)"
+                className="w-5 h-5 rounded-full bg-black/65 backdrop-blur-sm flex items-center justify-center border border-white/[0.12]"
+              >
+                <Heart className="w-3 h-3 text-[#FF375F] fill-[#FF375F]" />
+              </span>
+            ) : null}
+            {isArchived ? (
+              <span
+                title="Archived (Offline + Online)"
+                className="w-5 h-5 rounded-full bg-black/65 backdrop-blur-sm flex items-center justify-center border border-white/[0.12]"
+              >
+                <Archive className="w-3 h-3 text-[#E5E5EA]" />
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="min-w-0 px-0.5">
@@ -390,6 +414,11 @@ export function AppleDetailSheet({
   extraSection,
   primaryActionLabel,
   onPrimaryAction,
+  isFavorite,
+  isArchived,
+  onToggleFavorite,
+  onToggleArchive,
+  syncScopeLabel = 'Offline + Online',
   copyJsonPayload,
 }: {
   open: boolean;
@@ -403,6 +432,11 @@ export function AppleDetailSheet({
   extraSection?: React.ReactNode;
   primaryActionLabel?: string;
   onPrimaryAction?: () => void;
+  isFavorite?: boolean;
+  isArchived?: boolean;
+  onToggleFavorite?: () => void;
+  onToggleArchive?: () => void;
+  syncScopeLabel?: string;
   copyJsonPayload?: unknown;
 }) {
   const [copied, setCopied] = useState(false);
@@ -514,6 +548,45 @@ export function AppleDetailSheet({
           </div>
 
           {extraSection}
+
+          {(onToggleFavorite || onToggleArchive) ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between px-1 text-[11px] text-[#8E8E93]">
+                <span>Locker Organization</span>
+                <span>Synced: {syncScopeLabel}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {onToggleFavorite ? (
+                  <button
+                    type="button"
+                    onClick={onToggleFavorite}
+                    className={`h-10 rounded-xl border text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      isFavorite
+                        ? 'bg-[#FF375F]/15 border-[#FF375F]/40 text-[#FF375F]'
+                        : 'bg-[#2C2C2E] border-white/[0.06] hover:bg-[#3A3A3C] text-[#F5F5F7]'
+                    }`}
+                  >
+                    <Heart className={`w-4 h-4 ${isFavorite ? 'fill-[#FF375F]' : ''}`} />
+                    {isFavorite ? 'Favorited' : 'Favorite'}
+                  </button>
+                ) : null}
+                {onToggleArchive ? (
+                  <button
+                    type="button"
+                    onClick={onToggleArchive}
+                    className={`h-10 rounded-xl border text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      isArchived
+                        ? 'bg-[#0A84FF]/15 border-[#0A84FF]/40 text-[#0A84FF]'
+                        : 'bg-[#2C2C2E] border-white/[0.06] hover:bg-[#3A3A3C] text-[#F5F5F7]'
+                    }`}
+                  >
+                    <Archive className="w-4 h-4" />
+                    {isArchived ? 'Archived' : 'Archive'}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           <div className="flex items-center gap-2.5 pt-1">
             {onPrimaryAction && primaryActionLabel ? (

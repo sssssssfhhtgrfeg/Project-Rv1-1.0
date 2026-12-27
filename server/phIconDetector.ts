@@ -34,6 +34,42 @@ export function isEmPlaceholderItemId(urlOrId: string | null | undefined): boole
   return false;
 }
 
+export function hasPhMarker(value: string | null | undefined): boolean {
+  if (!value) return false;
+  const s = String(value).trim();
+  if (!s) return false;
+  return (
+    /\[ph\]/i.test(s) ||
+    /\bph\b/i.test(s) ||
+    /(?:^|[/:_.\-])ph(?:[/:_.\-]|$)/i.test(s) ||
+    /t_icon_ph/i.test(s)
+  );
+}
+
+export function isPhPlaceholderEntry(entry: {
+  id?: string | null;
+  templateId?: string | null;
+  name?: string | null;
+  description?: string | null;
+  iconUrl?: string | null;
+  fallbackIconUrl?: string | null;
+  assetPath?: string | null;
+}): boolean {
+  return (
+    hasPhMarker(entry.id) ||
+    hasPhMarker(entry.templateId) ||
+    hasPhMarker(entry.name) ||
+    hasPhMarker(entry.description) ||
+    hasPhMarker(entry.iconUrl) ||
+    hasPhMarker(entry.fallbackIconUrl) ||
+    hasPhMarker(entry.assetPath) ||
+    isPlaceholderIconUrl(entry.iconUrl) ||
+    isPlaceholderIconUrl(entry.fallbackIconUrl) ||
+    isEmPlaceholderItemId(entry.id) ||
+    isEmPlaceholderItemId(entry.templateId)
+  );
+}
+
 /**
  * URL / asset-path / template-ID check for Epic Games placeholder ("PH") icons.
  */

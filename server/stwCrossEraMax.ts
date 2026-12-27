@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { getVault, updateVault, type PortalVaultState } from './vaultStore.ts';
-import { isPlaceholderIconUrl } from './phIconDetector.ts';
+import { hasPhMarker, isPhPlaceholderEntry, isPlaceholderIconUrl } from './phIconDetector.ts';
 import { evaluatePurgeCandidate, sanitizeStwAlterations } from './releasePurge.ts';
 
 export type StwTierMode = 'auto_era_max' | 'pl_130' | 'pl_144';
@@ -141,7 +141,14 @@ export function isValidReleasedStwItem(
   retailReleased: boolean,
 ): boolean {
   if (!retailReleased || !templateId.trim() || !displayName.trim()) return false;
-  if (isPlaceholderIconUrl(templateId) || isPlaceholderIconUrl(assetPath)) return false;
+  if (
+    isPlaceholderIconUrl(templateId) ||
+    isPlaceholderIconUrl(assetPath) ||
+    isPhPlaceholderEntry({ templateId, assetPath, name: displayName, description }) ||
+    hasPhMarker(displayName)
+  ) {
+    return false;
+  }
   const checkFields = [templateId, assetPath, displayName].map((s) => s.toLowerCase());
   for (const field of checkFields) {
     if (FORBIDDEN_EXACT_SUBSTRINGS.some((sub) => field.includes(sub))) return false;

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Download, MoreHorizontal, Search } from 'lucide-react';
+import { Archive, ChevronLeft, Download, Heart, MoreHorizontal, Search } from 'lucide-react';
 import {
   AppleBentoCategoryCard,
   AppleCategoryPills,
@@ -11,7 +11,8 @@ import {
 } from './AppleUiPrimitives';
 
 export type CheckerGroupScope = 'all' | 'locker' | 'stw';
-type OwnershipFilter = 'all' | 'owned' | 'slotted' | 'missing' | 'exclusives';
+type OwnershipFilter = 'all' | 'owned' | 'slotted' | 'favorites' | 'archived' | 'missing' | 'exclusives';
+type SyncScope = 'both' | 'offline' | 'online';
 
 export interface CheckerItemRecord {
   id: string;
@@ -35,6 +36,8 @@ export interface CheckerItemRecord {
   standard_perk: string | null;
   perks: string[];
   quantity: number;
+  is_favorite?: boolean;
+  is_archived?: boolean;
 }
 
 export interface CategorySummaryRow {
@@ -125,6 +128,7 @@ export function AppleCheckerView({
 }) {
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory);
   const [ownership, setOwnership] = useState<OwnershipFilter>('all');
+  const [syncScope, setSyncScope] = useState<SyncScope>('both');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<CheckerApiResponse | null>(null);
@@ -196,6 +200,66 @@ export function AppleCheckerView({
       abortRef.current?.abort();
     };
   }, [loadData]);
+
+  const handleToggleFavorite = useCallback(
+    async (item: CheckerItemRecord) => {
+      const nextFav = !item.is_favorite;
+      setSelectedItem((prev) => (prev && prev.template_id === item.template_id ? { ...prev, is_favorite: nextFav } : prev));
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((it) =>
+                it.template_id === item.template_id ? { ...it, is_favorite: nextFav } : it,
+              ),
+            }
+          : prev,
+      );
+      try {
+        const res = await fetch('/api/vault/cosmetic/favorite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ templateId: item.template_id, favorite: nextFav, scope: syncScope }),
+        });
+        if (res.ok) {
+          void loadData();
+        }
+      } catch {
+        void loadData();
+      }
+    },
+    [loadData, syncScope],
+  );
+
+  const handleToggleArchive = useCallback(
+    async (item: CheckerItemRecord) => {
+      const nextArch = !item.is_archived;
+      setSelectedItem((prev) => (prev && prev.template_id === item.template_id ? { ...prev, is_archived: nextArch } : prev));
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((it) =>
+                it.template_id === item.template_id ? { ...it, is_archived: nextArch } : it,
+              ),
+            }
+          : prev,
+      );
+      try {
+        const res = await fetch('/api/vault/cosmetic/archive', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ templateId: item.template_id, archived: nextArch, scope: syncScope }),
+        });
+        if (res.ok) {
+          void loadData();
+        }
+      } catch {
+        void loadData();
+      }
+    },
+    [loadData, syncScope],
+  );
 
   const scopedSummary = useMemo(() => {
     if (!data) return [];
@@ -385,15 +449,75 @@ export function AppleCheckerView({
         </div>
       ) : null}
 
-      {/* Horizontal Scrollable Category Pills */}
-      <AppleCategoryPills
-        items={pillItems}
-        activeId={selectedCategory}
-        onSelect={(id) => {
-          setSelectedCategory(id);
-          setPage(1);
-        }}
-      />
+      {/* Horizontal Scrollable Category Pills + Quick Favorites/Archived & Sync Scope */}
+      <div className="space-y-2.5">
+        <AppleCategoryPills
+          items={pillItems}
+          activeId={selectedCategory}
+          onSelect={(id) => {
+            setSelectedCategory(id);
+            setPage(1);
+          }}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setOwnership((prev) => (prev === 'favorites' ? 'all' : 'favorites'));
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-xl text-[12px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                ownership === 'favorites'
+                  ? 'bg-[#FF375F]/15 border-[#FF375F]/40 text-[#FF375F]'
+                  : 'bg-[#1C1C1E] border-white/[0.08] text-[#E5E5EA] hover:bg-[#2C2C2E]'
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${ownership === 'favorites' ? 'fill-[#FF375F]' : ''}`} />
+              Favorites
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOwnership((prev) => (prev === 'archived' ? 'all' : 'archived'));
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-xl text-[12px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                ownership === 'archived'
+                  ? 'bg-[#0A84FF]/15 border-[#0A84FF]/40 text-[#0A84FF]'
+                  : 'bg-[#1C1C1E] border-white/[0.08] text-[#E5E5EA] hover:bg-[#2C2C2E]'
+              }`}
+            >
+              <Archive className="w-3.5 h-3.5" />
+              Archived
+            </button>
+          </div>
+
+          <div className="inline-flex items-center gap-1 rounded-xl bg-[#1C1C1E] border border-white/[0.08] p-1 text-[11px]">
+            <span className="px-2 text-[#8E8E93] whitespace-nowrap">Sync:</span>
+            {(
+              [
+                { id: 'both', label: 'Offline + Online' },
+                { id: 'offline', label: 'Offline' },
+                { id: 'online', label: 'Online' },
+              ] as Array<{ id: SyncScope; label: string }>
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSyncScope(opt.id)}
+                className={`px-2 py-1 rounded-lg font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  syncScope === opt.id
+                    ? 'bg-[#2C2C2E] text-[#F5F5F7]'
+                    : 'text-[#8E8E93] hover:text-[#F5F5F7]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
 
       {/* Sticky Filter & Search Bar (Category Detail Grid Mode) */}
       {!isOverview ? (
@@ -414,7 +538,11 @@ export function AppleCheckerView({
             </button>
 
             <div className="text-[13px] font-medium text-[#F5F5F7] truncate">
-              {activeCategoryMeta?.label || (scope === 'stw' ? 'All Save the World' : 'All Items')}
+              {ownership === 'favorites'
+                ? 'Favorited Items'
+                : ownership === 'archived'
+                  ? 'Archived Items'
+                  : activeCategoryMeta?.label || (scope === 'stw' ? 'All Save the World' : 'All Items')}
               {data ? (
                 <span className="ml-1.5 text-[#8E8E93] tabular-nums">
                   {data.pagination.total_items.toLocaleString()}
@@ -423,8 +551,8 @@ export function AppleCheckerView({
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-            <div className="sm:w-[320px] shrink-0">
+          <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+            <div className="lg:w-auto overflow-x-auto shrink-0">
               <AppleSegmentedControl<OwnershipFilter>
                 size="sm"
                 value={ownership}
@@ -436,6 +564,8 @@ export function AppleCheckerView({
                   { id: 'all', label: 'All' },
                   { id: 'owned', label: 'Owned' },
                   { id: 'slotted', label: 'Slotted' },
+                  { id: 'favorites', label: 'Favorites' },
+                  { id: 'archived', label: 'Archived' },
                   { id: 'missing', label: 'Missing' },
                 ]}
               />
@@ -520,6 +650,8 @@ export function AppleCheckerView({
                     iconUrl={item.icon_url}
                     iconFallback={iconMeta}
                     dimmed={item.ownership_state === 'MISSING'}
+                    isFavorite={Boolean(item.is_favorite)}
+                    isArchived={Boolean(item.is_archived)}
                     onClick={() => setSelectedItem(item)}
                   />
                 );
@@ -588,6 +720,13 @@ export function AppleCheckerView({
             </div>
           ) : null
         }
+        isFavorite={Boolean(selectedItem?.is_favorite)}
+        isArchived={Boolean(selectedItem?.is_archived)}
+        syncScopeLabel={
+          syncScope === 'both' ? 'Offline + Online' : syncScope === 'offline' ? 'Offline Only' : 'Online Only'
+        }
+        onToggleFavorite={selectedItem ? () => void handleToggleFavorite(selectedItem) : undefined}
+        onToggleArchive={selectedItem ? () => void handleToggleArchive(selectedItem) : undefined}
         copyJsonPayload={selectedItem || undefined}
       />
     </div>

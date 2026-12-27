@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { FORTNITE_PNGS, resolveCosmeticPngUrl } from './fortniteAssets.ts';
+import { hasPhMarker, isPhPlaceholderEntry } from './phIconDetector.ts';
 
 /**
  * Built-in Project R lobby bots that run inside the portal (no Rust backend needed).
@@ -401,12 +402,21 @@ function loadMetaEntries(): MetaEntry[] {
       const categoryRaw = typeof item.category === 'string' ? item.category.toLowerCase() : '';
       const category = META_CATEGORY_DIRS[categoryRaw];
       if (!bareId || !templateId || !category) continue;
+      const entryName = typeof item.name === 'string' && item.name.trim() ? item.name : bareId;
       if (isNonLobbyBare(bareId)) continue;
+      if (isPhPlaceholderEntry({
+        id: bareId,
+        templateId,
+        name: entryName,
+        description: typeof item.description === 'string' ? item.description : null,
+        iconUrl: typeof item.iconUrl === 'string' ? item.iconUrl : null,
+        fallbackIconUrl: typeof item.fallbackIconUrl === 'string' ? item.fallbackIconUrl : null,
+      })) continue;
       const entry: MetaEntry = {
         templateId,
         bareId,
         category,
-        name: typeof item.name === 'string' && item.name.trim() ? item.name : bareId,
+        name: entryName,
         iconUrl:
           (typeof item.iconUrl === 'string' && item.iconUrl) ||
           (typeof item.fallbackIconUrl === 'string' && item.fallbackIconUrl) ||
@@ -531,7 +541,7 @@ function resolveCosmeticQuery(slot: SlotKey, raw: string): string {
     return trimmed;
   }
   const bareCheck = trimmed.split(':').pop() || trimmed;
-  if (isNonLobbyBare(bareCheck)) {
+  if (isNonLobbyBare(bareCheck) || hasPhMarker(trimmed)) {
     throw badRequest(`'${trimmed}' is not an item for ${slot}.`);
   }
   const expectedPrefix = SLOT_META[slot].prefix;

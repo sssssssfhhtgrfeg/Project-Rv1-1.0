@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isEmPlaceholderItemId, isPlaceholderIconUrl } from './phIconDetector.ts';
+import { isEmPlaceholderItemId, isPhPlaceholderEntry, isPlaceholderIconUrl } from './phIconDetector.ts';
 import { evaluatePurgeCandidate } from './releasePurge.ts';
 
 export type ReleaseStatus =
@@ -360,7 +360,7 @@ function writeSandboxStateToDisk(state: UnreleasedSandboxState): void {
 
 function buildEntryFromMetadata(item: MetadataIndexItem, source: UnreleasedSource): UnreleasedCatalogItem | null {
   const id = String(item.id || '').trim();
-  if (!id || isEmPlaceholderItemId(id)) return null;
+  if (!id || isEmPlaceholderItemId(id) || isPhPlaceholderEntry(item)) return null;
   const backendType = String(item.backendType || 'AthenaCharacter');
   const templateId = String(item.templateId || `${backendType}:${id}`);
   const rawName = typeof item.name === 'string' ? item.name.trim() : '';
@@ -468,7 +468,7 @@ function loadCatalogFromDisk(): UnreleasedCatalogItem[] {
   const rawItems = Object.values(parsed.itemsById || {});
 
   for (const item of rawItems) {
-    if (!item || !item.id || isEmPlaceholderItemId(item.id)) continue;
+    if (!item || !item.id || isEmPlaceholderItemId(item.id) || isPhPlaceholderEntry(item)) continue;
     const isLegitJamTrackPlaceholderId =
       String(item.backendType || '').toLowerCase() === 'sparkssong' &&
       /^sid_placeholder_/i.test(String(item.id));

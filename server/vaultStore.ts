@@ -2,8 +2,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { StwCrossEraProfileSnapshot, StwPerkMode, StwTierMode } from './stwCrossEraMax.ts';
 import { evaluatePurgeCandidate, getSafeFallbackForSlot } from './releasePurge.ts';
+import { isPhPlaceholderEntry } from './phIconDetector.ts';
 
 export type SpriteMasteryStatus = 'uncollected' | 'collected' | 'fully_mastered';
+export type SyncProfileScope = 'both' | 'offline' | 'online';
+
+export interface CustomLockerPreset {
+  id: string;
+  name: string;
+  scope: SyncProfileScope;
+  loadout: EquippedLoadout;
+  emotes?: string[];
+  bannerIcon?: string;
+  bannerColor?: string;
+  isFavorite?: boolean;
+  isArchived?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface LockerItem {
   templateId: string;
@@ -141,6 +157,14 @@ export interface PortalVaultState {
   equipped: EquippedLoadout;
   spriteProgress?: Record<string, SpriteMasteryStatus>;
   grantedItems: LockerItem[];
+  favoriteTemplateIds?: string[];
+  archivedTemplateIds?: string[];
+  offlineFavoriteTemplateIds?: string[];
+  onlineFavoriteTemplateIds?: string[];
+  offlineArchivedTemplateIds?: string[];
+  onlineArchivedTemplateIds?: string[];
+  customPresets?: CustomLockerPreset[];
+  activePresetId?: string | null;
   shopRotationId: string;
   shopRotatedAt: string;
   shopRotationCounter?: number;
@@ -845,6 +869,14 @@ function createDefaultVault(): PortalVaultState {
       sprite_fire: 'fully_mastered',
     },
     grantedItems: [...STARTER_LOCKER_ITEMS],
+    favoriteTemplateIds: [],
+    archivedTemplateIds: [],
+    offlineFavoriteTemplateIds: [],
+    onlineFavoriteTemplateIds: [],
+    offlineArchivedTemplateIds: [],
+    onlineArchivedTemplateIds: [],
+    customPresets: [],
+    activePresetId: null,
     ...shop,
   };
 }
@@ -932,12 +964,56 @@ export function getVault(): PortalVaultState {
       }
       const cleanItems = sanitizeItemList(loadedItems);
       const cleanOffers = sanitizeOfferList(loadedOffers);
+      const cleanIdList = (raw: unknown): string[] => {
+        if (!Array.isArray(raw)) return [];
+        const seen = new Set<string>();
+        const out: string[] = [];
+        for (const v of raw) {
+          if (typeof v !== 'string') continue;
+          const canon = canonicalizeTemplateId(v.trim());
+          if (!canon || isPhPlaceholderEntry({ templateId: canon, id: canon })) continue;
+          const key = canon.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          out.push(canon);
+        }
+        return out;
+      };
+      const offlineFavs = cleanIdList(parsed.offlineFavoriteTemplateIds ?? parsed.favoriteTemplateIds);
+      const onlineFavs = cleanIdList(parsed.onlineFavoriteTemplateIds ?? parsed.favoriteTemplateIds);
+      const unionFavs = cleanIdList([...(parsed.favoriteTemplateIds || []), ...offlineFavs, ...onlineFavs]);
+      const offlineArch = cleanIdList(parsed.offlineArchivedTemplateIds ?? parsed.archivedTemplateIds);
+      const onlineArch = cleanIdList(parsed.onlineArchivedTemplateIds ?? parsed.archivedTemplateIds);
+      const unionArch = cleanIdList([...(parsed.archivedTemplateIds || []), ...offlineArch, ...onlineArch]);
+      const cleanCustomPresets: CustomLockerPreset[] = Array.isArray(parsed.customPresets)
+        ? parsed.customPresets
+            .filter((p): p is CustomLockerPreset => Boolean(p && typeof p.id === 'string' && typeof p.name === 'string' && p.loadout))
+            .map((p) => ({
+              ...p,
+              id: p.id.trim(),
+              name: p.name.trim().slice(0, 64) || 'Custom Preset',
+              scope: p.scope === 'offline' || p.scope === 'online' ? p.scope : 'both',
+              loadout: { ...def.equipped, ...p.loadout },
+              isFavorite: Boolean(p.isFavorite),
+              isArchived: Boolean(p.isArchived),
+              createdAt: p.createdAt || def.updatedAt,
+              updatedAt: p.updatedAt || def.updatedAt,
+            }))
+        : [];
       vaultCache = {
         ...def,
         ...parsed,
         stats: { ...def.stats, ...(parsed.stats || {}) },
         equipped: rawEquipped,
         grantedItems: cleanItems.length > 0 ? cleanItems : def.grantedItems,
+        favoriteTemplateIds: unionFavs,
+        archivedTemplateIds: unionArch,
+        offlineFavoriteTemplateIds: offlineFavs,
+        onlineFavoriteTemplateIds: onlineFavs,
+        offlineArchivedTemplateIds: offlineArch,
+        onlineArchivedTemplateIds: onlineArch,
+        customPresets: cleanCustomPresets,
+        activePresetId: typeof parsed.activePresetId === 'string' ? parsed.activePresetId : null,
         ...activeShop,
         shopOffers: activeShop.shopOffers === loadedOffers ? cleanOffers : activeShop.shopOffers,
       };
@@ -1208,9 +1284,9 @@ export const CURATED_PRESETS: Record<string, CuratedLockerPreset> = {
 export function applyCuratedPreset(
   presetKey: string,
   actor = 'Web Portal',
-): { ok: boolean; preset?: CuratedLockerPreset; vault: PortalVaultState; error?: string } {
+): { ok: boolean; preset?: CuratedLockerPreset | CustomLockerPreset; vault: PortalVaultState; error?: string } {
   const normKey = presetKey.toLowerCase().replace(/[^a-z0-9]/g, '');
-  let targetPreset: CuratedLockerPreset | undefined;
+  let targetPreset: CuratedLockerPreset | CustomLockerPreset | undefined;
   if (normKey === '1' || normKey === 'preset1') {
     targetPreset = CURATED_PRESETS['preset_1'];
   } else if (normKey === '2' || normKey === 'preset2') {
@@ -1220,8 +1296,10 @@ export function applyCuratedPreset(
   } else if (normKey === '4' || normKey === 'preset4') {
     targetPreset = CURATED_PRESETS['preset_4'];
   } else {
+    const customList = getVault().customPresets || [];
     targetPreset =
       CURATED_PRESETS[presetKey] ||
+      customList.find((p) => p.id === presetKey || p.name.toLowerCase() === presetKey.trim().toLowerCase()) ||
       Object.values(CURATED_PRESETS).find(
         (p) => p.id === presetKey || p.name.toLowerCase().includes(presetKey.toLowerCase()),
       );
@@ -1230,16 +1308,19 @@ export function applyCuratedPreset(
   if (!targetPreset) {
     return {
       ok: false,
-      error: `Preset "${presetKey}" not found. Available: preset_1, preset_2, preset_3, preset_4`,
+      error: `Preset "${presetKey}" not found.`,
       vault: getVault(),
     };
   }
 
+  const spritesToMerge = 'sprites' in targetPreset ? targetPreset.sprites : undefined;
+
   const updated = updateVault((v) => {
     v.equipped = { ...v.equipped, ...targetPreset!.loadout };
-    if (targetPreset!.sprites) {
+    v.activePresetId = targetPreset!.id;
+    if (spritesToMerge) {
       if (!v.spriteProgress) v.spriteProgress = {};
-      Object.assign(v.spriteProgress, targetPreset!.sprites);
+      Object.assign(v.spriteProgress, spritesToMerge);
     }
     const itemsToEnsure: Array<{
       tid: string;
@@ -1410,4 +1491,365 @@ export function buyVaultShopOffer(
     });
   }, actor);
   return { ok: true, vault, boughtTitle: offer.title };
+}
+
+// ---------------------------------------------------------------------------
+// Favorites, Archiving & Custom Named Presets (Offline & Online Sync)
+// ---------------------------------------------------------------------------
+
+export function normalizeSyncScope(raw: unknown): SyncProfileScope {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (clean === 'offline') return 'offline';
+  if (clean === 'online') return 'online';
+  return 'both';
+}
+
+function addIdToList(list: string[] | undefined, canonicalId: string): string[] {
+  const arr = Array.isArray(list) ? [...list] : [];
+  if (!arr.some((existing) => isTemplateIdMatch(existing, canonicalId))) {
+    arr.unshift(canonicalId);
+  }
+  return arr;
+}
+
+function removeIdFromList(list: string[] | undefined, canonicalId: string): string[] {
+  if (!Array.isArray(list)) return [];
+  return list.filter((existing) => !isTemplateIdMatch(existing, canonicalId));
+}
+
+function unionIdLists(...lists: Array<string[] | undefined>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const raw of list) {
+      const canon = canonicalizeTemplateId(String(raw || '').trim());
+      if (!canon) continue;
+      const key = canon.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(canon);
+    }
+  }
+  return out;
+}
+
+export function getVaultFavoriteSet(vault: PortalVaultState, scope: SyncProfileScope = 'both'): Set<string> {
+  const out = new Set<string>();
+  const addAll = (arr?: string[]) => {
+    for (const id of arr || []) {
+      const canon = canonicalizeTemplateId(id).toLowerCase();
+      if (canon) out.add(canon);
+    }
+  };
+  if (scope === 'offline') {
+    addAll(vault.offlineFavoriteTemplateIds);
+  } else if (scope === 'online') {
+    addAll(vault.onlineFavoriteTemplateIds);
+  } else {
+    addAll(vault.favoriteTemplateIds);
+    addAll(vault.offlineFavoriteTemplateIds);
+    addAll(vault.onlineFavoriteTemplateIds);
+  }
+  return out;
+}
+
+export function getVaultArchivedSet(vault: PortalVaultState, scope: SyncProfileScope = 'both'): Set<string> {
+  const out = new Set<string>();
+  const addAll = (arr?: string[]) => {
+    for (const id of arr || []) {
+      const canon = canonicalizeTemplateId(id).toLowerCase();
+      if (canon) out.add(canon);
+    }
+  };
+  if (scope === 'offline') {
+    addAll(vault.offlineArchivedTemplateIds);
+  } else if (scope === 'online') {
+    addAll(vault.onlineArchivedTemplateIds);
+  } else {
+    addAll(vault.archivedTemplateIds);
+    addAll(vault.offlineArchivedTemplateIds);
+    addAll(vault.onlineArchivedTemplateIds);
+  }
+  return out;
+}
+
+export function isVaultItemFavorite(
+  vault: PortalVaultState,
+  templateId: string,
+  scope: SyncProfileScope = 'both',
+): boolean {
+  const canon = canonicalizeTemplateId(templateId).toLowerCase();
+  if (!canon) return false;
+  return getVaultFavoriteSet(vault, scope).has(canon);
+}
+
+export function isVaultItemArchived(
+  vault: PortalVaultState,
+  templateId: string,
+  scope: SyncProfileScope = 'both',
+): boolean {
+  const canon = canonicalizeTemplateId(templateId).toLowerCase();
+  if (!canon) return false;
+  return getVaultArchivedSet(vault, scope).has(canon);
+}
+
+export function toggleVaultFavorite(
+  templateId: string,
+  options?: { favorite?: boolean; scope?: SyncProfileScope; actor?: string },
+): { ok: boolean; templateId: string; isFavorite: boolean; scope: SyncProfileScope; vault: PortalVaultState; error?: string } {
+  const canon = canonicalizeTemplateId(String(templateId || '').trim());
+  const scope = normalizeSyncScope(options?.scope);
+  const actor = options?.actor || 'Web Portal';
+  if (!canon || isPhPlaceholderEntry({ templateId: canon, id: canon })) {
+    return {
+      ok: false,
+      templateId: canon,
+      isFavorite: false,
+      scope,
+      vault: getVault(),
+      error: 'Invalid or placeholder templateId.',
+    };
+  }
+  const current = getVault();
+  const currentlyFav = isVaultItemFavorite(current, canon, scope);
+  const nextFav = typeof options?.favorite === 'boolean' ? options.favorite : !currentlyFav;
+
+  const vault = updateVault((v) => {
+    const updateOne = (arr: string[] | undefined) =>
+      nextFav ? addIdToList(arr, canon) : removeIdFromList(arr, canon);
+    if (scope === 'offline' || scope === 'both') {
+      v.offlineFavoriteTemplateIds = updateOne(v.offlineFavoriteTemplateIds);
+    }
+    if (scope === 'online' || scope === 'both') {
+      v.onlineFavoriteTemplateIds = updateOne(v.onlineFavoriteTemplateIds);
+    }
+    v.favoriteTemplateIds = unionIdLists(
+      v.offlineFavoriteTemplateIds,
+      v.onlineFavoriteTemplateIds,
+    );
+  }, actor);
+
+  return { ok: true, templateId: canon, isFavorite: nextFav, scope, vault };
+}
+
+export function toggleVaultArchive(
+  templateId: string,
+  options?: { archived?: boolean; scope?: SyncProfileScope; actor?: string },
+): { ok: boolean; templateId: string; isArchived: boolean; scope: SyncProfileScope; vault: PortalVaultState; error?: string } {
+  const canon = canonicalizeTemplateId(String(templateId || '').trim());
+  const scope = normalizeSyncScope(options?.scope);
+  const actor = options?.actor || 'Web Portal';
+  if (!canon || isPhPlaceholderEntry({ templateId: canon, id: canon })) {
+    return {
+      ok: false,
+      templateId: canon,
+      isArchived: false,
+      scope,
+      vault: getVault(),
+      error: 'Invalid or placeholder templateId.',
+    };
+  }
+  const current = getVault();
+  const currentlyArch = isVaultItemArchived(current, canon, scope);
+  const nextArch = typeof options?.archived === 'boolean' ? options.archived : !currentlyArch;
+
+  const vault = updateVault((v) => {
+    const updateOne = (arr: string[] | undefined) =>
+      nextArch ? addIdToList(arr, canon) : removeIdFromList(arr, canon);
+    if (scope === 'offline' || scope === 'both') {
+      v.offlineArchivedTemplateIds = updateOne(v.offlineArchivedTemplateIds);
+    }
+    if (scope === 'online' || scope === 'both') {
+      v.onlineArchivedTemplateIds = updateOne(v.onlineArchivedTemplateIds);
+    }
+    v.archivedTemplateIds = unionIdLists(
+      v.offlineArchivedTemplateIds,
+      v.onlineArchivedTemplateIds,
+    );
+  }, actor);
+
+  return { ok: true, templateId: canon, isArchived: nextArch, scope, vault };
+}
+
+export function setVaultItemsFavoriteBatch(
+  templateIds: string[],
+  favorite: boolean,
+  scopeRaw: SyncProfileScope = 'both',
+  actor = 'MCP',
+): PortalVaultState {
+  const scope = normalizeSyncScope(scopeRaw);
+  const cleaned = templateIds
+    .map((t) => canonicalizeTemplateId(String(t || '').trim()))
+    .filter((t) => Boolean(t) && !isPhPlaceholderEntry({ templateId: t, id: t }));
+  return updateVault((v) => {
+    for (const canon of cleaned) {
+      if (scope === 'offline' || scope === 'both') {
+        v.offlineFavoriteTemplateIds = favorite
+          ? addIdToList(v.offlineFavoriteTemplateIds, canon)
+          : removeIdFromList(v.offlineFavoriteTemplateIds, canon);
+      }
+      if (scope === 'online' || scope === 'both') {
+        v.onlineFavoriteTemplateIds = favorite
+          ? addIdToList(v.onlineFavoriteTemplateIds, canon)
+          : removeIdFromList(v.onlineFavoriteTemplateIds, canon);
+      }
+    }
+    v.favoriteTemplateIds = unionIdLists(
+      v.offlineFavoriteTemplateIds,
+      v.onlineFavoriteTemplateIds,
+    );
+  }, actor);
+}
+
+export function setVaultItemsArchivedBatch(
+  templateIds: string[],
+  archived: boolean,
+  scopeRaw: SyncProfileScope = 'both',
+  actor = 'MCP',
+): PortalVaultState {
+  const scope = normalizeSyncScope(scopeRaw);
+  const cleaned = templateIds
+    .map((t) => canonicalizeTemplateId(String(t || '').trim()))
+    .filter((t) => Boolean(t) && !isPhPlaceholderEntry({ templateId: t, id: t }));
+  return updateVault((v) => {
+    for (const canon of cleaned) {
+      if (scope === 'offline' || scope === 'both') {
+        v.offlineArchivedTemplateIds = archived
+          ? addIdToList(v.offlineArchivedTemplateIds, canon)
+          : removeIdFromList(v.offlineArchivedTemplateIds, canon);
+      }
+      if (scope === 'online' || scope === 'both') {
+        v.onlineArchivedTemplateIds = archived
+          ? addIdToList(v.onlineArchivedTemplateIds, canon)
+          : removeIdFromList(v.onlineArchivedTemplateIds, canon);
+      }
+    }
+    v.archivedTemplateIds = unionIdLists(
+      v.offlineArchivedTemplateIds,
+      v.onlineArchivedTemplateIds,
+    );
+  }, actor);
+}
+
+export function createCustomPreset(
+  input: {
+    name: string;
+    scope?: SyncProfileScope;
+    loadout?: Partial<EquippedLoadout>;
+    emotes?: string[];
+    bannerIcon?: string;
+    bannerColor?: string;
+    isFavorite?: boolean;
+  },
+  actor = 'Web Portal',
+): { ok: boolean; preset?: CustomLockerPreset; vault: PortalVaultState; error?: string } {
+  const cleanName = String(input.name || '').trim().slice(0, 64);
+  if (!cleanName) {
+    return { ok: false, vault: getVault(), error: 'Preset name is required.' };
+  }
+  const now = new Date().toISOString();
+  const scope = normalizeSyncScope(input.scope);
+  const current = getVault();
+  const mergedLoadout: EquippedLoadout = {
+    ...current.equipped,
+    ...(input.loadout || {}),
+  };
+  for (const slot of Object.keys(mergedLoadout) as Array<keyof EquippedLoadout>) {
+    const val = mergedLoadout[slot];
+    if (!val || slot === 'sprite') continue;
+    mergedLoadout[slot] = canonicalizeTemplateId(String(val));
+  }
+  const preset: CustomLockerPreset = {
+    id: `custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    scope,
+    loadout: mergedLoadout,
+    emotes: Array.isArray(input.emotes) ? input.emotes.slice(0, 6) : undefined,
+    bannerIcon: input.bannerIcon,
+    bannerColor: input.bannerColor,
+    isFavorite: Boolean(input.isFavorite),
+    isArchived: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const vault = updateVault((v) => {
+    const existing = Array.isArray(v.customPresets) ? [...v.customPresets] : [];
+    existing.unshift(preset);
+    v.customPresets = existing;
+    v.activePresetId = preset.id;
+  }, actor);
+  return { ok: true, preset, vault };
+}
+
+export function updateCustomPreset(
+  input: {
+    id: string;
+    name?: string;
+    scope?: SyncProfileScope;
+    isFavorite?: boolean;
+    isArchived?: boolean;
+    useCurrentLoadout?: boolean;
+    loadout?: Partial<EquippedLoadout>;
+  },
+  actor = 'Web Portal',
+): { ok: boolean; preset?: CustomLockerPreset; vault: PortalVaultState; error?: string } {
+  const targetId = String(input.id || '').trim();
+  if (!targetId) {
+    return { ok: false, vault: getVault(), error: 'Preset id is required.' };
+  }
+  const current = getVault();
+  const existingList = Array.isArray(current.customPresets) ? current.customPresets : [];
+  const idx = existingList.findIndex((p) => p.id === targetId);
+  if (idx < 0) {
+    return { ok: false, vault: current, error: `Custom preset "${targetId}" not found.` };
+  }
+  let updatedPreset: CustomLockerPreset | undefined;
+  const vault = updateVault((v) => {
+    const list = Array.isArray(v.customPresets) ? [...v.customPresets] : [];
+    const target = { ...list[idx] };
+    if (typeof input.name === 'string') {
+      const cleanName = input.name.trim().slice(0, 64);
+      if (cleanName) target.name = cleanName;
+    }
+    if (input.scope !== undefined) {
+      target.scope = normalizeSyncScope(input.scope);
+    }
+    if (typeof input.isFavorite === 'boolean') {
+      target.isFavorite = input.isFavorite;
+    }
+    if (typeof input.isArchived === 'boolean') {
+      target.isArchived = input.isArchived;
+    }
+    if (input.useCurrentLoadout) {
+      target.loadout = { ...v.equipped };
+    } else if (input.loadout) {
+      target.loadout = { ...target.loadout, ...input.loadout };
+    }
+    target.updatedAt = new Date().toISOString();
+    list[idx] = target;
+    v.customPresets = list;
+    updatedPreset = target;
+  }, actor);
+  return { ok: true, preset: updatedPreset, vault };
+}
+
+export function deleteCustomPreset(
+  id: string,
+  actor = 'Web Portal',
+): { ok: boolean; vault: PortalVaultState; error?: string } {
+  const targetId = String(id || '').trim();
+  if (!targetId) {
+    return { ok: false, vault: getVault(), error: 'Preset id is required.' };
+  }
+  const current = getVault();
+  const existingList = Array.isArray(current.customPresets) ? current.customPresets : [];
+  if (!existingList.some((p) => p.id === targetId)) {
+    return { ok: false, vault: current, error: `Custom preset "${targetId}" not found.` };
+  }
+  const vault = updateVault((v) => {
+    v.customPresets = (v.customPresets || []).filter((p) => p.id !== targetId);
+    if (v.activePresetId === targetId) v.activePresetId = null;
+  }, actor);
+  return { ok: true, vault };
 }

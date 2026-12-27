@@ -26,15 +26,21 @@ import {
   applyCuratedPreset,
   applyUnlockAllMax,
   buyVaultShopOffer,
+  createCustomPreset,
+  deleteCustomPreset,
   equipVaultItem,
   getVault,
   grantVaultItem,
   isPrivateLanIpv4,
   isSupportedBuildVersion,
   normalizeDeviceId,
+  normalizeSyncScope,
   revokeVaultItem,
   rotateVaultShop,
   setVaultSpriteProgress,
+  toggleVaultArchive,
+  toggleVaultFavorite,
+  updateCustomPreset,
   updateVault,
   type EquippedLoadout,
   type SpriteMasteryStatus,
@@ -108,6 +114,12 @@ import { localVoiceRelay } from './server/voiceRelay.ts';
 import { setupDataminerRoutes } from './server/dataminerRoutes.ts';
 import { isOwnerDiscordUser, setupDevRoutes } from './server/devConsole.ts';
 import { registerLobbyBotRoutes } from './server/lobbyBotsProxy.ts';
+import { registerLocalLobbyBotsWs } from './server/lobbyBotsLocal.ts';
+import {
+  getLocalBackendStatus,
+  startLocalBackendRuntime,
+  stopLocalBackendRuntime,
+} from './server/localBackendRuntime.ts';
 import {
   queryLosslessChecker,
   renderAppleCheckerPng,
@@ -1333,6 +1345,7 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.path.startsWith('/api/voice/')) return true;
   if (req.path.startsWith('/api/dataminer')) return true;
   if (req.path.startsWith('/api/lobby-bots')) return true;
+  if (req.path.startsWith('/api/backend')) return true;
   if (req.method === 'GET' && req.path.startsWith('/api/assets/png/')) return true;
   if (req.path.startsWith('/api/admin/aes')) return true;
   return PUBLIC_API_PATHS.has(req.path);
@@ -1529,8 +1542,11 @@ app.get('/api/vault', (_req, res) => {
 });
 
 app.get('/api/vault/presets', (_req, res) => {
+  const vault = getVault();
   res.json({
     presets: Object.values(CURATED_PRESETS),
+    customPresets: vault.customPresets || [],
+    activePresetId: vault.activePresetId || null,
   });
 });
 
@@ -1549,11 +1565,188 @@ app.post('/api/vault/preset/load', (req, res) => {
     return;
   }
   void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend(result.vault);
   res.json({
     ok: true,
     preset: result.preset,
     vault: enrichVaultWithIcons(result.vault),
     ...buildSpritePayload(result.vault),
+  });
+});
+
+app.post('/api/vault/cosmetic/favorite', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (
+    !hasExactJsonKeys(req.body, ['templateId', 'favorite', 'scope']) ||
+    typeof req.body.templateId !== 'string'
+  ) {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const scope = normalizeSyncScope(req.body.scope);
+  const favorite = typeof req.body.favorite === 'boolean' ? req.body.favorite : undefined;
+  const result = toggleVaultFavorite(req.body.templateId, {
+    favorite,
+    scope,
+    actor: 'Web Portal',
+  });
+  if (!result.ok) {
+    res.status(400).json({ error: result.error || 'Failed to update favorite state.' });
+    return;
+  }
+  void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend({ ...result.vault, syncScope: scope });
+  res.json({
+    ok: true,
+    templateId: result.templateId,
+    isFavorite: result.isFavorite,
+    scope: result.scope,
+    vault: enrichVaultWithIcons(result.vault),
+  });
+});
+
+app.post('/api/vault/cosmetic/archive', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (
+    !hasExactJsonKeys(req.body, ['templateId', 'archived', 'scope']) ||
+    typeof req.body.templateId !== 'string'
+  ) {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const scope = normalizeSyncScope(req.body.scope);
+  const archived = typeof req.body.archived === 'boolean' ? req.body.archived : undefined;
+  const result = toggleVaultArchive(req.body.templateId, {
+    archived,
+    scope,
+    actor: 'Web Portal',
+  });
+  if (!result.ok) {
+    res.status(400).json({ error: result.error || 'Failed to update archive state.' });
+    return;
+  }
+  void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend({ ...result.vault, syncScope: scope });
+  res.json({
+    ok: true,
+    templateId: result.templateId,
+    isArchived: result.isArchived,
+    scope: result.scope,
+    vault: enrichVaultWithIcons(result.vault),
+  });
+});
+
+app.post('/api/vault/presets/create', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (
+    !hasExactJsonKeys(req.body, ['name', 'scope', 'loadout', 'emotes', 'isFavorite']) ||
+    typeof req.body.name !== 'string'
+  ) {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const result = createCustomPreset(
+    {
+      name: req.body.name,
+      scope: normalizeSyncScope(req.body.scope),
+      loadout:
+        req.body.loadout && typeof req.body.loadout === 'object'
+          ? (req.body.loadout as Partial<EquippedLoadout>)
+          : undefined,
+      emotes: Array.isArray(req.body.emotes) ? req.body.emotes.map(String) : undefined,
+      isFavorite: Boolean(req.body.isFavorite),
+    },
+    'Web Portal',
+  );
+  if (!result.ok || !result.preset) {
+    res.status(400).json({ error: result.error || 'Failed to create preset.' });
+    return;
+  }
+  void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend(result.vault);
+  res.json({
+    ok: true,
+    preset: result.preset,
+    vault: enrichVaultWithIcons(result.vault),
+  });
+});
+
+app.post('/api/vault/presets/update', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (
+    !hasExactJsonKeys(req.body, [
+      'id',
+      'name',
+      'scope',
+      'isFavorite',
+      'isArchived',
+      'useCurrentLoadout',
+      'loadout',
+    ]) ||
+    typeof req.body.id !== 'string'
+  ) {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const result = updateCustomPreset(
+    {
+      id: req.body.id,
+      name: typeof req.body.name === 'string' ? req.body.name : undefined,
+      scope: req.body.scope !== undefined ? normalizeSyncScope(req.body.scope) : undefined,
+      isFavorite: typeof req.body.isFavorite === 'boolean' ? req.body.isFavorite : undefined,
+      isArchived: typeof req.body.isArchived === 'boolean' ? req.body.isArchived : undefined,
+      useCurrentLoadout: typeof req.body.useCurrentLoadout === 'boolean' ? req.body.useCurrentLoadout : undefined,
+      loadout:
+        req.body.loadout && typeof req.body.loadout === 'object'
+          ? (req.body.loadout as Partial<EquippedLoadout>)
+          : undefined,
+    },
+    'Web Portal',
+  );
+  if (!result.ok || !result.preset) {
+    res.status(400).json({ error: result.error || 'Failed to update preset.' });
+    return;
+  }
+  void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend(result.vault);
+  res.json({
+    ok: true,
+    preset: result.preset,
+    vault: enrichVaultWithIcons(result.vault),
+  });
+});
+
+app.post('/api/vault/presets/delete', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (!hasExactJsonKeys(req.body, ['id']) || typeof req.body.id !== 'string') {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const result = deleteCustomPreset(req.body.id, 'Web Portal');
+  if (!result.ok) {
+    res.status(400).json({ error: result.error || 'Failed to delete preset.' });
+    return;
+  }
+  void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend(result.vault);
+  res.json({
+    ok: true,
+    vault: enrichVaultWithIcons(result.vault),
   });
 });
 
@@ -1645,6 +1838,14 @@ function forwardPortalSyncToBackend(v: {
   classicEmoteWheel?: boolean;
   victoryCrowns?: number;
   rankedRank?: string;
+  syncScope?: string;
+  favoriteTemplateIds?: string[];
+  archivedTemplateIds?: string[];
+  offlineFavoriteTemplateIds?: string[];
+  onlineFavoriteTemplateIds?: string[];
+  offlineArchivedTemplateIds?: string[];
+  onlineArchivedTemplateIds?: string[];
+  customPresets?: unknown[];
 }): void {
   const adminAddr = (process.env.PROJECTR_ADMIN_ADDR || '127.0.0.1:3553').trim();
   const secret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
@@ -1655,6 +1856,14 @@ function forwardPortalSyncToBackend(v: {
     classicEmoteWheel: v.classicEmoteWheel === true,
     victoryCrowns: typeof v.victoryCrowns === 'number' ? Math.max(0, Math.min(99999, Math.trunc(v.victoryCrowns))) : 99,
     rankedRank: typeof v.rankedRank === 'string' && v.rankedRank.trim() ? v.rankedRank.trim().slice(0, 32) : 'Unreal #1',
+    syncScope: v.syncScope || 'both',
+    favoriteTemplateIds: v.favoriteTemplateIds,
+    archivedTemplateIds: v.archivedTemplateIds,
+    offlineFavoriteTemplateIds: v.offlineFavoriteTemplateIds,
+    onlineFavoriteTemplateIds: v.onlineFavoriteTemplateIds,
+    offlineArchivedTemplateIds: v.offlineArchivedTemplateIds,
+    onlineArchivedTemplateIds: v.onlineArchivedTemplateIds,
+    customPresets: v.customPresets,
   };
   void fetch(`http://${adminAddr}/api/projectr/portal/sync`, {
     method: 'POST',
@@ -2126,7 +2335,15 @@ app.get('/api/checker/:accountId/render.png', async (req, res) => {
     const scope: 'all' | 'locker' | 'stw' = rawScope === 'locker' || rawScope === 'stw' ? rawScope : 'all';
     const category = typeof req.query['category'] === 'string' ? req.query['category'] : undefined;
     const rawOwn = typeof req.query['ownership'] === 'string' ? req.query['ownership'] : 'all';
-    const ownership: OwnershipFilter = ['all', 'owned', 'slotted', 'missing', 'exclusives'].includes(rawOwn)
+    const ownership: OwnershipFilter = [
+      'all',
+      'owned',
+      'slotted',
+      'missing',
+      'exclusives',
+      'favorites',
+      'archived',
+    ].includes(rawOwn)
       ? (rawOwn as OwnershipFilter)
       : 'all';
     const page = typeof req.query['page'] === 'string' ? Number(req.query['page']) : 1;
@@ -2319,6 +2536,10 @@ app.get('/api/locker/catalog', async (req, res) => {
     const rawSeason = typeof req.query['season'] === 'string' ? req.query['season'] : 'all';
     const rawSearch = typeof req.query['search'] === 'string' ? req.query['search'] : '';
     const exclusivesOnly = req.query['exclusivesOnly'] === 'true' || req.query['exclusivesOnly'] === '1';
+    const favoritesOnly = req.query['favoritesOnly'] === 'true' || req.query['favoritesOnly'] === '1';
+    const rawArchiveMode = typeof req.query['archivedMode'] === 'string' ? req.query['archivedMode'] : 'all';
+    const archivedMode: 'all' | 'exclude' | 'only' =
+      rawArchiveMode === 'exclude' || rawArchiveMode === 'only' ? rawArchiveMode : 'all';
     const rawSort = typeof req.query['sort'] === 'string' ? req.query['sort'] : 'rarity';
     const page = Number(req.query['page'] || 1);
     const limit = Number(req.query['limit'] || 48);
@@ -2359,6 +2580,8 @@ app.get('/api/locker/catalog', async (req, res) => {
       season: rawSeason,
       search: rawSearch,
       exclusivesOnly,
+      favoritesOnly,
+      archivedMode,
       sort: allowedSorts.has(rawSort as LockerSortMode) ? (rawSort as LockerSortMode) : 'rarity',
       page,
       limit,
@@ -3562,6 +3785,43 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/backend/status', (_req, res) => {
+  res.json({
+    ok: true,
+    ...getLocalBackendStatus(),
+    lobbyBotsApi: '/api/lobby-bots',
+    wsPath: '/ws/lobby-bots',
+  });
+});
+
+app.post('/api/backend/start', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const status = await startLocalBackendRuntime();
+  res.json({
+    ok: status.running,
+    ...status,
+    lobbyBotsApi: '/api/lobby-bots',
+    wsPath: '/ws/lobby-bots',
+  });
+});
+
+app.post('/api/backend/stop', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const status = await stopLocalBackendRuntime();
+  res.json({
+    ok: true,
+    ...status,
+    lobbyBotsApi: '/api/lobby-bots',
+    wsPath: '/ws/lobby-bots',
+  });
+});
+
 localVoiceRelay.registerHttpRoutes(app);
 registerLobbyBotRoutes(app);
 setupDevRoutes(app);
@@ -3650,6 +3910,15 @@ export class ErrorOverlay extends HTMLElement {}
   const httpServer = app.listen(port, bindHost, () => {
     console.log(`Project R Discord Portal listening on http://${bindHost}:${port}`);
     void syncVaultAthenaFile().catch(() => {});
+    void startLocalBackendRuntime()
+      .then((status) => {
+        console.log(
+          `Project R local backend ON (HTTP :${status.ports.http}, XMPP :${status.ports.xmpp}, Admin/Bots :${status.ports.admin})`,
+        );
+      })
+      .catch((err) => {
+        console.warn('Could not auto-start local backend:', err instanceof Error ? err.message : err);
+      });
 
     const clientId = (process.env['DISCORD_CLIENT_ID'] || '').trim();
     const botToken = (process.env['DISCORD_BOT_TOKEN'] || '').trim();
@@ -3739,6 +4008,7 @@ export class ErrorOverlay extends HTMLElement {}
     }
   });
   localVoiceRelay.attachToServer(httpServer);
+  registerLocalLobbyBotsWs(httpServer);
 }
 
 startServer();
