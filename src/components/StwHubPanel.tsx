@@ -26,6 +26,7 @@ interface StwExclusiveItem {
   rarity: string;
   editionOrSource: string;
   targetProfile: string;
+  pngUrl?: string;
 }
 
 interface StwHubPanelProps {
@@ -125,6 +126,37 @@ export function StwHubPanel({
     }
   };
 
+  const [busyQuickStw, setBusyQuickStw] = useState(false);
+
+  const handleUnlockAllPlusStw = async () => {
+    setBusyQuickStw(true);
+    setBundleNotice(null);
+    setBundleError(null);
+    try {
+      const res = await fetch('/api/vault/unlock-all-stw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        stwCounts?: { schematics?: number; heroes?: number; survivors?: number };
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Failed to enable Unlock All + STW.');
+      }
+      setBundleNotice(
+        `Unlock All + STW applied: ${data.stwCounts?.schematics ?? 0} schematics, ${data.stwCounts?.heroes ?? 0} heroes, ${data.stwCounts?.survivors ?? 0} survivors (1 of each).`,
+      );
+      await onRefreshVault?.();
+    } catch (err) {
+      setBundleError(err instanceof Error ? err.message : 'Failed to enable Unlock All + STW.');
+    } finally {
+      setBusyQuickStw(false);
+    }
+  };
+
   const zoneSummary = useMemo(() => {
     const zones = new Map<string, number>();
     for (const m of stwMissions) {
@@ -136,17 +168,27 @@ export function StwHubPanel({
   return (
     <section className="space-y-4 apple-fade-enter">
       {/* Clean Apple Summary Header */}
-      <div className="rounded-2xl bg-[#1C1C1E] border border-white/[0.08] p-4 sm:p-5 shadow-[0_2px_12px_rgba(0,0,0,0.24)] flex items-center justify-between gap-4">
+      <div className="rounded-2xl bg-[#1C1C1E] border border-white/[0.08] p-4 sm:p-5 shadow-[0_2px_12px_rgba(0,0,0,0.24)] flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.025em] text-[#F5F5F7]">
             Command Hub
           </h1>
           <p className="mt-0.5 text-[13px] text-[#8E8E93] tabular-nums">
-            Full Armory · PL {stwPowerLevel} · {stwTwinePeaksUnlocked ? 'Twine Peaks Unlocked' : 'Campaign'}
+            Full Armory (1 of Each) · PL {stwPowerLevel} · {stwTwinePeaksUnlocked ? 'Twine Peaks Unlocked' : 'Campaign'}
           </p>
         </div>
-        <div className="w-11 h-11 rounded-2xl bg-[#2C2C2E] flex items-center justify-center text-[#F5F5F7] shrink-0">
-          <Shield className="w-5 h-5" />
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            disabled={busyQuickStw}
+            onClick={() => void handleUnlockAllPlusStw()}
+            className="h-9 px-3.5 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-50 text-[13px] font-semibold text-white transition cursor-pointer whitespace-nowrap"
+          >
+            {busyQuickStw ? 'Applying…' : 'Unlock All + STW'}
+          </button>
+          <div className="w-10 h-10 rounded-xl bg-[#2C2C2E] flex items-center justify-center text-[#F5F5F7] shrink-0">
+            <Shield className="w-5 h-5" />
+          </div>
         </div>
       </div>
 
@@ -165,7 +207,7 @@ export function StwHubPanel({
       {/* OVERVIEW — Bento Summary + Bundles */}
       {tab === 'overview' ? (
         <div className="space-y-4 apple-fade-enter">
-          <AppleCheckerView scope="stw" hideHeaderStats />
+          <AppleCheckerView scope="stw" hideHeaderStats refreshKey={`${stwPowerLevel}-${bundleNotice || ''}`} />
 
           {/* Clean Exclusive Bundle Cards */}
           <div className="rounded-2xl bg-[#1C1C1E] border border-white/[0.08] p-4 sm:p-5 space-y-4 shadow-[0_2px_12px_rgba(0,0,0,0.24)]">
@@ -254,6 +296,7 @@ export function StwHubPanel({
                     name={item.name}
                     subtitle={item.editionOrSource}
                     rarity={item.rarity}
+                    iconUrl={item.pngUrl}
                     iconFallback={
                       item.category.includes('hero')
                         ? 'shield'
@@ -327,6 +370,7 @@ export function StwHubPanel({
         title={selectedExclusive?.name || ''}
         subtitle={selectedExclusive?.editionOrSource}
         rarity={selectedExclusive?.rarity || 'legendary'}
+        iconUrl={selectedExclusive?.pngUrl}
         iconFallback="shield"
         rows={
           selectedExclusive

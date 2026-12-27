@@ -113,12 +113,14 @@ export function AppleCheckerView({
   scope = 'all',
   initialCategory = 'all_types',
   hideHeaderStats = false,
+  refreshKey,
   onOpenSearchRef,
 }: {
   accountId?: string;
   scope?: CheckerGroupScope;
   initialCategory?: string;
   hideHeaderStats?: boolean;
+  refreshKey?: string | number;
   onOpenSearchRef?: React.MutableRefObject<(() => void) | null>;
 }) {
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory);
@@ -130,6 +132,8 @@ export function AppleCheckerView({
   const [selectedItem, setSelectedItem] = useState<CheckerItemRecord | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const requestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setSelectedCategory(initialCategory);
@@ -153,6 +157,10 @@ export function AppleCheckerView({
   }, [scope, selectedCategory]);
 
   const loadData = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     try {
       const qs = new URLSearchParams({
@@ -162,22 +170,31 @@ export function AppleCheckerView({
         page_size: '60',
       });
       if (search.trim()) qs.set('search', search.trim());
-      const res = await fetch(`/api/checker/${encodeURIComponent(accountId)}?${qs.toString()}`);
+      const res = await fetch(`/api/checker/${encodeURIComponent(accountId)}?${qs.toString()}`, {
+        signal: controller.signal,
+      });
       if (!res.ok) return;
       const json = (await res.json()) as CheckerApiResponse;
-      setData(json);
-    } catch {
-      // Retain previous snapshot on transient fetch errors
+      if (seq === requestSeqRef.current) {
+        setData(json);
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [accountId, ownership, page, queryCategory, search]);
+  }, [accountId, ownership, page, queryCategory, search, refreshKey]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
       void loadData();
-    }, 100);
-    return () => window.clearTimeout(t);
+    }, 80);
+    return () => {
+      window.clearTimeout(t);
+      abortRef.current?.abort();
+    };
   }, [loadData]);
 
   const scopedSummary = useMemo(() => {

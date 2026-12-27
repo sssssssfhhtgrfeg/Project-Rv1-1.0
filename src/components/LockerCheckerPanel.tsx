@@ -51,11 +51,12 @@ interface StwRenderSummary {
 interface LockerCheckerPanelProps {
   defaultMode?: 'br' | 'stw';
   hideStwMaxPanel?: boolean;
+  refreshKey?: string | number;
 }
 
 type CheckerSectionTab = 'overview' | 'collage' | 'accounts';
 
-export function LockerCheckerPanel({ defaultMode = 'br' }: LockerCheckerPanelProps) {
+export function LockerCheckerPanel({ defaultMode = 'br', refreshKey }: LockerCheckerPanelProps) {
   const [sectionTab, setSectionTab] = useState<CheckerSectionTab>('overview');
   const [mode, setMode] = useState<'br' | 'stw'>(defaultMode);
 
@@ -266,7 +267,7 @@ export function LockerCheckerPanel({ defaultMode = 'br' }: LockerCheckerPanelPro
       />
 
       {sectionTab === 'overview' ? (
-        <AppleCheckerView scope={mode === 'stw' ? 'stw' : 'all'} />
+        <AppleCheckerView scope={mode === 'stw' ? 'stw' : 'all'} refreshKey={refreshKey} />
       ) : null}
 
       {sectionTab === 'accounts' ? (

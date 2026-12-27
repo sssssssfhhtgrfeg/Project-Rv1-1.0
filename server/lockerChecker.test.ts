@@ -13,6 +13,7 @@ import {
   type CosmeticMetadata,
 } from './lockerChecker.ts';
 import { getFortniteGgPngForId, resolveCosmeticPngUrl } from './fortniteAssets.ts';
+import { classifyExclusivityAndStyles } from './lockerCheckerV2.ts';
 import { buildShopRotation } from './vaultStore.ts';
 
 function fakeMeta(seasonNum: number): CosmeticMetadata {
@@ -363,6 +364,37 @@ test('isUnreleasedBlacklisted cuts unreleased recruits, random, battalion/ballis
   // Standard released uncommon skins (Bullseye, Nog Ops, Scorpion)
   assert.equal(isUnreleasedBlacklisted('CID_259_Athena_Commando_F_StreetOps', 'Bullseye', '', 'AthenaCharacter', 'uncommon'), false);
   assert.equal(isUnreleasedBlacklisted('CID_046_Athena_Commando_F_HolidaySweater', 'Nog Ops', '', 'AthenaCharacter', 'uncommon'), false);
+});
+
+test('classifyExclusivityAndStyles strictly isolates Honor 20 Wonder from Wonder Woman, Jam Tracks, Music Packs, and LEGO derivatives', () => {
+  // Real Honor 20 Wonder -> Tier 1 Honor 20 Hardware
+  const honorWonder = classifyExclusivityAndStyles('CID_434_Athena_Commando_F_StealthHonor', 'Wonder', 9, 0, true, 'EXCLUSIVE', 'AthenaCharacter');
+  assert.equal(honorWonder.tier, 1);
+  assert.equal(honorWonder.reason, 'Honor 20 Hardware');
+
+  // Wonder Woman (DC Series) -> Tier 3 Standard & Series (never Honor 20!)
+  const wonderWoman = classifyExclusivityAndStyles('CID_A_187_Athena_Commando_F_Monarch', 'Wonder Woman', 17, 1, false, null, 'AthenaCharacter');
+  assert.equal(wonderWoman.tier, 3);
+  assert.equal(wonderWoman.reason, null);
+
+  // Winter Wonder Skye -> Tier 3 (never Honor 20!)
+  const winterWonderSkye = classifyExclusivityAndStyles('Character_Photographer_Holiday', 'Winter Wonder Skye', 23, 0, false, null, 'AthenaCharacter');
+  assert.equal(winterWonderSkye.tier, 3);
+  assert.equal(winterWonderSkye.reason, null);
+
+  // Jam Track Scenario -> Tier 3 (never Samsung S10 Hardware!)
+  const scenarioTrack = classifyExclusivityAndStyles('sid_placeholder_162', 'Scenario — A Tribe Called Quest', 29, 0, false, null, 'SparksSong');
+  assert.equal(scenarioTrack.tier, 3);
+  assert.equal(scenarioTrack.reason, null);
+
+  // Music Pack -> Tier 3 (never Crew / Starter Pack!)
+  const musicPack = classifyExclusivityAndStyles('MusicPack_001_Lobby', 'OG (Classic) Music Pack', 10, 0, false, null, 'AthenaMusicPack');
+  assert.equal(musicPack.tier, 3);
+  assert.equal(musicPack.reason, null);
+
+  // Wonder (LEGO) -> Tier 3 (LEGO style is not BR Honor 20 exclusive)
+  const legoWonder = classifyExclusivityAndStyles('JIDO_CID_434_Athena_Commando_F_StealthHonor', 'Wonder (LEGO)', 9, 0, true, 'EXCLUSIVE', 'JunoOutfitStyle');
+  assert.equal(legoWonder.tier, 3);
 });
 
 

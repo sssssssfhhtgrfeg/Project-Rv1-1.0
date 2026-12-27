@@ -29,7 +29,6 @@ import {
 } from 'lucide-react';
 import { isTrustedOAuthOrigin } from './lib/oauthOrigin';
 import { LockerCheckerPanel } from './components/LockerCheckerPanel';
-import { UnreleasedArchivePanel } from './components/UnreleasedArchivePanel';
 import { DataminerStudioPanel } from './components/DataminerStudioPanel';
 import { DevCommandCenter } from './components/DevCommandCenter';
 import { HybridDevHubPanel } from './components/HybridDevHubPanel';
@@ -626,7 +625,7 @@ export default function App() {
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
-  const [lockerSubTab, setLockerSubTab] = useState<'checker' | 'vault' | 'shop' | 'sprites' | 'unreleased'>('checker');
+  const [lockerSubTab, setLockerSubTab] = useState<'checker' | 'vault' | 'shop' | 'sprites'>('checker');
   const [githubRepo, setGithubRepo] = useState<string>(() => {
     try {
       return window.localStorage.getItem('projectr_github_repo') || '';
@@ -1879,26 +1878,134 @@ export default function App() {
             </section>
           ) : activeView === 'locker-stats' ? (
             <section className="space-y-4 apple-fade-enter">
-              <div className="rounded-2xl bg-[#1C1C1E] border border-white/[0.08] p-4 sm:p-5 flex items-center justify-between gap-4 shadow-[0_2px_12px_rgba(0,0,0,0.24)]">
-                <div className="min-w-0">
-                  <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.025em] text-[#F5F5F7] truncate">
-                    {vault?.displayName || 'ProjectRPlayer'}
-                  </h1>
-                  <p className="mt-0.5 text-[13px] text-[#8E8E93] tabular-nums">
-                    Locker · Level {vault?.battlePassLevel ?? 200} · {(vault?.vbucks ?? 13500).toLocaleString()} V-Bucks
-                  </p>
+              <div className="rounded-2xl bg-[#1C1C1E] border border-white/[0.08] p-4 sm:p-5 space-y-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.24)]">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.025em] text-[#F5F5F7] truncate">
+                      {vault?.displayName || 'ProjectRPlayer'}
+                    </h1>
+                    <p className="mt-0.5 text-[13px] text-[#8E8E93] tabular-nums">
+                      Locker · Level {vault?.battlePassLevel ?? 200} · STW PL {vault?.stwPowerLevel ?? 145} · {(vault?.vbucks ?? 13500).toLocaleString()} V-Bucks
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadVault()}
+                    className="h-9 px-3.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[13px] font-medium text-[#F5F5F7] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Sync
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void loadVault()}
-                  className="h-9 px-3.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[13px] font-medium text-[#F5F5F7] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Sync
-                </button>
+
+                {/* Quick Actions Bar */}
+                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/[0.07]">
+                  <button
+                    type="button"
+                    disabled={vaultBusy}
+                    onClick={() =>
+                      void mutateVault(
+                        '/api/vault/unlock-all-stw',
+                        {},
+                        'Unlock All + STW active: all released cosmetics unlocked + STW maxed (PL 145, strictly 1 of each item).',
+                      )
+                    }
+                    className="h-8 px-3.5 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-50 text-[12px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    Unlock All + STW
+                  </button>
+                  <button
+                    type="button"
+                    disabled={vaultBusy}
+                    onClick={() =>
+                      void mutateVault(
+                        '/api/vault/mode',
+                        { progressionMode: 'unlock_all' },
+                        'Unlock All active: all released cosmetics + STW items unlocked (1 of each).',
+                      )
+                    }
+                    className={`h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer whitespace-nowrap ${
+                      vault?.progressionMode !== 'progression'
+                        ? 'bg-white text-black font-semibold'
+                        : 'bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[#F5F5F7]'
+                    }`}
+                  >
+                    Unlock All
+                  </button>
+                  <button
+                    type="button"
+                    disabled={vaultBusy}
+                    onClick={() =>
+                      void mutateVault(
+                        '/api/projectr/stw/max-inventory',
+                        {
+                          tierMode: 'auto_era_max',
+                          perkMode: 'standard_godroll',
+                          includeFounders: true,
+                          fillBackpack: true,
+                          fillStorage: true,
+                        },
+                        'Max STW applied: all verified STW heroes, schematics, survivors, defenders & resources unlocked (1 of each).',
+                      )
+                    }
+                    className="h-8 px-3 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] disabled:opacity-50 text-[12px] font-medium text-[#F5F5F7] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#30D158]" />
+                    Max STW (1 of Each)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={vaultBusy}
+                    onClick={() =>
+                      void mutateVault(
+                        '/api/vault/mode',
+                        { progressionMode: 'progression' },
+                        'Locker mode set to Progression.',
+                      )
+                    }
+                    className={`h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer whitespace-nowrap ${
+                      vault?.progressionMode === 'progression'
+                        ? 'bg-white text-black font-semibold'
+                        : 'bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[#F5F5F7]'
+                    }`}
+                  >
+                    Progression
+                  </button>
+                  <button
+                    type="button"
+                    disabled={vaultBusy}
+                    onClick={() =>
+                      void mutateVault(
+                        '/api/vault/stats',
+                        { battlePassLevel: 1000 },
+                        'Maxed Battle Pass Level to 1000.',
+                      )
+                    }
+                    className="h-8 px-3 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] disabled:opacity-50 text-[12px] font-medium text-[#F5F5F7] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Trophy className="w-3.5 h-3.5 text-[#FFD60A]" />
+                    Max BP 1000
+                  </button>
+                  <button
+                    type="button"
+                    disabled={vaultBusy}
+                    onClick={() =>
+                      void mutateVault(
+                        '/api/vault/vbucks',
+                        { amount: 1000000 },
+                        'Set V-Bucks balance to 1,000,000.',
+                      )
+                    }
+                    className="h-8 px-3 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] disabled:opacity-50 text-[12px] font-medium text-[#F5F5F7] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Coins className="w-3.5 h-3.5 text-[#64D2FF]" />
+                    1M V-Bucks
+                  </button>
+                </div>
               </div>
 
-              <AppleSegmentedControl<'checker' | 'vault' | 'shop' | 'sprites' | 'unreleased'>
+              <AppleSegmentedControl<'checker' | 'vault' | 'shop' | 'sprites'>
                 value={lockerSubTab}
                 onChange={setLockerSubTab}
                 options={[
@@ -1906,12 +2013,14 @@ export default function App() {
                   { id: 'vault', label: 'Vault' },
                   { id: 'shop', label: 'Shop' },
                   { id: 'sprites', label: 'Sprites' },
-                  { id: 'unreleased', label: 'Archive' },
                 ]}
               />
 
-              {lockerSubTab === 'checker' ? <LockerCheckerPanel /> : null}
-              {lockerSubTab === 'unreleased' ? <UnreleasedArchivePanel /> : null}
+              {lockerSubTab === 'checker' ? (
+                <LockerCheckerPanel
+                  refreshKey={`${vault?.progressionMode}-${vault?.stwPowerLevel}-${vault?.battlePassLevel}-${vault?.vbucks}-${vault?.grantedItems?.length ?? 0}`}
+                />
+              ) : null}
 
               {lockerSubTab === 'vault' ? (
               <div className="space-y-5 apple-fade-enter">

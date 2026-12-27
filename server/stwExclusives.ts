@@ -217,7 +217,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
       'Aid_Core_Nocturno_MarkTargetExplosion_T05',
     ],
     vfxProfile: 'FoundersNocturnoVFX',
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/Assault_Auto_Founders_SR_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-Weapons-SK-SCAR-Rameriez.png',
   },
   {
     templateId: 'Schematic:SID_Assault_FoundersDrumroll_R_Ore_T05',
@@ -232,7 +232,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     tags: ['STW.Founder', 'STW.Founder.Limited', 'Soldier', 'Assault'],
     defaultPerks: ['Aid_Att_CriticalChance_T05', 'Aid_Att_Element_Energy_T05', 'Aid_Att_MagazineSize_T05', 'Aid_Att_CriticalDamage_T05', 'Aid_Att_Damage_T05', 'Aid_Att_Conditional_Affliction_T05'],
     vfxProfile: 'FoundersDrumrollVFX',
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/Assault_LMG_Founders_SR_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-Weapons-SK-Drum-Assault-Rifle.png',
   },
   {
     templateId: 'Schematic:SID_Shotgun_FoundersDeconstructor_R_Ore_T05',
@@ -247,7 +247,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     tags: ['STW.Founder', 'STW.Founder.Limited', 'Constructor', 'Shotgun'],
     defaultPerks: ['Aid_Att_CriticalChance_T05', 'Aid_Att_Element_Energy_T05', 'Aid_Att_CriticalDamage_T05', 'Aid_Att_ReloadSpeed_T05', 'Aid_Att_Damage_T05', 'Aid_Att_Conditional_Snare_T05'],
     vfxProfile: 'FoundersDeconstructorVFX',
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/Shotgun_Standard_Founders_SR_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-Weapons-SK-constructor-pump-shotgun.png',
   },
   {
     templateId: 'Schematic:SID_Pistol_FoundersQuickshot_R_Ore_T05',
@@ -262,7 +262,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     tags: ['STW.Founder', 'STW.Founder.Limited', 'Outlander', 'Pistol'],
     defaultPerks: ['Aid_Att_CriticalChance_T05', 'Aid_Att_Element_Energy_T05', 'Aid_Att_CriticalDamage_T05', 'Aid_Att_FireRate_T05', 'Aid_Att_ReloadSpeed_T05', 'Aid_Att_Conditional_Affliction_T05'],
     vfxProfile: 'FoundersQuickshotVFX',
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/Pistol_AutoHeavy_Founders_SR_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-Weapons-SK-Machine-Pistol.png',
   },
   {
     templateId: 'Schematic:SID_Sword_FoundersBlazingMasamune_R_Ore_T05',
@@ -277,7 +277,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     tags: ['STW.Founder', 'STW.Founder.Limited', 'Ninja', 'Sword'],
     defaultPerks: ['Aid_Att_Melee_AttackSpeed_T05', 'Aid_Att_Element_Fire_T05', 'Aid_Att_Melee_AttackSpeed_T05', 'Aid_Att_Melee_AttackSpeed_T05', 'Aid_Att_Melee_Damage_T05', 'Aid_Core_Masamune_SixthHitExplosion_T05'],
     vfxProfile: 'FoundersBlazingMasamuneVFX',
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/Edged_Sword_Founders_SR_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-Weapons-SK-ninja-sword-katana-01.png',
   },
   {
     templateId: 'Schematic:SID_Pistol_FoundersRevolt_R_Ore_T05',
@@ -292,24 +292,24 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     tags: ['STW.Founder', 'STW.Founder.Deluxe', 'Pistol'],
     defaultPerks: ['Aid_Att_CriticalChance_T05', 'Aid_Att_Element_Energy_T05', 'Aid_Att_CriticalDamage_T05', 'Aid_Att_MagazineSize_T05', 'Aid_Att_ReloadSpeed_T05', 'Aid_Core_Revolt_BulletChain_T04'],
     vfxProfile: 'FoundersRevoltChainVFX',
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/Pistol_SemiAuto_Founders_R_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-Weapons-SK-Double-D.png',
   },
   // 14 Standard/Deluxe Llama Founder Weapons
   ...[
-    ['SID_Pistol_HandCannon_Founders_R_Ore_T04', 'WID_Pistol_HandCannon_Founders_R_Ore_T04', "Founder's Lawbringer", 'Pistol_HandCannon_R_Icon'],
-    ['SID_Sniper_BoltAction_Founders_R_Ore_T04', 'WID_Sniper_BoltAction_Founders_R_Ore_T04', "Founder's Wasp", 'Sniper_BoltAction_R_Icon'],
-    ['SID_Pistol_Auto_Founders_R_Ore_T04', 'WID_Pistol_Auto_Founders_R_Ore_T04', "Founder's Vendetta", 'Pistol_SemiAuto_R_Icon'],
-    ['SID_Sniper_Auto_Founders_R_Ore_T04', 'WID_Sniper_Auto_Founders_R_Ore_T04', "Founder's Exterminator", 'Sniper_Auto_R_Icon'],
-    ['SID_Assault_SemiAuto_Founders_R_Ore_T04', 'WID_Assault_SemiAuto_Founders_R_Ore_T04', "Founder's Raptor", 'Assault_SemiAuto_R_Icon'],
-    ['SID_Shotgun_Auto_Founders_R_Ore_T04', 'WID_Shotgun_Auto_Founders_R_Ore_T04', "Founder's Bearcat", 'Shotgun_Auto_R_Icon'],
-    ['SID_Edged_Axe_Founders_R_Ore_T04', 'WID_Edged_Axe_Founders_R_Ore_T04', "Founder's Nightcleave", 'Edged_Sword_Light_R_Icon'],
-    ['SID_Edged_Sword_Heavy_Founders_R_Ore_T04', 'WID_Edged_Sword_Heavy_Founders_R_Ore_T04', "Founder's Greatsword", 'Edged_Sword_Heavy_R_Icon'],
-    ['SID_Edged_Axe_Heavy_Founders_R_Ore_T04', 'WID_Edged_Axe_Heavy_Founders_R_Ore_T04', "Founder's Skullcleave", 'Edged_Axe_Heavy_R_Icon'],
-    ['SID_Blunt_Hammer_Founders_R_Ore_T04', 'WID_Blunt_Hammer_Founders_R_Ore_T04', "Founder's Warhammer", 'Blunt_Hammer_Heavy_R_Icon'],
-    ['SID_Edged_Scythe_Founders_R_Ore_T04', 'WID_Edged_Scythe_Founders_R_Ore_T04', "Founder's Thresher", 'Edged_Scythe_R_Icon'],
-    ['SID_Sniper_NoScope_Founders_R_Ore_T04', 'WID_Sniper_NoScope_Founders_R_Ore_T04', "Founder's One Shot", 'Sniper_Standard_R_Icon'],
-    ['SID_Pistol_Revolver_Founders_R_Ore_T04', 'WID_Pistol_Revolver_Founders_R_Ore_T04', "Founder's Judge", 'Pistol_Revolver_R_Icon'],
-    ['SID_Pistol_Auto_Fast_Founders_R_Ore_T04', 'WID_Pistol_Auto_Fast_Founders_R_Ore_T04', "Founder's Viper", 'Pistol_Auto_R_Icon'],
+    ['SID_Pistol_HandCannon_Founders_R_Ore_T04', 'WID_Pistol_HandCannon_Founders_R_Ore_T04', "Founder's Lawbringer", 'T-Icon-Weapons-SK-Magnum'],
+    ['SID_Sniper_BoltAction_Founders_R_Ore_T04', 'WID_Sniper_BoltAction_Founders_R_Ore_T04', "Founder's Wasp", 'T-Icon-Weapons-Hunting-Rifle-01'],
+    ['SID_Pistol_Auto_Founders_R_Ore_T04', 'WID_Pistol_Auto_Founders_R_Ore_T04', "Founder's Vendetta", 'T-Icon-Weapons-SK-Jackalope'],
+    ['SID_Sniper_Auto_Founders_R_Ore_T04', 'WID_Sniper_Auto_Founders_R_Ore_T04', "Founder's Exterminator", 'T-Icon-Weapons-SK-Sniper-Exterminator'],
+    ['SID_Assault_SemiAuto_Founders_R_Ore_T04', 'WID_Assault_SemiAuto_Founders_R_Ore_T04', "Founder's Raptor", 'T-Icon-Weapons-Assault-01'],
+    ['SID_Shotgun_Auto_Founders_R_Ore_T04', 'WID_Shotgun_Auto_Founders_R_Ore_T04', "Founder's Bearcat", 'T-Icon-Weapons-SK-AutoShotGun'],
+    ['SID_Edged_Axe_Founders_R_Ore_T04', 'WID_Edged_Axe_Founders_R_Ore_T04', "Founder's Nightcleave", 'T-Icon-Weapons-SK-MilitaryMachete-MilitaryMachete'],
+    ['SID_Edged_Sword_Heavy_Founders_R_Ore_T04', 'WID_Edged_Sword_Heavy_Founders_R_Ore_T04', "Founder's Greatsword", 'T-Icon-Weapons-SK-Sword-03'],
+    ['SID_Edged_Axe_Heavy_Founders_R_Ore_T04', 'WID_Edged_Axe_Heavy_Founders_R_Ore_T04', "Founder's Skullcleave", 'T-Icon-Weapons-SK-MilitaryHandAxe'],
+    ['SID_Blunt_Hammer_Founders_R_Ore_T04', 'WID_Blunt_Hammer_Founders_R_Ore_T04', "Founder's Warhammer", 'T-Icon-Weapons-SK-MilitaryWarHammer'],
+    ['SID_Edged_Scythe_Founders_R_Ore_T04', 'WID_Edged_Scythe_Founders_R_Ore_T04', "Founder's Thresher", 'T-Icon-Weapons-SK-Scythe'],
+    ['SID_Sniper_NoScope_Founders_R_Ore_T04', 'WID_Sniper_NoScope_Founders_R_Ore_T04', "Founder's One Shot", 'T-Icon-Weapons-SK-Bolt-Rifle-With-Scope'],
+    ['SID_Pistol_Revolver_Founders_R_Ore_T04', 'WID_Pistol_Revolver_Founders_R_Ore_T04', "Founder's Judge", 'T-Icon-Weapons-SK-Magnum'],
+    ['SID_Pistol_Auto_Fast_Founders_R_Ore_T04', 'WID_Pistol_Auto_Fast_Founders_R_Ore_T04', "Founder's Viper", 'T-Icon-Weapons-SK-TMP'],
   ].map(([sid, wid, name, icon]) => ({
     templateId: `Schematic:${sid}`,
     weaponId: wid,
@@ -322,7 +322,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Founder', 'STW.Founder.Llama'],
     defaultPerks: ['Aid_Att_Damage_T04', 'Aid_Att_Element_Energy_T04'],
-    pngUrl: `https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/${icon}.png`,
+    pngUrl: `https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/${icon}.png`,
   })),
   // 8 Founder Exclusive Heroes + 2 Defenders
   {
@@ -365,7 +365,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     tags: ['STW.Founder', 'STW.Founder.Limited', 'Hero', 'Constructor'],
     defaultPerks: [],
     vfxProfile: 'FoundersConstructorHeroFX',
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Constructor_011_Founders_F_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Constructor-HID-Constructor-008-Founders-SR-T01.png',
   },
   {
     templateId: 'Hero:HID_Constructor_012_Founders_M_SR_T05',
@@ -379,7 +379,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     tags: ['STW.Founder', 'STW.Founder.Limited', 'Hero', 'Constructor'],
     defaultPerks: [],
     vfxProfile: 'FoundersConstructorHeroFX',
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Constructor_012_Founders_M_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Constructor-HID-Constructor-008-SR-T01.png',
   },
   {
     templateId: 'Hero:HID_Ninja_011_Founders_F_SR_T05',
@@ -393,7 +393,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     tags: ['STW.Founder', 'STW.Founder.Limited', 'Hero', 'Ninja'],
     defaultPerks: [],
     vfxProfile: 'FoundersNinjaHeroFX',
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Ninja_011_Founders_F_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Ninja-HID-Ninja-SlashBreath-Founders-SR-T01.png',
   },
   {
     templateId: 'Hero:HID_Ninja_012_Founders_M_SR_T05',
@@ -407,7 +407,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     tags: ['STW.Founder', 'STW.Founder.Limited', 'Hero', 'Ninja'],
     defaultPerks: [],
     vfxProfile: 'FoundersNinjaHeroFX',
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Ninja_012_Founders_M_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Ninja-HID-Ninja-StarsAssassin-Founders-SR-T01.png',
   },
   {
     templateId: 'Hero:HID_Outlander_011_Founders_F_SR_T05',
@@ -421,7 +421,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     tags: ['STW.Founder', 'STW.Founder.Limited', 'Hero', 'Outlander'],
     defaultPerks: [],
     vfxProfile: 'FoundersOutlanderHeroFX',
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Outlander_011_Founders_F_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Outlander-HID-Outlander-009-Founders-SR-T01.png',
   },
   {
     templateId: 'Hero:HID_Outlander_012_Founders_M_SR_T05',
@@ -435,7 +435,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     tags: ['STW.Founder', 'STW.Founder.Limited', 'Hero', 'Outlander'],
     defaultPerks: [],
     vfxProfile: 'FoundersOutlanderHeroFX',
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Outlander_012_Founders_M_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Outlander-HID-Outlander-008-Founders-SR-T01.png',
   },
   {
     templateId: 'Defender:DID_Founder_Pistol_F_VR_T04',
@@ -448,7 +448,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Founder', 'STW.Founder.SuperDeluxe', 'Defender'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/DID_Founder_Pistol_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Defenders-Defenders-Founders-F.png',
   },
   {
     templateId: 'Defender:DID_Founder_Shotgun_M_SR_T05',
@@ -461,7 +461,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Founder', 'STW.Founder.SuperDeluxe', 'Defender'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/DID_Founder_Assault_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Defenders-Defenders-Founders-M.png',
   },
   // Cross-mode BR grants
   {
@@ -527,7 +527,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Founder', 'Cosmetic.BR'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/cosmetics/br/umbrella_founders/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/1324/icon.png',
   },
   {
     templateId: 'AthenaGlider:FounderGlider',
@@ -540,7 +540,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Founder', 'Cosmetic.BR'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/cosmetics/br/founderglider/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/1323/icon.png',
   },
   {
     templateId: 'AthenaDance:EID_RideThePony_Athena',
@@ -579,7 +579,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Founder', 'Banner'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/banners/foundersbannerstandard/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/7154/icon.png',
   },
   {
     templateId: 'HomebaseBannerIcon:FoundersBannerDeluxe',
@@ -592,7 +592,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Founder', 'Banner'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/banners/foundersbannerdeluxe/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/7158/icon.png',
   },
   {
     templateId: 'HomebaseBannerIcon:FoundersBannerSuperDeluxe',
@@ -605,7 +605,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Founder', 'Banner'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/banners/foundersbannersuperdeluxe/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/7164/icon.png',
   },
   {
     templateId: 'HomebaseBannerIcon:FoundersBannerLimited',
@@ -618,7 +618,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Founder', 'Banner'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/banners/foundersbannerlimited/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/7169/icon.png',
   },
   {
     templateId: 'HomebaseBannerIcon:FoundersBannerUltimate',
@@ -631,7 +631,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Founder', 'Banner'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/banners/foundersbannerultimate/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/7174/icon.png',
   },
   {
     templateId: 'HomebaseBannerColor:DefaultColor22',
@@ -644,7 +644,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Founder', 'BannerColor'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/banners/foundersbannerultimate/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/7175/icon.png',
   },
   // Platform & Promotional Exclusives (PS+, Xbox, Twitch Prime, NVIDIA, Paragon, Battle Breakers)
   {
@@ -658,7 +658,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Platform.PS', 'Hero', 'Ninja'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Ninja_PS_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Ninja-HID-Ninja-Sony-R-T01.png',
   },
   {
     templateId: 'Hero:HID_Commando_PSPlus_Spitfire_SR_T05',
@@ -671,7 +671,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Platform.PS', 'Hero', 'Soldier'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Commando_PS_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-Commando-GCGrenade-SR-T01.png',
   },
   {
     templateId: 'Hero:HID_Constructor_PSPlus_GuardianPenny_SR_T05',
@@ -684,7 +684,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Platform.PS', 'Hero', 'Constructor'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Constructor_PS_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Constructor-HID-Constructor-Sony-R-T01.png',
   },
   {
     templateId: 'Hero:HID_Outlander_PSPlus_TrailblazerQuinn_SR_T05',
@@ -697,7 +697,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Platform.PS', 'Hero', 'Outlander'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Outlander_PS_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Outlander-HID-Outlander-SphereFragment-SR-T01.png',
   },
   {
     templateId: 'Hero:HID_Commando_Xbox_Renegade_SR_T05',
@@ -710,7 +710,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Platform.Xbox', 'Hero', 'Soldier'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Commando_Xbox_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-Commando-XBOX-R-T01.png',
   },
   {
     templateId: 'Hero:HID_Constructor_Xbox_GuardianBull_SR_T05',
@@ -723,7 +723,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Platform.Xbox', 'Hero', 'Constructor'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Constructor_Xbox_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Constructor-HID-Constructor-010-SR-T01.png',
   },
   {
     templateId: 'Hero:HID_Ninja_Xbox_JadeAssassinSarah_SR_T05',
@@ -736,7 +736,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Platform.Xbox', 'Hero', 'Ninja'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Ninja_Xbox_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Ninja-HID-Ninja-XBOX-R-T01.png',
   },
   {
     templateId: 'Hero:HID_Outlander_Xbox_TrailblazerJess_SR_T05',
@@ -749,7 +749,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Platform.Xbox', 'Hero', 'Outlander'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Outlander_Xbox_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Outlander-HID-Outlander-XBOX-R-T01.png',
   },
   {
     templateId: 'Hero:HID_Commando_Twitch_Havoc_SR_T05',
@@ -762,7 +762,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Promo.TwitchPrime', 'Hero', 'Soldier'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/cosmetics/br/cid_089_athena_commando_m_retrogrey/icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-089-Athena-Commando-M-RetroGrey.png',
   },
   {
     templateId: 'Hero:HID_Commando_Twitch_SubCommandoJonesy_SR_T05',
@@ -775,7 +775,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Promo.TwitchPrime', 'Hero', 'Soldier'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/cosmetics/br/cid_085_athena_commando_m_twitch/icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-085-Athena-Commando-M-Twitch.png',
   },
   {
     templateId: 'Hero:HID_Commando_Twitch_RescueTrooperHavoc_SR_T05',
@@ -788,7 +788,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Promo.TwitchPrime', 'Hero', 'Soldier'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/cosmetics/br/cid_089_athena_commando_m_retrogrey/icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-089-Athena-Commando-M-RetroGrey.png',
   },
   {
     templateId: 'HomebaseBannerIcon:TwitchPrimeSTWQuest',
@@ -801,7 +801,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Promo.TwitchPrime', 'Banner'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/banners/othertwitch/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/6890/icon.png',
   },
   {
     templateId: 'HomebaseBannerIcon:ParagonCollectorBanner',
@@ -814,7 +814,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Promo.Paragon', 'Banner'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/banners/otherparagon/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/6892/icon.png',
   },
   {
     templateId: 'HomebaseBannerIcon:GeForceStormMasterBanner',
@@ -827,7 +827,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Promo.Nvidia', 'Banner'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/banners/otherstormmaster/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/6893/icon.png',
   },
   {
     templateId: 'Schematic:SID_Assault_StormMaster_R_Ore_T04',
@@ -841,7 +841,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Promo.StormMaster', 'Assault'],
     defaultPerks: ['Aid_Att_Damage_T04', 'Aid_Att_Element_Energy_T04'],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/Assault_Auto_R_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-Weapons-SK-SCAR.png',
   },
   {
     templateId: 'Hero:HID_Ninja_BattleBreakers_Razor_SR_T05',
@@ -854,7 +854,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Promo.BattleBreakers', 'Hero', 'Ninja'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/cosmetics/br/cid_615_athena_commando_f_razor/icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Ninja-HID-Ninja-028-Razor-SR-T01.png',
   },
   {
     templateId: 'Hero:HID_Outlander_BattleBreakers_Kurohomura_SR_T05',
@@ -867,7 +867,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Promo.BattleBreakers', 'Hero', 'Outlander'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/cosmetics/br/cid_614_athena_commando_m_kurohomura/icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-544-Athena-Commando-M-Kurohomura.png',
   },
   {
     templateId: 'HomebaseBannerIcon:BattleBreakersArcadeBanner',
@@ -880,7 +880,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Promo.BattleBreakers', 'Banner'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/banners/otherbattlebreakers/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/3325/icon.png',
   },
   // Starter Packs (Heroes + Weapon/Trap Schematics)
   {
@@ -894,7 +894,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.StarterPack', 'Hero'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/cosmetics/br/cid_795_athena_commando_f_dumbopuzzle/icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Outlander-HID-Outlander-037-Fuzzy-Bear-Teddy-SR-T01.png',
   },
   {
     templateId: 'Schematic:SID_Assault_PapaBear_SR_Ore_T05',
@@ -908,7 +908,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.StarterPack', 'SMG'],
     defaultPerks: ['Aid_Att_CriticalChance_T05', 'Aid_Att_Element_Energy_T05', 'Aid_Att_CriticalDamage_T05', 'Aid_Att_ReloadSpeed_T05'],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/SMG_PapaBear_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-Weapons-TEDDYAssaultRifle.png',
   },
   {
     templateId: 'Hero:HID_Constructor_Starter_SamuraiScrapper_SR_T05',
@@ -921,7 +921,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.StarterPack', 'Hero'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/cosmetics/br/cid_852_athena_commando_m_samuraitrash/icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Ninja-HID-Ninja-037-Junk-Samurai-SR-T01.png',
   },
   {
     templateId: 'Schematic:SID_Piercing_Spear_Scrapper_SR_Ore_T05',
@@ -935,7 +935,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.StarterPack', 'Spear'],
     defaultPerks: ['Aid_Att_Melee_AttackSpeed_T05', 'Aid_Att_Element_Energy_T05'],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/Piercing_Spear_Scrapper_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-Weapons-JunkSamuraiSpear.png',
   },
   {
     templateId: 'Hero:HID_Ninja_Starter_Powerhouse_SR_T05',
@@ -948,7 +948,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.StarterPack', 'Hero'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/cosmetics/br/cid_908_athena_commando_m_powerhouse/icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-Commando-038-Shock-Wave-SR-T01.png',
   },
   {
     templateId: 'Schematic:SID_Assault_LectroShockRifle_SR_Ore_T05',
@@ -962,7 +962,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.StarterPack', 'Assault'],
     defaultPerks: ['Aid_Att_CriticalChance_T05', 'Aid_Att_Element_Energy_T05'],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/Assault_LectroShock_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-Weapons-ShockWaveAssaultRifle.png',
   },
   {
     templateId: 'Hero:HID_Constructor_Starter_MachinistMina_SR_T05',
@@ -975,7 +975,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.StarterPack', 'Hero'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/cosmetics/br/cid_986_athena_commando_f_machinistmina/icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Constructor-HID-Constructor-034-Mechstructor-SR-T01.png',
   },
   {
     templateId: 'Schematic:TID_Floor_ZapOMax_SR_T05',
@@ -988,20 +988,20 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.StarterPack', 'Trap'],
     defaultPerks: ['Aid_Att_Trap_Damage_T05', 'Aid_Att_Trap_ReloadSpeed_T05'],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/Trap_ZapOMax_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-Weapons-MechstructorTrap.png',
   },
   ...[
-    ['Hero:HID_Ninja_Starter_RoboRay_SR_T05', 'Robo-Ray', 'Robo-Ray Pack', 'cid_a_066_athena_commando_f_roboray'],
-    ['Hero:HID_Constructor_Starter_LokBot_SR_T05', 'Lok-Bot', 'Lok-Bot Pack', 'cid_a_127_athena_commando_m_lokbot'],
-    ['Hero:HID_Outlander_Starter_Lars_SR_T05', 'Lars', 'Lars Pack', 'cid_a_204_athena_commando_m_lars'],
-    ['Hero:HID_Outlander_Starter_RoboKevin_SR_T05', 'Robo-Kevin', 'Robo-Kevin Pack', 'cid_a_289_athena_commando_m_robokevin'],
-    ['Hero:HID_Ninja_Starter_MechaPop_SR_T05', 'Mecha-Pop', 'Mecha-Pop Pack', 'cid_a_367_athena_commando_m_mechapop'],
-    ['Hero:HID_Outlander_Clip_SR_T05', 'Cassie "Clip" Lipman', 'Homebase Starter', 'character_clip'],
-    ['Hero:HID_Soldier_Starter_Ned_SR_T05', 'Ned (The Eternal Wanderer)', 'Ned the Eternal Pack', 'character_ned'],
-    ['Hero:HID_Outlander_Starter_UntaskdCourier_SR_T05', "Untask'd Courier", "Untask'd Courier Pack", 'character_untaskdcourier'],
-    ['Hero:HID_Outlander_Starter_Vinderman2_SR_T05', 'Vinderman 2.0', 'Vinderman 2.0 Pack', 'character_vinderman'],
-    ['Hero:HID_Constructor_Starter_DrVinderbot_SR_T05', 'Dr. Vinderbot', 'Dr. Vinderbot Pack', 'character_vinderbot'],
-  ].map(([tid, name, src, brId]) => ({
+    ['Hero:HID_Ninja_Starter_RoboRay_SR_T05', 'Robo-Ray', 'Robo-Ray Pack', 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-A-046-Athena-Commando-F-AssembleR.png'],
+    ['Hero:HID_Constructor_Starter_LokBot_SR_T05', 'Lok-Bot', 'Lok-Bot Pack', 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-A-102-Athena-Commando-M-AssembleL.png'],
+    ['Hero:HID_Outlander_Starter_Lars_SR_T05', 'Lars', 'Lars Pack', 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-A-186-Athena-Commando-M-Lars.png'],
+    ['Hero:HID_Outlander_Starter_RoboKevin_SR_T05', 'Robo-Kevin', 'Robo-Kevin Pack', 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-A-268-Athena-Commando-M-AssembleK.png'],
+    ['Hero:HID_Ninja_Starter_MechaPop_SR_T05', 'Mecha-Pop', 'Mecha-Pop Pack', 'https://fortnite.gg/img/items/6467/icon.png'],
+    ['Hero:HID_Outlander_Clip_SR_T05', 'Cassie "Clip" Lipman', 'Homebase Starter', 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Outlander-HID-Outlander-038-Clip.png'],
+    ['Hero:HID_Soldier_Starter_Ned_SR_T05', 'Ned (The Eternal Wanderer)', 'Ned the Eternal Pack', 'https://fortnite.gg/img/items/9132/icon.png'],
+    ['Hero:HID_Outlander_Starter_UntaskdCourier_SR_T05', "Untask'd Courier", "Untask'd Courier Pack", 'https://fortnite.gg/img/items/10097/icon.png'],
+    ['Hero:HID_Outlander_Starter_Vinderman2_SR_T05', 'Vinderman 2.0', 'Vinderman 2.0 Pack', 'https://fortnite.gg/img/items/11446/icon.png'],
+    ['Hero:HID_Constructor_Starter_DrVinderbot_SR_T05', 'Dr. Vinderbot', 'Dr. Vinderbot Pack', 'https://fortnite.gg/img/items/11446/icon.png'],
+  ].map(([tid, name, src, iconUrl]) => ({
     templateId: tid,
     name,
     category: 'starter_packs' as StwExclusiveCategory,
@@ -1012,15 +1012,15 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.StarterPack', 'Hero'],
     defaultPerks: [],
-    pngUrl: `https://fortnite-api.com/images/cosmetics/br/${brId}/icon.png`,
+    pngUrl: iconUrl,
   })),
   // Storm King Mythics, Birthday Exclusives, Rare Event Schematics
   ...[
-    ['Schematic:SID_Assault_StormKingScourge_Mythic_Ore_T05', 'WID_Assault_StormKingScourge_Mythic_Ore_T05', "Storm King's Scourge", 'Assault_StormKing_Icon'],
-    ['Schematic:SID_Launcher_StormKingWrath_Mythic_Ore_T05', 'WID_Launcher_StormKingWrath_Mythic_Ore_T05', "Storm King's Wrath", 'Launcher_StormKing_Icon'],
-    ['Schematic:SID_Edged_Sword_StormKingRavager_Mythic_Ore_T05', 'WID_Edged_Sword_StormKingRavager_Mythic_Ore_T05', "Storm King's Ravager", 'Sword_StormKing_Icon'],
-    ['Schematic:SID_Blunt_Hammer_StormKingFury_Mythic_Ore_T05', 'WID_Blunt_Hammer_StormKingFury_Mythic_Ore_T05', "Storm King's Fury", 'Hammer_StormKing_Icon'],
-    ['Schematic:SID_Pistol_StormKingOnslaught_Mythic_Ore_T05', 'WID_Pistol_StormKingOnslaught_Mythic_Ore_T05', "Storm King's Onslaught", 'Pistol_StormKing_Icon'],
+    ['Schematic:SID_Assault_StormKingScourge_Mythic_Ore_T05', 'WID_Assault_StormKingScourge_Mythic_Ore_T05', "Storm King's Scourge", 'T-Icon-Weapons-Storm-King-Rifle'],
+    ['Schematic:SID_Launcher_StormKingWrath_Mythic_Ore_T05', 'WID_Launcher_StormKingWrath_Mythic_Ore_T05', "Storm King's Wrath", 'T-Icon-Weapons-StormKing-Launcher'],
+    ['Schematic:SID_Edged_Sword_StormKingRavager_Mythic_Ore_T05', 'WID_Edged_Sword_StormKingRavager_Mythic_Ore_T05', "Storm King's Ravager", 'T-Icon-Weapons-StormKingSword'],
+    ['Schematic:SID_Blunt_Hammer_StormKingFury_Mythic_Ore_T05', 'WID_Blunt_Hammer_StormKingFury_Mythic_Ore_T05', "Storm King's Fury", 'T-Icon-Weapons-StormKingHammer'],
+    ['Schematic:SID_Pistol_StormKingOnslaught_Mythic_Ore_T05', 'WID_Pistol_StormKingOnslaught_Mythic_Ore_T05', "Storm King's Onslaught", 'T-Icon-Weapons-StormKingPistol'],
   ].map(([sid, wid, name, icon]) => ({
     templateId: sid,
     weaponId: wid,
@@ -1034,7 +1034,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     tags: ['STW.Mythic', 'STW.MSK'],
     defaultPerks: ['Aid_Att_CriticalChance_T05', 'Aid_Att_Element_Energy_T05', 'Aid_Att_CriticalDamage_T05', 'Aid_Att_CriticalDamage_T05', 'Aid_Att_Damage_T05', 'Aid_Core_StormKing_T05'],
     vfxProfile: 'StormKingMythicVFX',
-    pngUrl: `https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/${icon}.png`,
+    pngUrl: `https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/${icon}.png`,
   })),
   {
     templateId: 'Hero:HID_Commando_Birthday_Ramirez_SR_T05',
@@ -1047,7 +1047,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Event.Birthday', 'Hero'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Commando_Birthday_Ramirez_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-Commando-010-Bday-SR-T01.png',
   },
   {
     templateId: 'Hero:HID_Commando_Birthday_Jonesy_SR_T05',
@@ -1060,7 +1060,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Event.Birthday', 'Hero'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Commando_Birthday_Jonesy_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Soldier-HID-Commando-GunTough-RS01-SR-T01.png',
   },
   {
     templateId: 'Hero:HID_Constructor_Birthday_Penny_SR_T05',
@@ -1073,7 +1073,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Event.Birthday', 'Hero'],
     defaultPerks: [],
-    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/HID_Constructor_Birthday_Penny_Icon.png',
+    pngUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Constructor-HID-Constructor-035-Birthday-Constructor-SR-T01.png',
   },
   {
     templateId: 'HomebaseBannerIcon:BirthdayCakeSploderCollectible',
@@ -1086,16 +1086,16 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Event.Birthday', 'Banner'],
     defaultPerks: [],
-    pngUrl: 'https://fortnite-api.com/images/banners/otherbirthday2018/icon.png',
+    pngUrl: 'https://fortnite.gg/img/items/1603/icon.png',
   },
   ...[
-    ['Schematic:SID_Launcher_JackOLauncher_SR_Ore_T05', 'WID_Launcher_JackOLauncher_SR_Ore_T05', 'Jack-O-Launcher', 'Fortnitemares Collection Book', 'Launcher_Pumpkin_SR_Icon'],
-    ['Schematic:SID_Assault_GraveDigger_SR_Ore_T05', 'WID_Assault_GraveDigger_SR_Ore_T05', 'Grave Digger', 'Fortnitemares Event', 'Assault_GraveDigger_Icon'],
-    ['Schematic:SID_Edged_Sword_SpectralBlade_SR_Ore_T05', 'WID_Edged_Sword_SpectralBlade_SR_Ore_T05', 'Spectral Blade', 'Frostnite Event', 'Sword_SpectralBlade_Icon'],
-    ['Schematic:SID_Assault_PainTrain_SR_Ore_T05', 'WID_Assault_PainTrain_SR_Ore_T05', 'Pain Train', 'Frostnite Event', 'Assault_PainTrain_Icon'],
-    ['Schematic:SID_Shotgun_Pulsar9000_SR_Ore_T05', 'WID_Shotgun_Pulsar9000_SR_Ore_T05', 'Pulsar 9000', 'Retro Sci-Fi Llama', 'Shotgun_Pulsar9000_Icon'],
-    ['Schematic:SID_Bow_Xenon_SR_Ore_T05', 'WID_Bow_Xenon_SR_Ore_T05', 'Xenon Bow', 'Neon Expansion Bow', 'Bow_Xenon_Icon'],
-    ['Schematic:SID_Bow_VacuumTube_SR_Ore_T05', 'WID_Bow_VacuumTube_SR_Ore_T05', 'Vacuum Tube Bow', 'Vacuum Tube Event', 'Bow_VacuumTube_Icon'],
+    ['Schematic:SID_Launcher_JackOLauncher_SR_Ore_T05', 'WID_Launcher_JackOLauncher_SR_Ore_T05', 'Jack-O-Launcher', 'Fortnitemares Collection Book', 'T-Icon-Weapons-SK-PumpkinLauncher'],
+    ['Schematic:SID_Assault_GraveDigger_SR_Ore_T05', 'WID_Assault_GraveDigger_SR_Ore_T05', 'Grave Digger', 'Fortnitemares Event', 'T-Icon-Weapons-SK-MachineGun-Halloween'],
+    ['Schematic:SID_Edged_Sword_SpectralBlade_SR_Ore_T05', 'WID_Edged_Sword_SpectralBlade_SR_Ore_T05', 'Spectral Blade', 'Frostnite Event', 'T-Icon-Weapons-Ghost_20Sword'],
+    ['Schematic:SID_Assault_PainTrain_SR_Ore_T05', 'WID_Assault_PainTrain_SR_Ore_T05', 'Pain Train', 'Frostnite Event', 'T-Icon-Weapons-SK-Rifle-HolidayTrain-Assault'],
+    ['Schematic:SID_Shotgun_Pulsar9000_SR_Ore_T05', 'WID_Shotgun_Pulsar9000_SR_Ore_T05', 'Pulsar 9000', 'Retro Sci-Fi Llama', 'T-Icon-Weapons-RetroSciFiShotgun'],
+    ['Schematic:SID_Bow_Xenon_SR_Ore_T05', 'WID_Bow_Xenon_SR_Ore_T05', 'Xenon Bow', 'Neon Expansion Bow', 'T-Icon-Weapons-NeonBow'],
+    ['Schematic:SID_Bow_VacuumTube_SR_Ore_T05', 'WID_Bow_VacuumTube_SR_Ore_T05', 'Vacuum Tube Bow', 'Vacuum Tube Event', 'T-Icon-Weapons-VacuumTubeBow'],
   ].map(([sid, wid, name, src, icon]) => ({
     templateId: sid,
     weaponId: wid,
@@ -1108,7 +1108,7 @@ export const STW_EXCLUSIVES_CATALOG: StwExclusiveItem[] = [
     hasRetailRelease: true,
     tags: ['STW.Event'],
     defaultPerks: ['Aid_Att_CriticalChance_T05', 'Aid_Att_Element_Energy_T05', 'Aid_Att_CriticalDamage_T05', 'Aid_Att_ReloadSpeed_T05'],
-    pngUrl: `https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources/Fort/Icons/${icon}.png`,
+    pngUrl: `https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/${icon}.png`,
   })),
 ];
 

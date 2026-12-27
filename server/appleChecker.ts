@@ -22,10 +22,13 @@ export type LockerCategoryKey =
   | 'lobby_music'
   | 'loading_screens'
   | 'kicks'
+  | 'sidekicks'
+  | 'auras'
   | 'jam_tracks'
   | 'instruments'
   | 'vehicles'
   | 'lego'
+  | 'fall_guys'
   | 'banners'
   | 'other_locker';
 
@@ -54,7 +57,7 @@ export interface CategoryMeta {
 }
 
 export const ALL_28_CATEGORIES: CategoryMeta[] = [
-  // 19 Locker Types
+  // 22 Locker Types
   { key: 'outfits', group: 'locker', label: 'Outfits', shortLabel: 'Outfits', icon: 'shirt', order: 1 },
   { key: 'back_blings', group: 'locker', label: 'Back Blings', shortLabel: 'Back Blings', icon: 'backpack', order: 2 },
   { key: 'pickaxes', group: 'locker', label: 'Pickaxes', shortLabel: 'Pickaxes', icon: 'pickaxe', order: 3 },
@@ -68,22 +71,25 @@ export const ALL_28_CATEGORIES: CategoryMeta[] = [
   { key: 'lobby_music', group: 'locker', label: 'Lobby Music', shortLabel: 'Music', icon: 'music', order: 11 },
   { key: 'loading_screens', group: 'locker', label: 'Loading Screens', shortLabel: 'Screens', icon: 'image', order: 12 },
   { key: 'kicks', group: 'locker', label: 'Kicks', shortLabel: 'Kicks', icon: 'footprints', order: 13 },
-  { key: 'jam_tracks', group: 'locker', label: 'Jam Tracks', shortLabel: 'Jam Tracks', icon: 'disc', order: 14 },
-  { key: 'instruments', group: 'locker', label: 'Instruments', shortLabel: 'Instruments', icon: 'guitar', order: 15 },
-  { key: 'vehicles', group: 'locker', label: 'Cars & Vehicles', shortLabel: 'Vehicles', icon: 'car', order: 16 },
-  { key: 'lego', group: 'locker', label: 'LEGO Kits & Decor', shortLabel: 'LEGO', icon: 'blocks', order: 17 },
-  { key: 'banners', group: 'locker', label: 'Banners & Colors', shortLabel: 'Banners', icon: 'flag', order: 18 },
-  { key: 'other_locker', group: 'locker', label: 'Other Locker Items', shortLabel: 'Other', icon: 'layers', order: 19 },
+  { key: 'sidekicks', group: 'locker', label: 'Sidekicks & Pets', shortLabel: 'Sidekicks', icon: 'heart', order: 14 },
+  { key: 'auras', group: 'locker', label: 'Festival Auras', shortLabel: 'Auras', icon: 'sparkles', order: 15 },
+  { key: 'jam_tracks', group: 'locker', label: 'Jam Tracks', shortLabel: 'Jam Tracks', icon: 'disc', order: 16 },
+  { key: 'instruments', group: 'locker', label: 'Instruments', shortLabel: 'Instruments', icon: 'guitar', order: 17 },
+  { key: 'vehicles', group: 'locker', label: 'Cars & Vehicles', shortLabel: 'Vehicles', icon: 'car', order: 18 },
+  { key: 'lego', group: 'locker', label: 'LEGO Kits & Decor', shortLabel: 'LEGO', icon: 'blocks', order: 19 },
+  { key: 'fall_guys', group: 'locker', label: 'Fall Guys Beans', shortLabel: 'Fall Guys', icon: 'gamepad', order: 20 },
+  { key: 'banners', group: 'locker', label: 'Banners & Colors', shortLabel: 'Banners', icon: 'flag', order: 21 },
+  { key: 'other_locker', group: 'locker', label: 'Other Locker Items', shortLabel: 'Other', icon: 'layers', order: 22 },
   // 9 STW Types
-  { key: 'stw_heroes', group: 'stw', label: 'STW Heroes', shortLabel: 'Heroes', icon: 'shield', order: 20 },
-  { key: 'stw_lead_survivors', group: 'stw', label: 'Lead Survivors', shortLabel: 'Leads', icon: 'crown', order: 21 },
-  { key: 'stw_survivors', group: 'stw', label: 'Survivors', shortLabel: 'Survivors', icon: 'users', order: 22 },
-  { key: 'stw_defenders', group: 'stw', label: 'Defenders', shortLabel: 'Defenders', icon: 'crosshair', order: 23 },
-  { key: 'stw_ranged', group: 'stw', label: 'Ranged Schematics', shortLabel: 'Ranged', icon: 'zap', order: 24 },
-  { key: 'stw_melee', group: 'stw', label: 'Melee Schematics', shortLabel: 'Melee', icon: 'sword', order: 25 },
-  { key: 'stw_traps', group: 'stw', label: 'Trap Schematics', shortLabel: 'Traps', icon: 'grid', order: 26 },
-  { key: 'stw_resources_llamas', group: 'stw', label: 'Resources & Llamas', shortLabel: 'Resources', icon: 'package', order: 27 },
-  { key: 'other_stw', group: 'stw', label: 'Other STW Items', shortLabel: 'Other STW', icon: 'archive', order: 28 },
+  { key: 'stw_heroes', group: 'stw', label: 'STW Heroes', shortLabel: 'Heroes', icon: 'shield', order: 23 },
+  { key: 'stw_lead_survivors', group: 'stw', label: 'Lead Survivors', shortLabel: 'Leads', icon: 'crown', order: 24 },
+  { key: 'stw_survivors', group: 'stw', label: 'Survivors', shortLabel: 'Survivors', icon: 'users', order: 25 },
+  { key: 'stw_defenders', group: 'stw', label: 'Defenders', shortLabel: 'Defenders', icon: 'crosshair', order: 26 },
+  { key: 'stw_ranged', group: 'stw', label: 'Ranged Schematics', shortLabel: 'Ranged', icon: 'zap', order: 27 },
+  { key: 'stw_melee', group: 'stw', label: 'Melee Schematics', shortLabel: 'Melee', icon: 'sword', order: 28 },
+  { key: 'stw_traps', group: 'stw', label: 'Trap Schematics', shortLabel: 'Traps', icon: 'grid', order: 29 },
+  { key: 'stw_resources_llamas', group: 'stw', label: 'Resources & Llamas', shortLabel: 'Resources', icon: 'package', order: 30 },
+  { key: 'other_stw', group: 'stw', label: 'Other STW Items', shortLabel: 'Other STW', icon: 'archive', order: 31 },
 ];
 
 export interface CheckerItemRecord {
@@ -178,7 +184,7 @@ export function normalizeStwAssetId(rawTemplateId: string): string {
     .replace(/_t0?[1-6]$/i, '');
 }
 
-/** Lossless 19-category classifier for `athena` and `common_core` templates. */
+/** Lossless category classifier for `athena` and `common_core` templates. */
 export function classifyLockerTemplate(
   templateId: string,
   backendType = '',
@@ -191,7 +197,18 @@ export function classifyLockerTemplate(
   const tagsL = gameplayTags.map((t) => t.toLowerCase());
 
   if (prefix === 'athenacharacter' || bt === 'athenacharacter') return 'outfits';
-  if (prefix === 'athenabackpack' || prefix === 'athenapetcarrier' || bt === 'athenabackpack' || bt === 'athenapetcarrier') return 'back_blings';
+  if (
+    prefix === 'cosmeticcompanion' ||
+    prefix === 'athenapet' ||
+    prefix === 'athenapetcarrier' ||
+    bt === 'cosmeticcompanion' ||
+    bt === 'athenapet' ||
+    bt === 'athenapetcarrier' ||
+    cat === 'sidekicks'
+  ) {
+    return 'sidekicks';
+  }
+  if (prefix === 'athenabackpack' || bt === 'athenabackpack') return 'back_blings';
   if (prefix === 'athenapickaxe' || bt === 'athenapickaxe') return 'pickaxes';
   if (prefix === 'athenaglider' || bt === 'athenaglider') return 'gliders';
   if (prefix === 'athenaskydivecontrail' || bt === 'athenaskydivecontrail') return 'contrails';
@@ -205,16 +222,18 @@ export function classifyLockerTemplate(
   if (prefix === 'athenamusicpack' || bt === 'athenamusicpack') return 'lobby_music';
   if (prefix === 'athenaloadingscreen' || bt === 'athenaloadingscreen') return 'loading_screens';
   if (prefix === 'athenashoes' || prefix === 'cosmeticshoes' || bt.includes('shoes')) return 'kicks';
+  if (prefix === 'sparksaura' || bt === 'sparksaura' || cat === 'auras') return 'auras';
   if (prefix === 'sparkssong' || bt === 'sparkssong') return 'jam_tracks';
   if (
     ['sparksguitar', 'sparksbass', 'sparksdrums', 'sparksmic', 'sparkskeyboard', 'sparksinstrument'].includes(prefix) ||
-    (bt.startsWith('sparks') && !bt.includes('aura') && bt !== 'sparkssong')
+    (bt.startsWith('sparks') && bt !== 'sparksaura' && bt !== 'sparkssong')
   ) {
     return 'instruments';
   }
   if (prefix.startsWith('vehiclecosmetics') || bt.startsWith('vehiclecosmetics') || bt.startsWith('delmar')) return 'vehicles';
   if (prefix.startsWith('juno_') || prefix.startsWith('juno') || bt.startsWith('juno') || bt === 'buildingset' || bt === 'decorbundle') return 'lego';
-  if (prefix.startsWith('homebasebanner') || bt.includes('banner')) return 'banners';
+  if (prefix === 'beanoutfit' || bt === 'beanoutfit' || prefix.startsWith('bean_') || bt.startsWith('bean') || cat === 'fall guys') return 'fall_guys';
+  if (prefix === 'bannertoken' || bt === 'bannertoken' || prefix.startsWith('homebasebanner') || bt.includes('banner')) return 'banners';
   return 'other_locker';
 }
 
@@ -226,7 +245,9 @@ export function classifyStwTemplate(
 ): StwCategoryKey {
   const prefix = (templateId.split(':')[0] || '').toLowerCase();
   const bare = (templateId.split(':')[1] || templateId).toLowerCase();
-  if (prefix === 'hero' || itemTypeHint === 'hero') return 'stw_heroes';
+  if (prefix === 'hero' || prefix === 'teamperk' || itemTypeHint === 'hero' || itemTypeHint === 'team_perk') {
+    return 'stw_heroes';
+  }
   if (prefix === 'worker' || itemTypeHint === 'lead_survivor' || itemTypeHint === 'survivor') {
     if (isManager || itemTypeHint === 'lead_survivor' || bare.startsWith('manager')) {
       return 'stw_lead_survivors';
@@ -236,10 +257,13 @@ export function classifyStwTemplate(
   if (prefix === 'defender' || itemTypeHint === 'defender') return 'stw_defenders';
   if (prefix === 'schematic' || itemTypeHint === 'ranged_weapon' || itemTypeHint === 'melee_weapon' || itemTypeHint === 'trap') {
     if (itemTypeHint === 'trap' || bare.includes('_trap_') || bare.startsWith('tid_')) return 'stw_traps';
-    if (itemTypeHint === 'melee_weapon' || /sword|axe|scythe|spear|hardware|club|blunt|edged/i.test(bare)) return 'stw_melee';
+    if (itemTypeHint === 'melee_weapon' || /sword|axe|scythe|spear|hardware|club|blunt|edged|piercing/i.test(bare)) return 'stw_melee';
     return 'stw_ranged';
   }
-  if (['accountresource', 'cardpack', 'ingredient', 'weapon', 'trap', 'gadget'].includes(prefix) || itemTypeHint === 'gadget') {
+  if (
+    ['accountresource', 'cardpack', 'ingredient', 'weapon', 'trap', 'gadget', 'ammo', 'personalvehicle'].includes(prefix) ||
+    ['gadget', 'ingredient', 'resource', 'ammo', 'llama'].includes(itemTypeHint || '')
+  ) {
     return 'stw_resources_llamas';
   }
   return 'other_stw';
@@ -254,19 +278,19 @@ function inferHeroClass(tid: string): string | null {
   return null;
 }
 
-const STW_EXTRA_RESOURCES: Array<{ tid: string; name: string; rarity: string; qty: number }> = [
-  { tid: 'AccountResource:reagent_evolver01', name: 'Pure Drop of Rain', rarity: 'rare', qty: 24500 },
-  { tid: 'AccountResource:reagent_evolver02', name: 'Lightning in a Bottle', rarity: 'epic', qty: 18200 },
-  { tid: 'AccountResource:reagent_evolver03', name: 'Eye of the Storm', rarity: 'legendary', qty: 12400 },
-  { tid: 'AccountResource:reagent_evolver04', name: 'Storm Shard', rarity: 'mythic', qty: 9800 },
-  { tid: 'AccountResource:reagent_alteration_upgrade_sr', name: 'Legendary PERK-UP!', rarity: 'legendary', qty: 42000 },
-  { tid: 'AccountResource:reagent_alteration_upgrade_vr', name: 'Epic PERK-UP!', rarity: 'epic', qty: 38000 },
-  { tid: 'AccountResource:voucher_herobuyback', name: 'Hero Recruitment Voucher', rarity: 'mythic', qty: 12 },
-  { tid: 'AccountResource:voucher_itembuyback', name: 'Weapon Research Voucher', rarity: 'mythic', qty: 12 },
-  { tid: 'Ingredient:Ingredient_Crystal_Sunbeam', name: 'Sunbeam Crystal', rarity: 'legendary', qty: 999 },
-  { tid: 'Ingredient:Ingredient_Ore_Brightcore', name: 'Brightcore Ore', rarity: 'legendary', qty: 999 },
-  { tid: 'Ingredient:Ingredient_Mechanical_Parts_T05', name: 'Efficient Mechanical Parts', rarity: 'legendary', qty: 999 },
-  { tid: 'CardPack:pack_founders_llama', name: "Founder's Llama", rarity: 'legendary', qty: 6 },
+const STW_EXTRA_RESOURCES: Array<{ tid: string; name: string; rarity: string; qty: number; iconUrl: string }> = [
+  { tid: 'AccountResource:reagent_c_t01', name: 'Pure Drop of Rain', rarity: 'rare', qty: 24500, iconUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Items-Reagent-C-T01.png' },
+  { tid: 'AccountResource:reagent_c_t02', name: 'Lightning in a Bottle', rarity: 'epic', qty: 18200, iconUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Items-Reagent-C-T02.png' },
+  { tid: 'AccountResource:reagent_c_t03', name: 'Eye of the Storm', rarity: 'legendary', qty: 12400, iconUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Items-Reagent-C-T03.png' },
+  { tid: 'AccountResource:reagent_c_t04', name: 'Storm Shard', rarity: 'mythic', qty: 9800, iconUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Items-Reagent-C-T04.png' },
+  { tid: 'AccountResource:reagent_alteration_upgrade_sr', name: 'Legendary PERK-UP!', rarity: 'legendary', qty: 42000, iconUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Items-WeaponPerkup-Legendary.png' },
+  { tid: 'AccountResource:reagent_alteration_upgrade_vr', name: 'Epic PERK-UP!', rarity: 'epic', qty: 38000, iconUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Items-WeaponPerkup-Epic.png' },
+  { tid: 'AccountResource:voucher_herobuyback', name: 'Hero Recruitment Voucher', rarity: 'mythic', qty: 12, iconUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Items-Currency-HeroRecruitmentVoucher.png' },
+  { tid: 'AccountResource:voucher_item_buyback', name: 'Weapon Research Voucher', rarity: 'mythic', qty: 12, iconUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Items-Currency-WeaponVoucher.png' },
+  { tid: 'Ingredient:ingredient_crystal_sunbeam', name: 'Sunbeam Crystal', rarity: 'legendary', qty: 999, iconUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-S-Loot-Crystal-Red.png' },
+  { tid: 'Ingredient:ingredient_ore_brightcore', name: 'Brightcore Ore', rarity: 'legendary', qty: 999, iconUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-S-Loot-Metal-Brightcore.png' },
+  { tid: 'Ingredient:ingredient_mechanical_parts_t05', name: 'Efficient Mechanical Parts', rarity: 'legendary', qty: 999, iconUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/T-Icon-Items-MechanicalParts-05.png' },
+  { tid: 'CardPack:cardpack_event_founders', name: "Founder's Llama", rarity: 'legendary', qty: 6, iconUrl: 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/PinataFoundersPack.png' },
 ];
 
 interface CachedMetaEntry {
@@ -286,7 +310,7 @@ interface CachedMetaEntry {
   isReleased: boolean;
 }
 
-let cachedAllItems: { at: number; records: CheckerItemRecord[] } | null = null;
+let cachedAllItems: { at: number; signature: string; records: CheckerItemRecord[] } | null = null;
 
 function buildAllRecordsForAccount(): CheckerItemRecord[] {
   const vault = getVault();
@@ -398,12 +422,16 @@ function buildAllRecordsForAccount(): CheckerItemRecord[] {
     Object.values(stwSnap?.campaign || {}).map((i) => i.templateId.toLowerCase()),
   );
 
+  const seenStwResourceNames = new Set<string>();
   const stwCatalog: StwMaxEntry[] = getVerifiedReleasedStwCatalog();
   for (const entry of stwCatalog) {
     const key = entry.schematicTemplateId.toLowerCase();
     if (uniqueRecords.has(key)) continue;
 
     const category = classifyStwTemplate(entry.schematicTemplateId, entry.itemType, entry.itemType === 'lead_survivor');
+    if (category === 'stw_resources_llamas') {
+      seenStwResourceNames.add(entry.displayName.toLowerCase());
+    }
     const inCampaign = isUnlockAll || vault.stwMaxApplied || campaignTids.has(key);
     const inCb = cbPeopleTids.has(key) || cbSchemTids.has(key);
     const ownership: OwnershipState =
@@ -417,11 +445,15 @@ function buildAllRecordsForAccount(): CheckerItemRecord[] {
         : 'campaign';
     const heroClass = category === 'stw_heroes' ? inferHeroClass(entry.schematicTemplateId) : null;
     const isMax = Boolean(vault.stwMaxApplied || isUnlockAll);
+    const defaultQty =
+      entry.itemType === 'ingredient' || entry.itemType === 'resource'
+        ? 999
+        : entry.itemType === 'ammo'
+          ? 9999
+          : 1;
 
     uniqueRecords.set(key, {
-      id: entry.supportsCrystalOreSplit
-        ? `${entry.baseArchetypeId}:${entry.evolutionPath}`
-        : entry.baseArchetypeId,
+      id: entry.baseArchetypeId,
       template_id: entry.schematicTemplateId,
       normalized_asset_id: normalizeStwAssetId(entry.schematicTemplateId),
       name: entry.displayName,
@@ -431,23 +463,28 @@ function buildAllRecordsForAccount(): CheckerItemRecord[] {
       ownership_state: ownership,
       rarity: entry.rarity,
       series: entry.isFounder ? "Founder's" : entry.isMythic ? 'Mythic' : null,
-      season_introduced: entry.isFounder ? 'Early Access (2017)' : 'Save the World',
-      icon_url: null,
+      season_introduced: entry.subType || (entry.isFounder ? 'Early Access (2017)' : 'Save the World'),
+      icon_url: entry.iconUrl || null,
       is_exclusive_or_og: entry.isFounder || entry.isMythic,
       exclusive_reason: entry.isFounder ? "Founder's Exclusive" : entry.isMythic ? 'Mythic' : null,
-      power_level: isMax ? (stwSnap?.itemPowerLevel ?? 144) : 130,
-      supercharger_level: isMax ? 5 : 0,
+      power_level:
+        category === 'stw_resources_llamas'
+          ? null
+          : isMax
+            ? (stwSnap?.itemPowerLevel ?? 144)
+            : 130,
+      supercharger_level: category === 'stw_resources_llamas' ? 0 : isMax ? 5 : 0,
       hero_class: heroClass,
       commander_perk: heroClass ? `${entry.displayName} +` : null,
       standard_perk: heroClass ? `${entry.displayName} Standard` : null,
       perks: [...entry.perkHint],
-      quantity: 1,
+      quantity: defaultQty,
     });
   }
 
   for (const resItem of STW_EXTRA_RESOURCES) {
     const key = resItem.tid.toLowerCase();
-    if (uniqueRecords.has(key)) continue;
+    if (uniqueRecords.has(key) || seenStwResourceNames.has(resItem.name.toLowerCase())) continue;
     uniqueRecords.set(key, {
       id: resItem.tid.split(':')[1] || resItem.tid,
       template_id: resItem.tid,
@@ -460,7 +497,7 @@ function buildAllRecordsForAccount(): CheckerItemRecord[] {
       rarity: resItem.rarity,
       series: null,
       season_introduced: 'Save the World',
-      icon_url: null,
+      icon_url: resItem.iconUrl,
       is_exclusive_or_og: resItem.tid.includes('founders'),
       exclusive_reason: resItem.tid.includes('founders') ? "Founder's Llama" : null,
       power_level: null,
@@ -477,11 +514,13 @@ function buildAllRecordsForAccount(): CheckerItemRecord[] {
 }
 
 function getCachedAllRecords(force = false): CheckerItemRecord[] {
-  if (!force && cachedAllItems && Date.now() - cachedAllItems.at < 5000) {
+  const vault = getVault();
+  const signature = `${vault.progressionMode}:${vault.stwMaxApplied ? '1' : '0'}:${vault.grantedItems.length}:${vault.stwCrossEraSnapshot?.updatedAt || ''}:${vault.buildVersion}`;
+  if (!force && cachedAllItems && cachedAllItems.signature === signature && Date.now() - cachedAllItems.at < 5000) {
     return cachedAllItems.records;
   }
   const records = buildAllRecordsForAccount();
-  cachedAllItems = { at: Date.now(), records };
+  cachedAllItems = { at: Date.now(), signature, records };
   return records;
 }
 
@@ -541,7 +580,7 @@ export function queryLosslessChecker(options?: {
     if (rec.group === 'locker') lockerTotal += 1;
     else stwTotal += 1;
 
-    if (row.thumbnails.length < 4 && (rec.icon_url || rec.group === 'stw')) {
+    if (row.thumbnails.length < 4 && rec.icon_url) {
       row.thumbnails.push({
         id: rec.id,
         name: rec.name,
@@ -685,10 +724,14 @@ function rarityDotColor(r: string): string {
   }
 }
 
+const STW_ICONS_DIR = path.resolve(process.cwd(), 'cache', 'stw', 'icons');
+
 async function readStrictCachedPng(id: string, size: number): Promise<Buffer | null> {
-  const safe = id.toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 90) + '.png';
-  const full = path.join(ICONS_DIR, safe);
-  if (!fs.existsSync(full)) return null;
+  const bare = id.includes(':') ? id.split(':')[1] : id;
+  const safe = bare.toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 90) + '.png';
+  const candidates = [path.join(ICONS_DIR, safe), path.join(STW_ICONS_DIR, safe)];
+  const full = candidates.find((p) => fs.existsSync(p));
+  if (!full) return null;
   try {
     const raw = fs.readFileSync(full);
     if (raw.length < 24 || !raw.subarray(0, 8).equals(PNG_MAGIC)) return null;
@@ -817,7 +860,7 @@ export async function renderAppleCheckerPng(options?: {
     })
     .join('');
 
-  const scopeTitle = scope === 'locker' ? '19 Locker Categories' : scope === 'stw' ? '9 Save the World Categories' : 'All 28 Categories · Lossless Summary';
+  const scopeTitle = scope === 'locker' ? '22 Locker Categories' : scope === 'stw' ? '9 Save the World Categories' : 'All 31 Categories · Lossless Summary';
 
   const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
     <rect width="${width}" height="${height}" fill="${bg}" />

@@ -545,15 +545,27 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
               className="rounded-full border border-white/[0.08] bg-[#1C1C1E] px-4 py-2.5 text-xs font-medium text-[#f5f5f7] focus:border-[#2997ff] focus:outline-none"
             >
               <option value="all">All Categories</option>
-              <option value="outfit">Outfits</option>
-              <option value="back">Back Blings</option>
-              <option value="pickaxe">Pickaxes</option>
-              <option value="glider">Gliders</option>
-              <option value="emote">Emotes</option>
-              <option value="wrap">Wraps</option>
-              <option value="kick">Kicks</option>
-              <option value="vehicle">Vehicles</option>
-              <option value="jam">Jam Tracks</option>
+              <option value="outfits">Outfits</option>
+              <option value="back_blings">Back Blings</option>
+              <option value="pickaxes">Pickaxes</option>
+              <option value="gliders">Gliders</option>
+              <option value="contrails">Contrails</option>
+              <option value="emotes">Emotes</option>
+              <option value="sprays">Sprays</option>
+              <option value="emoticons">Emoticons</option>
+              <option value="toys">Toys</option>
+              <option value="wraps">Wraps</option>
+              <option value="music_packs">Music Packs</option>
+              <option value="loading_screens">Loading Screens</option>
+              <option value="kicks">Kicks</option>
+              <option value="sidekicks">Sidekicks</option>
+              <option value="auras">Auras</option>
+              <option value="jam_tracks">Jam Tracks</option>
+              <option value="instruments">Instruments</option>
+              <option value="vehicles">Vehicles</option>
+              <option value="lego">LEGO</option>
+              <option value="fall_guys">Fall Guys</option>
+              <option value="banners">Banners</option>
             </select>
             <button
               onClick={() => void loadReport()}

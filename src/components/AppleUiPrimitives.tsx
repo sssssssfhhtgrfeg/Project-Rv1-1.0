@@ -328,6 +328,10 @@ export function AppleItemCard({
 }) {
   const [imgFailed, setImgFailed] = useState(false);
 
+  useEffect(() => {
+    setImgFailed(false);
+  }, [iconUrl]);
+
   return (
     <button
       type="button"

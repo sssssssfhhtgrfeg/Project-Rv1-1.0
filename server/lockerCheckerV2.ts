@@ -84,7 +84,7 @@ export interface CheckedStwSchematic {
   templateId: string;
   name: string;
   itemType: 'ranged_weapon' | 'melee_weapon' | 'trap';
-  rarity: 'epic' | 'legendary' | 'mythic';
+  rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
   powerLevel: number;
   element: ElementType;
   evolutionPath: 'none' | 'ore' | 'crystal';
@@ -390,52 +390,61 @@ const PARENT_ATTACHED_BUILT_IN_BY_EMOTE_ID = new Map<string, string>([
 ]);
 
 const OUTFIT_BUILT_IN_EMOTE_LABELS: Array<{ match: RegExp; emoteName: string }> = [
-  { match: /cid_843_athena_commando_m_hightowerdate|iron\s*man/i, emoteName: 'Suit Up' },
-  { match: /cid_844_athena_commando_m_hightowerwasabi|wolverine/i, emoteName: 'Snikt!' },
-  { match: /cid_845_athena_commando_m_hightowertomato|doctor\s*doom/i, emoteName: 'Victory Von Doom' },
-  { match: /cid_842_athena_commando_m_hightowergrape|thor/i, emoteName: 'God of Thunder' },
-  { match: /cid_846_athena_commando_f_hightowermango|she-hulk/i, emoteName: 'Gamma Overload' },
-  { match: /cid_847_athena_commando_f_hightowersquash|mystique/i, emoteName: 'Shapeshifter' },
-  { match: /cid_848_athena_commando_f_hightowerhoneydew|storm/i, emoteName: 'Gale Force' },
+  { match: /^cid_843_athena_commando_m_hightowerdate$/i, emoteName: 'Suit Up' },
+  { match: /^cid_844_athena_commando_m_hightowerwasabi$/i, emoteName: 'Snikt!' },
+  { match: /^cid_845_athena_commando_m_hightowertomato$/i, emoteName: 'Victory Von Doom' },
+  { match: /^cid_842_athena_commando_m_hightowergrape$/i, emoteName: 'God of Thunder' },
+  { match: /^cid_846_athena_commando_f_hightowermango$/i, emoteName: 'Gamma Overload' },
+  { match: /^cid_847_athena_commando_f_hightowersquash$/i, emoteName: 'Shapeshifter' },
+  { match: /^cid_848_athena_commando_f_hightowerhoneydew$/i, emoteName: 'Gale Force' },
 ];
 
-const TIER1_PATTERNS: Array<{ rx: RegExp; reason: string; ogBadges?: string[] }> = [
-  { rx: /cid_028_athena_commando_f\b|renegade raider/i, reason: 'Season 1 Season Shop', ogBadges: ['OG', 'CHECKERED'] },
-  { rx: /cid_017_athena_commando_m\b|aerial assault trooper/i, reason: 'Season 1 Season Shop', ogBadges: ['OG'] },
-  { rx: /pickaxe_lockjaw|raider'?s revenge/i, reason: 'Season 1 Season Shop', ogBadges: ['OG'] },
-  { rx: /cid_030_athena_commando_m_halloween|skull trooper/i, reason: 'OG Purple Skull Style', ogBadges: ['PURPLE', 'OG'] },
-  { rx: /cid_029_athena_commando_f_halloween|ghoul trooper/i, reason: 'OG Pink Ghoul Style', ogBadges: ['PINK', 'OG'] },
-  { rx: /cid_035_athena_commando_m_medieval|black knight/i, reason: 'Season 2 Battle Pass', ogBadges: ['S2 BP'] },
-  { rx: /bid_004_blackknight|black shield/i, reason: 'Season 2 Battle Pass', ogBadges: ['S2 BP'] },
-  { rx: /cid_116_athena_commando_m_carbideblack|omega\b/i, reason: 'Season 4 Max Lights', ogBadges: ['MAX LIGHTS'] },
-  { rx: /cid_115_athena_commando_m_bluebadger|carbide\b/i, reason: 'Season 4 Max Lights', ogBadges: ['MAX LIGHTS'] },
-  { rx: /cid_701_athena_commando_m_bananaagent|agent peely/i, reason: 'C2S2 Golden Peely', ogBadges: ['GOLD 100%'] },
-  { rx: /cid_566_athena_commando_m_crazyeight|8-ball/i, reason: 'C2S1 Scratched Style', ogBadges: ['SCRATCHED'] },
-  { rx: /cid_526_athena_commando_f_theparadigm|the paradigm/i, reason: 'Season X OG Paradigm', ogBadges: ['OG'] },
-  { rx: /cid_175_athena_commando_m_celestial|galaxy\b/i, reason: 'Samsung Note 9 Hardware', ogBadges: ['HARDWARE'] },
-  { rx: /cid_313_athena_commando_m_kpopfashion|ikonik/i, reason: 'Samsung S10 Hardware', ogBadges: ['HARDWARE'] },
-  { rx: /eid_kpopdance03|scenario/i, reason: 'Samsung S10 Hardware', ogBadges: ['HARDWARE'] },
-  { rx: /cid_342_athena_commando_m_streetracermetallic|honor guard/i, reason: 'Honor View 20 Hardware', ogBadges: ['HARDWARE'] },
-  { rx: /cid_434_athena_commando_f_stealthhonor|wonder\b/i, reason: 'Honor 20 Hardware', ogBadges: ['HARDWARE'] },
-  { rx: /cid_386_athena_commando_m_streetopsstealth|stealth reflex/i, reason: 'NVIDIA GeForce Bundle', ogBadges: ['HARDWARE'] },
-  { rx: /cid_183_athena_commando_m_modernmilitaryred|double helix/i, reason: 'Nintendo Switch Bundle', ogBadges: ['HARDWARE'] },
-  { rx: /cid_441_athena_commando_f_cyberscavengerblue|dark vertex/i, reason: 'Xbox One S Bundle', ogBadges: ['HARDWARE'] },
-  { rx: /cid_174_athena_commando_f_carbidewhite|eon\b/i, reason: 'Xbox One S Bundle', ogBadges: ['HARDWARE'] },
-  { rx: /cid_114_athena_commando_f_tacticalwoodland|royale bomber/i, reason: 'PS4 Controller Bundle', ogBadges: ['HARDWARE'] },
-  { rx: /cid_757_athena_commando_f_wildcat|wildcat/i, reason: 'Switch Wildcat Bundle', ogBadges: ['HARDWARE'] },
-  { rx: /cid_096_athena_commando_f_founder|rose team leader/i, reason: "STW Founder's Pack", ogBadges: ['FOUNDER'] },
-  { rx: /cid_095_athena_commando_m_founder|warpaint/i, reason: "STW Founder's Pack", ogBadges: ['FOUNDER'] },
-  { rx: /founder'?s? (glider|umbrella)|umbrella_founders|founderglider/i, reason: "STW Founder's Pack", ogBadges: ['FOUNDER'] },
-  { rx: /axe of champions/i, reason: 'FNCS Champion Winner', ogBadges: ['TOURNEY'] },
-  { rx: /eid_floss|floss\b/i, reason: 'Season 2 Battle Pass', ogBadges: ['S2 BP'] },
-  { rx: /glider_warthog|mako\b/i, reason: 'Season 1 Level 25', ogBadges: ['S1'] },
-];
+const TIER1_EXACT_IDS: Record<string, { reason: string; ogBadges: string[] }> = {
+  cid_028_athena_commando_f: { reason: 'Season 1 Season Shop', ogBadges: ['OG', 'CHECKERED'] },
+  cid_017_athena_commando_m: { reason: 'Season 1 Season Shop', ogBadges: ['OG'] },
+  pickaxe_lockjaw: { reason: 'Season 1 Season Shop', ogBadges: ['OG'] },
+  glider_warthog: { reason: 'Season 1 Level 25', ogBadges: ['S1'] },
+  cid_030_athena_commando_m_halloween: { reason: 'OG Purple Skull Style', ogBadges: ['PURPLE', 'OG'] },
+  cid_029_athena_commando_f_halloween: { reason: 'OG Pink Ghoul Style', ogBadges: ['PINK', 'OG'] },
+  bid_105_ghostportal: { reason: 'OG Purple Portal Style', ogBadges: ['PURPLE'] },
+  cid_035_athena_commando_m_medieval: { reason: 'Season 2 Battle Pass', ogBadges: ['S2 BP'] },
+  bid_004_blackknight: { reason: 'Season 2 Battle Pass', ogBadges: ['S2 BP'] },
+  eid_floss: { reason: 'Season 2 Battle Pass', ogBadges: ['S2 BP'] },
+  cid_116_athena_commando_m_carbideblack: { reason: 'Season 4 Max Lights', ogBadges: ['MAX LIGHTS'] },
+  cid_115_athena_commando_m_carbideblue: { reason: 'Season 4 Max Lights', ogBadges: ['MAX LIGHTS'] },
+  cid_701_athena_commando_m_bananaagent: { reason: 'C2S2 Golden Peely', ogBadges: ['GOLD 100%'] },
+  cid_566_athena_commando_m_crazyeight: { reason: 'C2S1 Scratched Style', ogBadges: ['SCRATCHED'] },
+  cid_526_athena_commando_f_theparadigm: { reason: 'Season X OG Paradigm', ogBadges: ['OG'] },
+  cid_547_athena_commando_f_meteorwoman: { reason: 'Season X Scientist / Paradigm', ogBadges: ['OG'] },
+  cid_175_athena_commando_m_celestial: { reason: 'Samsung Note 9 Hardware', ogBadges: ['HARDWARE'] },
+  cid_313_athena_commando_m_kpopfashion: { reason: 'Samsung S10 Hardware', ogBadges: ['HARDWARE'] },
+  eid_kpopdance03: { reason: 'Samsung S10 Hardware', ogBadges: ['HARDWARE'] },
+  cid_479_athena_commando_f_davinci: { reason: 'Samsung Glow Bundle', ogBadges: ['HARDWARE'] },
+  cid_342_athena_commando_m_streetracermetallic: { reason: 'Honor View 20 Hardware', ogBadges: ['HARDWARE'] },
+  cid_434_athena_commando_f_stealthhonor: { reason: 'Honor 20 Hardware', ogBadges: ['HARDWARE'] },
+  cid_386_athena_commando_m_streetopsstealth: { reason: 'NVIDIA GeForce Bundle', ogBadges: ['HARDWARE'] },
+  cid_259_athena_commando_m_streetops: { reason: 'NVIDIA GeForce Bundle', ogBadges: ['HARDWARE'] },
+  cid_183_athena_commando_m_modernmilitaryred: { reason: 'Nintendo Switch Bundle', ogBadges: ['HARDWARE'] },
+  cid_441_athena_commando_f_cyberscavengerblue: { reason: 'Xbox One S Bundle', ogBadges: ['HARDWARE'] },
+  cid_174_athena_commando_f_carbidewhite: { reason: 'Xbox One S Bundle', ogBadges: ['HARDWARE'] },
+  cid_114_athena_commando_f_tacticalwoodland: { reason: 'Twitch Prime Pack 2', ogBadges: ['TWITCH'] },
+  cid_113_athena_commando_m_blueace: { reason: 'PS4 PlayStation Bundle', ogBadges: ['HARDWARE'] },
+  cid_757_athena_commando_f_wildcat: { reason: 'Switch Wildcat Bundle', ogBadges: ['HARDWARE'] },
+  cid_096_athena_commando_f_founder: { reason: "STW Founder's Pack", ogBadges: ['FOUNDER'] },
+  cid_095_athena_commando_m_founder: { reason: "STW Founder's Pack", ogBadges: ['FOUNDER'] },
+  founderglider: { reason: "STW Founder's Pack", ogBadges: ['FOUNDER'] },
+  founderumbrella: { reason: "STW Founder's Pack", ogBadges: ['FOUNDER'] },
+  umbrella_founders: { reason: "STW Founder's Pack", ogBadges: ['FOUNDER'] },
+  pickaxe_id_376_fncs: { reason: 'FNCS Champion Winner', ogBadges: ['TOURNEY'] },
+  pickaxe_id_804_fncss20male: { reason: 'FNCS Champion Winner', ogBadges: ['TOURNEY'] },
+  pickaxe_fncschampion: { reason: 'FNCS Champion Winner', ogBadges: ['TOURNEY'] },
+};
 
 const TIER2_PATTERNS: Array<{ rx: RegExp; reason: string }> = [
-  { rx: /starter|pack|crew/i, reason: 'Crew / Starter Pack' },
-  { rx: /winterfest|fortnitemares|valentines|birthday|halloween/i, reason: 'Event Reward' },
-  { rx: /twitch|ps\s*plus|playstation|xbox/i, reason: 'Platform / Promo Reward' },
-  { rx: /fncs|tournament|cup\b/i, reason: 'Competitive Reward' },
+  { rx: /(?:starter\s*pack|\bcrew\b|quest\s*pack|challenge\s*pack)/i, reason: 'Crew / Starter Pack' },
+  { rx: /\b(?:winterfest|fortnitemares|valentines|birthday|halloween)\b/i, reason: 'Event Reward' },
+  { rx: /\b(?:twitch|ps\s*plus|psplus|playstation|xbox)\b/i, reason: 'Platform / Promo Reward' },
+  { rx: /\b(?:fncs|tournament|cup)\b/i, reason: 'Competitive Reward' },
 ];
 
 export function classifyExclusivityAndStyles(
@@ -445,6 +454,7 @@ export function classifyExclusivityAndStyles(
   styleCount: number,
   existingExclusive: boolean,
   existingReason: string | null,
+  backendType = '',
 ): {
   tier: ExclusivityTier;
   reason: string | null;
@@ -452,20 +462,23 @@ export function classifyExclusivityAndStyles(
   variantTags: string[];
   isFounders: boolean;
 } {
+  const lowerId = id.toLowerCase();
+  const bt = backendType.toLowerCase();
+  const isBrStyleDerivative = bt === 'junooutfitstyle' || bt === 'beanoutfit' || lowerId.startsWith('jido_') || lowerId.startsWith('bean_');
   const hay = `${id} ${name}`.toLowerCase();
-  const isFounders = /founder|nocturno|warpaint|roseteam|rose team/i.test(hay);
-  for (const rule of TIER1_PATTERNS) {
-    if (rule.rx.test(hay)) {
-      return {
-        tier: 1,
-        reason: rule.reason,
-        ogBadges: [...(rule.ogBadges || [])],
-        variantTags: styleCount > 0 ? [`${styleCount} Styles`] : [],
-        isFounders,
-      };
-    }
+  const isFounders = !isBrStyleDerivative && /\b(?:founder'?s?|nocturno|warpaint)\b|roseteam|rose team leader/i.test(hay);
+
+  const exactTier1 = !isBrStyleDerivative ? TIER1_EXACT_IDS[lowerId] : undefined;
+  if (exactTier1) {
+    return {
+      tier: 1,
+      reason: exactTier1.reason,
+      ogBadges: [...exactTier1.ogBadges],
+      variantTags: styleCount > 0 ? [`${styleCount} Styles`] : [],
+      isFounders,
+    };
   }
-  if (existingExclusive || (seasonNum >= 1 && seasonNum <= 2)) {
+  if (!isBrStyleDerivative && existingExclusive) {
     return {
       tier: 1,
       reason: existingReason || `Season ${seasonNum} Exclusive`,
@@ -474,15 +487,17 @@ export function classifyExclusivityAndStyles(
       isFounders,
     };
   }
-  for (const rule of TIER2_PATTERNS) {
-    if (rule.rx.test(hay)) {
-      return {
-        tier: 2,
-        reason: rule.reason,
-        ogBadges: [],
-        variantTags: styleCount > 0 ? [`${styleCount} Styles`] : [],
-        isFounders,
-      };
+  if (!isBrStyleDerivative && bt !== 'athenamusicpack' && bt !== 'sparkssong') {
+    for (const rule of TIER2_PATTERNS) {
+      if (rule.rx.test(hay)) {
+        return {
+          tier: 2,
+          reason: rule.reason,
+          ogBadges: [],
+          variantTags: styleCount > 0 ? [`${styleCount} Styles`] : [],
+          isFounders,
+        };
+      }
     }
   }
   return {
@@ -769,6 +784,7 @@ export function buildFullCheckerReport(options?: {
       raw.styleCount,
       raw.exclusive,
       raw.ogReason,
+      raw.backendType,
     );
     if (cls.tier === 1) tier1Count += 1;
     else if (cls.tier === 2) tier2Count += 1;
@@ -779,7 +795,7 @@ export function buildFullCheckerReport(options?: {
 
     let builtInEmoteName: string | null = null;
     if (raw.backendType.toLowerCase() === 'athenacharacter') {
-      const match = OUTFIT_BUILT_IN_EMOTE_LABELS.find((m) => m.match.test(`${raw.id} ${raw.name}`));
+      const match = OUTFIT_BUILT_IN_EMOTE_LABELS.find((m) => m.match.test(raw.id));
       if (match) builtInEmoteName = match.emoteName;
     }
 
@@ -839,8 +855,54 @@ export function buildFullCheckerReport(options?: {
     filtered = filtered.filter((i) => i.exclusivityTier === options.tier);
   }
   if (options?.category && options.category !== 'all') {
-    const catL = options.category.toLowerCase();
-    filtered = filtered.filter((i) => i.category.toLowerCase().includes(catL));
+    const CATEGORY_SLUG_MAP: Record<string, string> = {
+      outfit: 'outfits',
+      outfits: 'outfits',
+      back: 'back blings',
+      back_blings: 'back blings',
+      pickaxe: 'pickaxes',
+      pickaxes: 'pickaxes',
+      glider: 'gliders',
+      gliders: 'gliders',
+      contrail: 'contrails',
+      contrails: 'contrails',
+      emote: 'emotes',
+      emotes: 'emotes',
+      spray: 'sprays',
+      sprays: 'sprays',
+      emoticon: 'emoticons',
+      emoticons: 'emoticons',
+      toy: 'toys',
+      toys: 'toys',
+      wrap: 'wraps',
+      wraps: 'wraps',
+      music: 'music packs',
+      music_packs: 'music packs',
+      lobby_music: 'music packs',
+      loading: 'loading screens',
+      loading_screens: 'loading screens',
+      kick: 'kicks',
+      kicks: 'kicks',
+      sidekick: 'sidekicks',
+      sidekicks: 'sidekicks',
+      aura: 'auras',
+      auras: 'auras',
+      jam: 'jam tracks',
+      jam_tracks: 'jam tracks',
+      instrument: 'instruments',
+      instruments: 'instruments',
+      vehicle: 'vehicles',
+      vehicles: 'vehicles',
+      lego: 'lego',
+      fall_guys: 'fall guys',
+      banner: 'banners',
+      banners: 'banners',
+    };
+    const catL = options.category.toLowerCase().trim();
+    const mappedCat = CATEGORY_SLUG_MAP[catL];
+    filtered = mappedCat
+      ? filtered.filter((i) => i.category.toLowerCase() === mappedCat)
+      : filtered.filter((i) => i.category.toLowerCase().includes(catL));
   }
   if (options?.search?.trim()) {
     const q = options.search.trim().toLowerCase();

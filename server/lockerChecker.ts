@@ -1798,19 +1798,25 @@ function lookupCosmetic(
   vaultItem?: LockerItem,
 ): CosmeticMetadata {
   const clean = templateIdOrSlug.trim();
-  const idPart = clean.includes(':') ? clean.split(':')[1] : clean;
+  const hasPrefix = clean.includes(':');
+  const idPart = hasPrefix ? clean.split(':')[1] : clean;
   const lowerId = idPart.toLowerCase();
   const aliasId = LEGACY_ID_ALIASES[lowerId];
 
   if (index.itemsById[lowerId]) return index.itemsById[lowerId];
   if (aliasId && index.itemsById[aliasId]) return index.itemsById[aliasId];
+
+  const fallback = buildFallbackMeta(clean, vaultItem);
   const byNameId = index.itemsByName[lowerId];
-  if (byNameId && index.itemsById[byNameId]) return index.itemsById[byNameId];
+  if (byNameId && index.itemsById[byNameId] && (!hasPrefix || index.itemsById[byNameId].category === fallback.category)) {
+    return index.itemsById[byNameId];
+  }
 
   // Try matching stripped names (useful for legacy CID aliases like RenegadeRaider)
-  const fallback = buildFallbackMeta(clean, vaultItem);
   const fuzzyKey = index.itemsByName[fallback.name.toLowerCase()];
-  if (fuzzyKey && index.itemsById[fuzzyKey]) return index.itemsById[fuzzyKey];
+  if (fuzzyKey && index.itemsById[fuzzyKey] && (!hasPrefix || index.itemsById[fuzzyKey].category === fallback.category)) {
+    return index.itemsById[fuzzyKey];
+  }
 
   return fallback;
 }

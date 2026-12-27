@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import sharp from 'sharp';
 import { getVault, updateVault, type PortalVaultState } from './vaultStore.ts';
 import { isPlaceholderIconUrl } from './phIconDetector.ts';
@@ -14,7 +16,12 @@ export type StwCatalogItemType =
   | 'lead_survivor'
   | 'survivor'
   | 'defender'
-  | 'gadget';
+  | 'gadget'
+  | 'team_perk'
+  | 'ingredient'
+  | 'resource'
+  | 'ammo'
+  | 'llama';
 
 export interface StwMaxEntry {
   itemType: StwCatalogItemType;
@@ -23,7 +30,10 @@ export interface StwMaxEntry {
   worldTemplateId?: string;
   displayName: string;
   assetPath: string;
-  rarity: 'epic' | 'legendary' | 'mythic';
+  iconUrl?: string;
+  subType?: string;
+  description?: string;
+  rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
   tier: 5;
   evolutionPath: 'none' | 'ore' | 'crystal';
   supportsCrystalOreSplit: boolean;
@@ -89,9 +99,15 @@ export const MAX_BACKPACK_SLOTS = 240;
 export const MAX_STORAGE_SLOTS = 160;
 const NAMESPACE_STW = Buffer.from('7256315354574d41584954454d475549', 'hex');
 
-const FORBIDDEN_PATTERNS = [
-  'tbd',
-  'placeholder',
+const FORBIDDEN_TOKEN_REGEX =
+  /(^|[/:_.\-\s])(tbd|placeholder|t_placeholder|t-placeholder|placeholder_item|placeholder_icon|missing_icon|missingicon|t_icon_ph|ph|do_not_use|do_not_ship|donotship|dev|test|qa|prototype|wip|cheat|debug|admin|npc|boss|ai|miniboss|mutant|husk|mistmonster|eventflag_internal|deprecated|unfinished|cutcontent|unreleased|scrapped|removed|encrypted|staging|devonly|testitem|rainbow_crystal|spectrolite|moonglow|vindertech_mechanical|tier_06|t06)([/:_.\-\s]|$)/i;
+
+const FORBIDDEN_EXACT_SUBSTRINGS = [
+  'stw.unobtainable',
+  'test god gun',
+  'test_god',
+  'pickaxe_dev',
+  'debug_blaster',
   't_placeholder',
   't-placeholder',
   'placeholder_item',
@@ -101,46 +117,20 @@ const FORBIDDEN_PATTERNS = [
   't_icon_ph',
   '_ph_',
   'do_not_use',
-  'dev_',
-  'test_',
-  'qa_',
-  'prototype',
-  'wip',
-  'cheat',
-  'debug',
-  'admin',
-  'npc_',
-  'boss_',
-  'ai_',
-  'miniboss_',
-  'mutant_',
-  'husk_',
-  'mistmonster_',
-  'eventflag_internal',
-  'deprecated',
-  'unfinished',
-  'cutcontent',
-  'stw.unobtainable',
-  'devonly',
-  'testitem',
-  'test_god',
-  'test god gun',
-  'pickaxe_dev',
-  'debug_blaster',
-  'unreleased',
-  'scrapped',
-  'removed',
-  'encrypted',
-  'staging',
-  'donotship',
   'do_not_ship',
-  'do_not_use',
   'rainbow_crystal',
   'spectrolite',
   'moonglow',
   'vindertech_mechanical',
   'tier_06',
   '_t06',
+  'mistmonster_',
+  'husk_',
+  'miniboss_',
+  'dev_',
+  'test_',
+  'npc_',
+  'boss_',
 ];
 
 export function isValidReleasedStwItem(
@@ -152,8 +142,21 @@ export function isValidReleasedStwItem(
 ): boolean {
   if (!retailReleased || !templateId.trim() || !displayName.trim()) return false;
   if (isPlaceholderIconUrl(templateId) || isPlaceholderIconUrl(assetPath)) return false;
-  const haystacks = [templateId, assetPath, displayName, description].map((s) => s.toLowerCase());
-  if (FORBIDDEN_PATTERNS.some((pat) => haystacks.some((h) => h.includes(pat)))) return false;
+  const checkFields = [templateId, assetPath, displayName].map((s) => s.toLowerCase());
+  for (const field of checkFields) {
+    if (FORBIDDEN_EXACT_SUBSTRINGS.some((sub) => field.includes(sub))) return false;
+    if (FORBIDDEN_TOKEN_REGEX.test(field)) return false;
+  }
+  const descLower = (description || '').toLowerCase();
+  if (
+    descLower.includes('do not ship') ||
+    descLower.includes('do not use') ||
+    descLower.includes('placeholder item') ||
+    descLower.includes('dev only') ||
+    descLower.includes('unreleased')
+  ) {
+    return false;
+  }
   return !evaluatePurgeCandidate({
     id: templateId,
     templateId,
@@ -290,13 +293,11 @@ const GODROLL_TRAP = [
   'Alteration:AID_Att_Trap_MaxDurability_T05',
 ];
 
-function pairEntries(
+function singleWeaponEntry(
   itemType: 'ranged_weapon' | 'melee_weapon',
   arch: string,
-  sidCrystal: string,
-  widCrystal: string,
-  sidOre: string,
-  widOre: string,
+  schematicTemplateId: string,
+  worldTemplateId: string,
   name: string,
   rarity: 'epic' | 'legendary' | 'mythic',
   legacyDe: boolean,
@@ -304,89 +305,152 @@ function pairEntries(
   isMythic: boolean,
   cl: number,
   perks: string[],
-): StwMaxEntry[] {
+  evolutionPath: 'ore' | 'crystal' = 'crystal',
+): StwMaxEntry {
   const folder = itemType === 'melee_weapon' ? 'Melee' : 'Ranged';
-  return [
-    {
-      itemType,
-      baseArchetypeId: arch,
-      schematicTemplateId: sidCrystal,
-      worldTemplateId: widCrystal,
-      displayName: `${name} (Sunbeam)`,
-      assetPath: `/Game/Items/Weapons/${folder}/${arch}`,
-      rarity,
-      tier: 5,
-      evolutionPath: 'crystal',
-      supportsCrystalOreSplit: true,
-      supportsLegacyDoubleElement: legacyDe,
-      isFounder,
-      isMythic,
-      retailReleased: true,
-      introducedCl: cl,
-      perkHint: perks,
-    },
-    {
-      itemType,
-      baseArchetypeId: arch,
-      schematicTemplateId: sidOre,
-      worldTemplateId: widOre,
-      displayName: `${name} (Brightcore)`,
-      assetPath: `/Game/Items/Weapons/${folder}/${arch}`,
-      rarity,
-      tier: 5,
-      evolutionPath: 'ore',
-      supportsCrystalOreSplit: true,
-      supportsLegacyDoubleElement: legacyDe,
-      isFounder,
-      isMythic,
-      retailReleased: true,
-      introducedCl: cl,
-      perkHint: perks,
-    },
-  ];
+  return {
+    itemType,
+    baseArchetypeId: arch,
+    schematicTemplateId,
+    worldTemplateId,
+    displayName: name,
+    assetPath: `/Game/Items/Weapons/${folder}/${arch}`,
+    rarity,
+    tier: 5,
+    evolutionPath,
+    supportsCrystalOreSplit: false,
+    supportsLegacyDoubleElement: legacyDe,
+    isFounder,
+    isMythic,
+    retailReleased: true,
+    introducedCl: cl,
+    perkHint: perks,
+  };
 }
 
-export function getVerifiedReleasedStwCatalog(): StwMaxEntry[] {
+const STW_METADATA_FILE = path.resolve(process.cwd(), 'cache', 'stw', 'metadata_index.json');
+
+interface RawStwMetaIndexItem {
+  id: string;
+  templateId: string;
+  name: string;
+  itemType: string;
+  category: string;
+  subType: string;
+  rarity: string;
+  tier: number;
+  isFounder: boolean;
+  isMythic: boolean;
+  isManager: boolean;
+  iconUrl: string;
+  fallbackIconUrl: string | null;
+  description?: string;
+}
+
+let cachedDynamicCatalog: { mtimeMs: number; entries: StwMaxEntry[] } | null = null;
+
+function mapIndexCategoryToItemType(raw: RawStwMetaIndexItem): StwCatalogItemType {
+  switch (raw.category) {
+    case 'Heroes':
+      return 'hero';
+    case 'Ranged Weapons':
+      return 'ranged_weapon';
+    case 'Melee Weapons':
+      return 'melee_weapon';
+    case 'Traps':
+      return 'trap';
+    case 'Survivors':
+      return raw.isManager ? 'lead_survivor' : 'survivor';
+    case 'Defenders':
+      return 'defender';
+    case 'Team Perks':
+      return 'team_perk';
+    case 'Gadgets':
+      return 'gadget';
+    case 'Ingredients':
+      return 'ingredient';
+    case 'Resources':
+      return 'resource';
+    case 'Ammo':
+      return 'ammo';
+    case 'Llamas':
+      return 'llama';
+    default:
+      return 'resource';
+  }
+}
+
+function normalizeStwArchetype(rawId: string): string {
+  return rawId
+    .toLowerCase()
+    .replace(/_(sr|ur|vr|r|uc|c)_(ore|crystal)_t0?[1-6]$/i, '')
+    .replace(/_(ore|crystal)_t0?[1-6]$/i, '')
+    .replace(/_(sr|ur|vr|r|uc|c)_t0?[1-6]$/i, '')
+    .replace(/_t0?[1-6]$/i, '');
+}
+
+function normalizeStwRarity(raw: string, isMythic: boolean): StwMaxEntry['rarity'] {
+  if (isMythic) return 'mythic';
+  const r = (raw || 'legendary').toLowerCase();
+  if (r === 'mythic' || r === 'legendary' || r === 'epic' || r === 'rare' || r === 'uncommon' || r === 'common') {
+    return r;
+  }
+  return 'legendary';
+}
+
+function deriveWorldTemplateId(schematicTid: string, itemType: StwCatalogItemType): string | undefined {
+  const bare = schematicTid.includes(':') ? schematicTid.split(':')[1] : schematicTid;
+  if (itemType === 'ranged_weapon' || itemType === 'melee_weapon') {
+    return `Weapon:${bare.replace(/^sid_/i, 'WID_')}`;
+  }
+  if (itemType === 'trap') {
+    return schematicTid;
+  }
+  return undefined;
+}
+
+function inferIntroducedCl(raw: RawStwMetaIndexItem): number {
+  const hay = `${raw.id} ${raw.name} ${raw.subType}`.toLowerCase();
+  if (raw.isFounder) return CL_EARLY_ACCESS;
+  if (hay.includes('stormking')) return CL_MSK;
+  if (hay.includes('plasmatic') || hay.includes('discharger') || hay.includes('starter')) return CL_PLASMATIC;
+  if (hay.includes('xenon') || hay.includes('vacuum') || hay.includes('potshot') || hay.includes('dino')) return CL_MSK;
+  if (hay.includes('ventures') || hay.includes('phoenix') || hay.includes('supercharger')) return CL_VENTURES;
+  return CL_EARLY_ACCESS;
+}
+
+function buildCuratedFallbackEntries(): StwMaxEntry[] {
   const list: StwMaxEntry[] = [
-    // Founders Weapons (Crystal + Ore pairs)
-    ...pairEntries('ranged_weapon', 'assault_nocturno', 'Schematic:SID_Assault_Auto_Founders_SR_Crystal_T05', 'Weapon:WID_Assault_Auto_Founders_SR_Crystal_T05', 'Schematic:SID_Assault_Auto_Founders_SR_Ore_T05', 'Weapon:WID_Assault_Auto_Founders_SR_Ore_T05', 'Nocturno', 'legendary', true, true, false, CL_EARLY_ACCESS, GODROLL_RANGED),
-    ...pairEntries('ranged_weapon', 'assault_drumroll', 'Schematic:SID_Assault_FoundersDrumroll_R_Crystal_T05', 'Weapon:WID_Assault_LMG_Founders_SR_Crystal_T05', 'Schematic:SID_Assault_FoundersDrumroll_R_Ore_T05', 'Weapon:WID_Assault_LMG_Founders_SR_Ore_T05', "Founder's Drumroll", 'legendary', false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED),
-    ...pairEntries('ranged_weapon', 'shotgun_deconstructor', 'Schematic:SID_Shotgun_FoundersDeconstructor_R_Crystal_T05', 'Weapon:WID_Shotgun_Founders_SR_Crystal_T05', 'Schematic:SID_Shotgun_FoundersDeconstructor_R_Ore_T05', 'Weapon:WID_Shotgun_Founders_SR_Ore_T05', "Founder's Deconstructor", 'legendary', false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED),
-    ...pairEntries('ranged_weapon', 'pistol_quickshot', 'Schematic:SID_Pistol_FoundersQuickshot_R_Crystal_T05', 'Weapon:WID_Pistol_AutoHeavy_Founders_SR_Crystal_T05', 'Schematic:SID_Pistol_FoundersQuickshot_R_Ore_T05', 'Weapon:WID_Pistol_AutoHeavy_Founders_SR_Ore_T05', "Founder's Quickshot", 'legendary', false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED),
-    ...pairEntries('ranged_weapon', 'pistol_revolt', 'Schematic:SID_Pistol_FoundersRevolt_R_Crystal_T05', 'Weapon:WID_Pistol_SemiAuto_Founders_R_Crystal_T05', 'Schematic:SID_Pistol_FoundersRevolt_R_Ore_T05', 'Weapon:WID_Pistol_SemiAuto_Founders_R_Ore_T05', "Founder's Revolt", 'epic', true, true, false, CL_EARLY_ACCESS, GODROLL_RANGED),
-    ...pairEntries('melee_weapon', 'sword_masamune', 'Schematic:SID_Sword_FoundersBlazingMasamune_R_Crystal_T05', 'Weapon:WID_Edged_Sword_Founders_SR_Crystal_T05', 'Schematic:SID_Sword_FoundersBlazingMasamune_R_Ore_T05', 'Weapon:WID_Edged_Sword_Founders_SR_Ore_T05', "Founder's Blazing Masamune", 'legendary', true, true, false, CL_EARLY_ACCESS, GODROLL_MELEE),
+    // Founders Weapons (strictly one canonical copy each)
+    singleWeaponEntry('ranged_weapon', 'assault_nocturno', 'Schematic:SID_Assault_Auto_Founders_SR_Ore_T05', 'Weapon:WID_Assault_Auto_Founders_SR_Ore_T05', 'Nocturno', 'legendary', true, true, false, CL_EARLY_ACCESS, GODROLL_RANGED, 'ore'),
+    singleWeaponEntry('ranged_weapon', 'assault_drumroll', 'Schematic:SID_Assault_FoundersDrumroll_R_Ore_T05', 'Weapon:WID_Assault_LMG_Founders_SR_Ore_T05', "Founder's Drumroll", 'legendary', false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED, 'ore'),
+    singleWeaponEntry('ranged_weapon', 'shotgun_deconstructor', 'Schematic:SID_Shotgun_FoundersDeconstructor_R_Ore_T05', 'Weapon:WID_Shotgun_Founders_SR_Ore_T05', "Founder's Deconstructor", 'legendary', false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED, 'ore'),
+    singleWeaponEntry('ranged_weapon', 'pistol_quickshot', 'Schematic:SID_Pistol_FoundersQuickshot_R_Ore_T05', 'Weapon:WID_Pistol_AutoHeavy_Founders_SR_Ore_T05', "Founder's Quickshot", 'legendary', false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED, 'ore'),
+    singleWeaponEntry('ranged_weapon', 'pistol_revolt', 'Schematic:SID_Pistol_FoundersRevolt_R_Ore_T05', 'Weapon:WID_Pistol_SemiAuto_Founders_R_Ore_T05', "Founder's Revolt", 'epic', true, true, false, CL_EARLY_ACCESS, GODROLL_RANGED, 'ore'),
+    singleWeaponEntry('melee_weapon', 'sword_masamune', 'Schematic:SID_Sword_FoundersBlazingMasamune_R_Ore_T05', 'Weapon:WID_Edged_Sword_Founders_SR_Ore_T05', "Founder's Blazing Masamune", 'legendary', true, true, false, CL_EARLY_ACCESS, GODROLL_MELEE, 'ore'),
 
-    // Mythic Storm King (5 Mythics)
-    ...pairEntries('ranged_weapon', 'msk_scourge', 'Schematic:SID_Assault_StormKing_SCOURGE_Crystal_T05', 'Weapon:WID_Assault_StormKing_SCOURGE_Crystal_T05', 'Schematic:SID_Launcher_StormKing_SCOURGE_T05', 'Weapon:WID_Assault_StormKing_SCOURGE_Ore_T05', "Storm King's Scourge", 'mythic', false, false, true, CL_MSK, GODROLL_RANGED),
-    ...pairEntries('ranged_weapon', 'msk_onslaught', 'Schematic:SID_Pistol_StormKing_ONSLAUGHT_Crystal_T05', 'Weapon:WID_Pistol_StormKing_ONSLAUGHT_Crystal_T05', 'Schematic:SID_Pistol_StormKing_ONSLAUGHT_T05', 'Weapon:WID_Pistol_StormKing_ONSLAUGHT_Ore_T05', "Storm King's Onslaught", 'mythic', false, false, true, CL_MSK, GODROLL_RANGED),
-    {
-      itemType: 'ranged_weapon', baseArchetypeId: 'msk_wrath', schematicTemplateId: 'Schematic:SID_Launcher_StormKing_WRATH_T05', worldTemplateId: 'Weapon:WID_Launcher_StormKing_WRATH_Ore_T05', displayName: "Storm King's Wrath", assetPath: '/Game/Items/Weapons/Ranged/msk_wrath', rarity: 'mythic', tier: 5, evolutionPath: 'ore', supportsCrystalOreSplit: false, supportsLegacyDoubleElement: false, isFounder: false, isMythic: true, retailReleased: true, introducedCl: CL_MSK, perkHint: GODROLL_RANGED,
-    },
-    ...pairEntries('melee_weapon', 'msk_ravager', 'Schematic:SID_Sword_StormKing_RAVAGER_T05', 'Weapon:WID_Edged_Sword_StormKing_Crystal_T05', 'Schematic:SID_Sword_StormKing_RAVAGER_Ore_T05', 'Weapon:WID_Edged_Sword_StormKing_Ore_T05', "Storm King's Ravager", 'mythic', false, false, true, CL_MSK, GODROLL_MELEE),
-    ...pairEntries('melee_weapon', 'msk_fury', 'Schematic:SID_Hardware_StormKing_FURY_T05', 'Weapon:WID_Blunt_Hammer_StormKing_Crystal_T05', 'Schematic:SID_Hardware_StormKing_FURY_Ore_T05', 'Weapon:WID_Blunt_Hammer_StormKing_Ore_T05', "Storm King's Fury", 'mythic', false, false, true, CL_MSK, GODROLL_MELEE),
+    // Mythic Storm King (5 Mythics, one of each)
+    singleWeaponEntry('ranged_weapon', 'msk_scourge', 'Schematic:SID_Assault_StormKing_SCOURGE_Crystal_T05', 'Weapon:WID_Assault_StormKing_SCOURGE_Crystal_T05', "Storm King's Scourge", 'mythic', false, false, true, CL_MSK, GODROLL_RANGED, 'crystal'),
+    singleWeaponEntry('ranged_weapon', 'msk_onslaught', 'Schematic:SID_Pistol_StormKing_ONSLAUGHT_Crystal_T05', 'Weapon:WID_Pistol_StormKing_ONSLAUGHT_Crystal_T05', "Storm King's Onslaught", 'mythic', false, false, true, CL_MSK, GODROLL_RANGED, 'crystal'),
+    singleWeaponEntry('ranged_weapon', 'msk_wrath', 'Schematic:SID_Launcher_StormKing_WRATH_T05', 'Weapon:WID_Launcher_StormKing_WRATH_Ore_T05', "Storm King's Wrath", 'mythic', false, false, true, CL_MSK, GODROLL_RANGED, 'ore'),
+    singleWeaponEntry('melee_weapon', 'msk_ravager', 'Schematic:SID_Sword_StormKing_RAVAGER_T05', 'Weapon:WID_Edged_Sword_StormKing_Crystal_T05', "Storm King's Ravager", 'mythic', false, false, true, CL_MSK, GODROLL_MELEE, 'crystal'),
+    singleWeaponEntry('melee_weapon', 'msk_fury', 'Schematic:SID_Hardware_StormKing_FURY_T05', 'Weapon:WID_Blunt_Hammer_StormKing_Crystal_T05', "Storm King's Fury", 'mythic', false, false, true, CL_MSK, GODROLL_MELEE, 'crystal'),
 
-    // Iconic / Legacy Dual-Element / Meta / Starters
-    ...pairEntries('ranged_weapon', 'assault_gravedigger', 'Schematic:SID_Assault_GraveDigger_R_Crystal_T05', 'Weapon:WID_Assault_GraveDigger_R_Crystal_T05', 'Schematic:SID_Assault_GraveDigger_R_Ore_T05', 'Weapon:WID_Assault_GraveDigger_R_Ore_T05', 'Grave Digger', 'legendary', true, false, false, CL_FORTNITEMARES, GODROLL_RANGED),
-    {
-      itemType: 'ranged_weapon', baseArchetypeId: 'launcher_jacko', schematicTemplateId: 'Schematic:SID_Launcher_Pumpkin_R_Ore_T05', worldTemplateId: 'Weapon:WID_Launcher_Pumpkin_R_Ore_T05', displayName: 'Jack-O-Launcher', assetPath: '/Game/Items/Weapons/Ranged/launcher_jacko', rarity: 'legendary', tier: 5, evolutionPath: 'ore', supportsCrystalOreSplit: false, supportsLegacyDoubleElement: true, isFounder: false, isMythic: false, retailReleased: true, introducedCl: CL_FORTNITEMARES, perkHint: GODROLL_RANGED,
-    },
-    ...pairEntries('ranged_weapon', 'assault_siegebreaker', 'Schematic:SID_Assault_Auto_High_SR_Crystal_T05', 'Weapon:WID_Assault_Auto_High_SR_Crystal_T05', 'Schematic:SID_Assault_Auto_High_SR_Ore_T05', 'Weapon:WID_Assault_Auto_High_SR_Ore_T05', 'Siegebreaker', 'legendary', true, false, false, CL_EARLY_ACCESS, GODROLL_RANGED),
-    ...pairEntries('ranged_weapon', 'shotgun_shredder', 'Schematic:SID_Shotgun_Break_SR_Crystal_T05', 'Weapon:WID_Shotgun_Break_SR_Crystal_T05', 'Schematic:SID_Shotgun_Break_SR_Ore_T05', 'Weapon:WID_Shotgun_Break_SR_Ore_T05', 'Super Shredder', 'legendary', true, false, false, CL_EARLY_ACCESS, GODROLL_RANGED),
-    ...pairEntries('ranged_weapon', 'shotgun_roomsweeper', 'Schematic:SID_Shotgun_Auto_SR_Crystal_T05', 'Weapon:WID_Shotgun_Auto_SR_Crystal_T05', 'Schematic:SID_Shotgun_Auto_SR_Ore_T05', 'Weapon:WID_Shotgun_Auto_SR_Ore_T05', 'Room Sweeper', 'legendary', true, false, false, CL_EARLY_ACCESS, GODROLL_RANGED),
-    ...pairEntries('ranged_weapon', 'pistol_baldeagle', 'Schematic:SID_Pistol_HandCannon_SR_Crystal_T05', 'Weapon:WID_Pistol_HandCannon_SR_Crystal_T05', 'Schematic:SID_Pistol_HandCannon_SR_Ore_T05', 'Weapon:WID_Pistol_HandCannon_SR_Ore_T05', 'Bald Eagle', 'legendary', true, false, false, CL_RECOMBOBULATOR, GODROLL_RANGED),
-    ...pairEntries('ranged_weapon', 'sniper_xenonbow', 'Schematic:SID_Sniper_XenonBow_Crystal_T05', 'Weapon:WID_Sniper_XenonBow_Crystal_T05', 'Schematic:SID_Sniper_XenonBow_Ore_T05', 'Weapon:WID_Sniper_XenonBow_Ore_T05', 'Xenon Bow', 'legendary', false, false, false, CL_MSK, GODROLL_RANGED),
-    ...pairEntries('ranged_weapon', 'sniper_vacuumtubebow', 'Schematic:SID_Sniper_VacuumTubeBow_Crystal_T05', 'Weapon:WID_Sniper_VacuumTubeBow_Crystal_T05', 'Schematic:SID_Sniper_VacuumTubeBow_Ore_T05', 'Weapon:WID_Sniper_VacuumTubeBow_Ore_T05', 'Vacuum Tube Bow', 'legendary', false, false, false, CL_MSK, GODROLL_RANGED),
-    {
-      itemType: 'ranged_weapon', baseArchetypeId: 'launcher_plasmatic', schematicTemplateId: 'Schematic:SID_Shotgun_PlasmaticDischarger_T05', worldTemplateId: 'Weapon:WID_Launcher_PlasmaticDischarger_Ore_T05', displayName: 'Plasmatic Discharger', assetPath: '/Game/Items/Weapons/Ranged/launcher_plasmatic', rarity: 'legendary', tier: 5, evolutionPath: 'ore', supportsCrystalOreSplit: false, supportsLegacyDoubleElement: false, isFounder: false, isMythic: false, retailReleased: true, introducedCl: CL_PLASMATIC, perkHint: GODROLL_RANGED,
-    },
-    {
-      itemType: 'ranged_weapon', baseArchetypeId: 'launcher_potshot', schematicTemplateId: 'Schematic:SID_Launcher_Potshot_SR_Ore_T05', worldTemplateId: 'Weapon:WID_Launcher_Potshot_SR_Ore_T05', displayName: 'The Potshot', assetPath: '/Game/Items/Weapons/Ranged/launcher_potshot', rarity: 'legendary', tier: 5, evolutionPath: 'ore', supportsCrystalOreSplit: false, supportsLegacyDoubleElement: false, isFounder: false, isMythic: false, retailReleased: true, introducedCl: CL_MSK, perkHint: GODROLL_RANGED,
-    },
-    ...pairEntries('melee_weapon', 'sword_spectral', 'Schematic:SID_Sword_SpectralBlade_Crystal_T05', 'Weapon:WID_Edged_Sword_Spectral_Crystal_T05', 'Schematic:SID_Sword_SpectralBlade_Ore_T05', 'Weapon:WID_Edged_Sword_Spectral_Ore_T05', 'Spectral Blade', 'legendary', false, false, false, CL_HERO_LOADOUT, GODROLL_MELEE),
-    ...pairEntries('melee_weapon', 'hardware_baron', 'Schematic:SID_Hardware_TheBaron_Crystal_T05', 'Weapon:WID_Hardware_TheBaron_Crystal_T05', 'Schematic:SID_Hardware_TheBaron_Ore_T05', 'Weapon:WID_Hardware_TheBaron_Ore_T05', 'The Baron', 'legendary', false, false, false, CL_SEASON_8, GODROLL_MELEE),
+    // Iconic / Legacy Dual-Element / Meta / Starters (one of each)
+    singleWeaponEntry('ranged_weapon', 'assault_gravedigger', 'Schematic:SID_Assault_GraveDigger_R_Crystal_T05', 'Weapon:WID_Assault_GraveDigger_R_Crystal_T05', 'Grave Digger', 'legendary', true, false, false, CL_FORTNITEMARES, GODROLL_RANGED, 'crystal'),
+    singleWeaponEntry('ranged_weapon', 'launcher_jacko', 'Schematic:SID_Launcher_Pumpkin_R_Ore_T05', 'Weapon:WID_Launcher_Pumpkin_R_Ore_T05', 'Jack-O-Launcher', 'legendary', true, false, false, CL_FORTNITEMARES, GODROLL_RANGED, 'ore'),
+    singleWeaponEntry('ranged_weapon', 'assault_siegebreaker', 'Schematic:SID_Assault_Auto_High_SR_Crystal_T05', 'Weapon:WID_Assault_Auto_High_SR_Crystal_T05', 'Siegebreaker', 'legendary', true, false, false, CL_EARLY_ACCESS, GODROLL_RANGED, 'crystal'),
+    singleWeaponEntry('ranged_weapon', 'shotgun_shredder', 'Schematic:SID_Shotgun_Break_SR_Crystal_T05', 'Weapon:WID_Shotgun_Break_SR_Crystal_T05', 'Super Shredder', 'legendary', true, false, false, CL_EARLY_ACCESS, GODROLL_RANGED, 'crystal'),
+    singleWeaponEntry('ranged_weapon', 'shotgun_roomsweeper', 'Schematic:SID_Shotgun_Auto_SR_Crystal_T05', 'Weapon:WID_Shotgun_Auto_SR_Crystal_T05', 'Room Sweeper', 'legendary', true, false, false, CL_EARLY_ACCESS, GODROLL_RANGED, 'crystal'),
+    singleWeaponEntry('ranged_weapon', 'pistol_baldeagle', 'Schematic:SID_Pistol_HandCannon_SR_Crystal_T05', 'Weapon:WID_Pistol_HandCannon_SR_Crystal_T05', 'Bald Eagle', 'legendary', true, false, false, CL_RECOMBOBULATOR, GODROLL_RANGED, 'crystal'),
+    singleWeaponEntry('ranged_weapon', 'sniper_xenonbow', 'Schematic:SID_Sniper_XenonBow_Crystal_T05', 'Weapon:WID_Sniper_XenonBow_Crystal_T05', 'Xenon Bow', 'legendary', false, false, false, CL_MSK, GODROLL_RANGED, 'crystal'),
+    singleWeaponEntry('ranged_weapon', 'sniper_vacuumtubebow', 'Schematic:SID_Sniper_VacuumTubeBow_Crystal_T05', 'Weapon:WID_Sniper_VacuumTubeBow_Crystal_T05', 'Vacuum Tube Bow', 'legendary', false, false, false, CL_MSK, GODROLL_RANGED, 'crystal'),
+    singleWeaponEntry('ranged_weapon', 'launcher_plasmatic', 'Schematic:SID_Shotgun_PlasmaticDischarger_T05', 'Weapon:WID_Launcher_PlasmaticDischarger_Ore_T05', 'Plasmatic Discharger', 'legendary', false, false, false, CL_PLASMATIC, GODROLL_RANGED, 'ore'),
+    singleWeaponEntry('ranged_weapon', 'launcher_potshot', 'Schematic:SID_Launcher_Potshot_SR_Ore_T05', 'Weapon:WID_Launcher_Potshot_SR_Ore_T05', 'The Potshot', 'legendary', false, false, false, CL_MSK, GODROLL_RANGED, 'ore'),
+    singleWeaponEntry('melee_weapon', 'sword_spectral', 'Schematic:SID_Sword_SpectralBlade_Crystal_T05', 'Weapon:WID_Edged_Sword_Spectral_Crystal_T05', 'Spectral Blade', 'legendary', false, false, false, CL_HERO_LOADOUT, GODROLL_MELEE, 'crystal'),
+    singleWeaponEntry('melee_weapon', 'hardware_baron', 'Schematic:SID_Hardware_TheBaron_Crystal_T05', 'Weapon:WID_Hardware_TheBaron_Crystal_T05', 'The Baron', 'legendary', false, false, false, CL_SEASON_8, GODROLL_MELEE, 'crystal'),
   ];
 
-  // Traps (1 canonical 5-star copy each)
   const traps: Array<[string, string, string, number]> = [
     ['trap_cef', 'Schematic:SID_Trap_Floor_CeilingElectricField_T05', 'Ceiling Electric Field', CL_EARLY_ACCESS],
     ['trap_drop', 'Schematic:SID_Trap_Ceiling_DropTrap_T05', 'Ceiling Drop Trap', CL_EARLY_ACCESS],
@@ -410,7 +474,6 @@ export function getVerifiedReleasedStwCatalog(): StwMaxEntry[] {
     });
   }
 
-  // Heroes (Mythic + Founder pairs + Platform/Starter)
   const heroes: Array<[string, string, string, 'legendary' | 'mythic', boolean, boolean, number]> = [
     ['hero_mgr', 'Hero:HID_Commando_013_Mythic_T05', 'Master Grenadier Ramirez', 'mythic', false, true, CL_EARLY_ACCESS],
     ['hero_megabase', 'Hero:HID_Constructor_010_Mythic_T05', 'MEGA B.A.S.E. Kyle', 'mythic', false, true, CL_EARLY_ACCESS],
@@ -429,7 +492,7 @@ export function getVerifiedReleasedStwCatalog(): StwMaxEntry[] {
     ['hero_founder_ken', 'Hero:HID_Ninja_012_Founders_M_SR_T05', 'Lotus Assassin Ken (Founder)', 'legendary', true, false, CL_EARLY_ACCESS],
     ['hero_founder_jess', 'Hero:HID_Outlander_011_Founders_F_SR_T05', 'Recon Scout Jess (Founder)', 'legendary', true, false, CL_EARLY_ACCESS],
     ['hero_founder_ac', 'Hero:HID_Outlander_012_Founders_M_SR_T05', 'Recon Scout A.C. (Founder)', 'legendary', true, false, CL_EARLY_ACCESS],
-    ['hero_ps_ken', 'Hero:HID_Ninja_PSPlus_BlueStreakKen_SR_T05', 'Blue Streak Ken', 'legendary', false, false, CL_EARLY_ACCESS],
+    ['hero_ps_ken', 'Hero:HID_Ninja_PSPlus_BlueStreakKen_SR_T05', 'Bluestreak Ken', 'legendary', false, false, CL_EARLY_ACCESS],
     ['hero_starter_mtl', 'Hero:HID_Outlander_StarterPack_MetalTeamLeader_SR_T05', 'Metal Team Leader', 'legendary', false, false, CL_VENTURES],
     ['hero_starter_roboray', 'Hero:HID_Ninja_StarterPack_RoboRay_SR_T05', 'Robo-Ray', 'legendary', false, false, CL_VENTURES],
   ];
@@ -439,7 +502,6 @@ export function getVerifiedReleasedStwCatalog(): StwMaxEntry[] {
     });
   }
 
-  // 24 Unique Mythic Lead Survivors + Joel & Karolina + 54 Matched Legendary Survivors
   const squads: Array<[string, string, string]> = [
     ['emts', 'squad_attribute_medicine_emtsquad', 'Analytical'],
     ['fireteam', 'squad_attribute_armsdeal_fireteamalpha', 'Competitive'],
@@ -468,7 +530,6 @@ export function getVerifiedReleasedStwCatalog(): StwMaxEntry[] {
     });
   }
 
-  // Defenders + Founders Defenders
   const defenders: Array<[string, string, string, 'epic' | 'legendary', boolean]> = [
     ['def_assault', 'Defender:DID_Assault_M_SR_T05', 'Valiant Rifleman (Assault Defender)', 'legendary', false],
     ['def_pistol', 'Defender:DID_Pistol_F_SR_T05', 'Deadeye Gunslinger (Pistol Defender)', 'legendary', false],
@@ -484,7 +545,6 @@ export function getVerifiedReleasedStwCatalog(): StwMaxEntry[] {
     });
   }
 
-  // All 8 Gadgets
   const gadgets: Array<[string, string, string]> = [
     ['gadget_adrenaline', 'Gadget:G_AdrenalineRush', 'Adrenaline Rush'],
     ['gadget_hoverturret', 'Gadget:G_HoverTurret', 'Hover Turret'],
@@ -504,6 +564,166 @@ export function getVerifiedReleasedStwCatalog(): StwMaxEntry[] {
   return list;
 }
 
+export function getVerifiedReleasedStwCatalog(): StwMaxEntry[] {
+  const curated = buildCuratedFallbackEntries();
+  if (!fs.existsSync(STW_METADATA_FILE)) {
+    return curated;
+  }
+
+  try {
+    const stat = fs.statSync(STW_METADATA_FILE);
+    if (cachedDynamicCatalog && cachedDynamicCatalog.mtimeMs === stat.mtimeMs) {
+      return cachedDynamicCatalog.entries;
+    }
+
+    const parsed = JSON.parse(fs.readFileSync(STW_METADATA_FILE, 'utf8')) as {
+      items?: RawStwMetaIndexItem[];
+    };
+    const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+    if (rawItems.length === 0) {
+      return curated;
+    }
+
+    const curatedByName = new Map<string, StwMaxEntry>();
+    for (const c of curated) {
+      const cleanName = c.displayName.toLowerCase().replace(/\s*\([^)]*\)\s*$/g, '').trim();
+      curatedByName.set(`${c.itemType}::${c.displayName.toLowerCase()}`, c);
+      if (!curatedByName.has(`${c.itemType}::${cleanName}`)) {
+        curatedByName.set(`${c.itemType}::${cleanName}`, c);
+      }
+    }
+
+    const entries: StwMaxEntry[] = [];
+    const seenArchetypes = new Set<string>();
+    const seenTypeNames = new Set<string>();
+    const iconByTypeAndName = new Map<string, string>();
+    const sampleIconByType = new Map<StwCatalogItemType, string>();
+
+    for (const raw of rawItems) {
+      const itemType = mapIndexCategoryToItemType(raw);
+      const tid = raw.templateId;
+      const assetPath = `/Game/SaveTheWorld/${raw.category.replace(/\s+/g, '')}/${raw.id}`;
+      if (!isValidReleasedStwItem(tid, assetPath, raw.name, raw.description || '', true)) {
+        continue;
+      }
+
+      const normArch = normalizeStwArchetype(raw.id);
+      const baseArchetypeId = `${itemType}:${normArch}`;
+      const typeNameKey = `${itemType}::${raw.name.toLowerCase()}`;
+      if (seenArchetypes.has(baseArchetypeId) || seenTypeNames.has(typeNameKey)) {
+        continue;
+      }
+
+      const curMatch = curatedByName.get(typeNameKey);
+      const iconUrl = raw.iconUrl || raw.fallbackIconUrl || undefined;
+      if (iconUrl) {
+        iconByTypeAndName.set(typeNameKey, iconUrl);
+        if (!sampleIconByType.has(itemType)) {
+          sampleIconByType.set(itemType, iconUrl);
+        }
+      }
+
+      const isOre = /_ore(_|$)/i.test(tid) || itemType === 'trap';
+      const evolutionPath: StwMaxEntry['evolutionPath'] =
+        itemType === 'ranged_weapon' || itemType === 'melee_weapon'
+          ? isOre
+            ? 'ore'
+            : 'crystal'
+          : 'none';
+      const perkHint =
+        curMatch?.perkHint && curMatch.perkHint.length > 0
+          ? curMatch.perkHint
+          : itemType === 'ranged_weapon'
+            ? GODROLL_RANGED
+            : itemType === 'melee_weapon'
+              ? GODROLL_MELEE
+              : itemType === 'trap'
+                ? GODROLL_TRAP
+                : [];
+
+      seenArchetypes.add(baseArchetypeId);
+      seenTypeNames.add(typeNameKey);
+
+      entries.push({
+        itemType,
+        baseArchetypeId,
+        schematicTemplateId: tid,
+        worldTemplateId: deriveWorldTemplateId(tid, itemType),
+        displayName: raw.name,
+        assetPath,
+        iconUrl,
+        subType: raw.subType,
+        description: raw.description,
+        rarity: normalizeStwRarity(raw.rarity, raw.isMythic),
+        tier: 5,
+        evolutionPath,
+        supportsCrystalOreSplit: false,
+        supportsLegacyDoubleElement: Boolean(curMatch?.supportsLegacyDoubleElement),
+        isFounder: Boolean(raw.isFounder || curMatch?.isFounder),
+        isMythic: Boolean(raw.isMythic || curMatch?.isMythic),
+        retailReleased: true,
+        introducedCl: curMatch?.introducedCl ?? inferIntroducedCl(raw),
+        squadHint: curMatch?.squadHint,
+        personalityHint: curMatch?.personalityHint,
+        perkHint,
+      });
+    }
+
+    const squads: Array<[string, string, string]> = [
+      ['emts', 'squad_attribute_medicine_emtsquad', 'Analytical'],
+      ['fireteam', 'squad_attribute_armsdeal_fireteamalpha', 'Competitive'],
+      ['corps', 'squad_attribute_synthesis_corpsofengineering', 'Analytical'],
+      ['scouting', 'squad_attribute_scavenging_scoutingparty', 'Adventurous'],
+      ['gadgeteers', 'squad_attribute_synthesis_gadgeteers', 'Curious'],
+      ['training', 'squad_attribute_medicine_trainingteam', 'Dependable'],
+      ['closeassault', 'squad_attribute_armsdeal_closeassaultsquad', 'Pragmatic'],
+      ['thinktank', 'squad_attribute_synthesis_thethinktank', 'Dreamer'],
+    ];
+
+    const workerIcons = entries
+      .filter((e) => (e.itemType === 'survivor' || e.itemType === 'lead_survivor') && e.iconUrl)
+      .map((e) => e.iconUrl as string);
+    const defaultWorkerIcon =
+      iconByTypeAndName.get('survivor::survivor') ||
+      workerIcons[0] ||
+      'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/GenericWorker.png';
+
+    // Fill matched squad survivors so PL 145 squad slotting stays complete with real PNG portraits
+    for (let i = 1; i <= 54; i++) {
+      const [, sqId, pers] = squads[(i - 1) % squads.length];
+      const baseArchetypeId = `survivor:surv_${String(i).padStart(2, '0')}`;
+      if (seenArchetypes.has(baseArchetypeId)) continue;
+      seenArchetypes.add(baseArchetypeId);
+      entries.push({
+        itemType: 'survivor',
+        baseArchetypeId,
+        schematicTemplateId: `Worker:worker_sr_leg_${String(i).padStart(2, '0')}`,
+        displayName: `Matched Legendary Survivor #${i}`,
+        assetPath: '/Game/Items/Workers/Legendary',
+        iconUrl: workerIcons[i % Math.max(1, workerIcons.length)] || defaultWorkerIcon,
+        subType: 'Squad Survivor',
+        rarity: 'legendary',
+        tier: 5,
+        evolutionPath: 'none',
+        supportsCrystalOreSplit: false,
+        supportsLegacyDoubleElement: false,
+        isFounder: false,
+        isMythic: false,
+        retailReleased: true,
+        introducedCl: CL_EARLY_ACCESS,
+        squadHint: sqId,
+        personalityHint: pers,
+        perkHint: ['Bonus:TrapDurability'],
+      });
+    }
+
+    cachedDynamicCatalog = { mtimeMs: stat.mtimeMs, entries };
+    return entries;
+  } catch {
+    return curated;
+  }
+}
+
 export function filterAndDedupeStwCatalog(
   candidates: StwMaxEntry[],
   clientCl: number,
@@ -516,7 +736,7 @@ export function filterAndDedupeStwCatalog(
     if (!includeFounders && entry.isFounder) continue;
     if (entry.introducedCl > clientCl) continue;
     if (!isValidReleasedStwItem(entry.schematicTemplateId, entry.assetPath, entry.displayName, '', entry.retailReleased)) continue;
-    const branchKey = `${entry.baseArchetypeId}:${entry.supportsCrystalOreSplit ? entry.evolutionPath : 'single'}`;
+    const branchKey = entry.baseArchetypeId;
     if (seenBranch.has(branchKey)) continue;
     const cKey = canonicalIdentityKey(entry);
     if (seenCanonical.has(cKey)) continue;
@@ -666,10 +886,16 @@ export function buildStwMaxSnapshot(
   for (const entry of filtered) {
     const key = canonicalIdentityKey(entry);
     const guid = deterministicStwGuid(accountId, 'campaign', key, false);
+    const qty =
+      entry.itemType === 'ingredient' || entry.itemType === 'resource'
+        ? 999
+        : entry.itemType === 'ammo'
+          ? 9999
+          : 1;
     campaign[guid] = {
       guid,
       templateId: entry.schematicTemplateId,
-      quantity: 1,
+      quantity: qty,
       attributes: {
         displayName: entry.displayName,
         canonicalKey: key,
@@ -694,7 +920,7 @@ export function buildStwMaxSnapshot(
         quantity: 1,
         attributes: { collectionBookSlotted: true, level: targetItemLevel, powerLevel: targetItemPl, introducedCl: entry.introducedCl },
       };
-    } else if (entry.itemType === 'hero') {
+    } else if (entry.itemType === 'hero' || entry.itemType === 'team_perk') {
       heroes += 1;
       const cbGuid = deterministicStwGuid(accountId, 'collection_book_people0', key, true);
       collectionBookPeople0[cbGuid] = {

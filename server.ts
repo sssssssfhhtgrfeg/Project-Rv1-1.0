@@ -1711,8 +1711,54 @@ app.post('/api/vault/mode', (req, res) => {
       v.progressionMode = 'progression';
     }
   }, 'Web Portal');
+  let stwCounts: Record<string, unknown> | undefined;
+  if (mode === 'unlock_all') {
+    const snapshot = applyStwCrossEraMaxToVault({
+      accountId: vault.accountId,
+      tierMode: vault.stwTierMode || 'auto_era_max',
+      perkMode: vault.stwPerkMode || 'standard_godroll',
+      includeFounders: true,
+      fillBackpack: true,
+      fillStorage: true,
+      buildVersion: vault.buildVersion || '44.10',
+    });
+    stwCounts = snapshot.counts;
+  }
+  const latest = getVault();
   void syncVaultAthenaFile().catch(() => {});
-  res.json({ ok: true, vault: enrichVaultWithIcons(vault), ...buildSpritePayload(vault) });
+  res.json({
+    ok: true,
+    vault: enrichVaultWithIcons(latest),
+    ...buildSpritePayload(latest),
+    ...(stwCounts ? { stwCounts } : {}),
+  });
+});
+
+app.post('/api/vault/unlock-all-stw', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const updated = updateVault((v) => {
+    applyUnlockAllMax(v);
+  }, 'Unlock All + STW');
+  const snapshot = applyStwCrossEraMaxToVault({
+    accountId: updated.accountId,
+    tierMode: 'auto_era_max',
+    perkMode: 'standard_godroll',
+    includeFounders: true,
+    fillBackpack: true,
+    fillStorage: true,
+    buildVersion: updated.buildVersion || '44.10',
+  });
+  const latest = getVault();
+  void syncVaultAthenaFile().catch(() => {});
+  res.json({
+    ok: true,
+    vault: enrichVaultWithIcons(latest),
+    ...buildSpritePayload(latest),
+    stwCounts: snapshot.counts,
+  });
 });
 
 app.get('/api/vault/athena', async (req, res) => {
@@ -2740,7 +2786,7 @@ app.get('/api/projectr/stw/status', (_req, res) => {
   });
 });
 
-app.post('/api/projectr/stw/max-inventory', (req, res) => {
+const handleApplyStwMaxInventory = (req: express.Request, res: express.Response) => {
   try {
     const body = (req.body || {}) as Record<string, unknown>;
     const v = getVault();
@@ -2781,11 +2827,14 @@ app.post('/api/projectr/stw/max-inventory', (req, res) => {
       fillBackpack,
       fillStorage,
     });
+    const latest = getVault();
 
     res.json({
       ok: true,
       sandboxLocked: true,
       onlineProgressionBlocked: true,
+      vault: enrichVaultWithIcons(latest),
+      ...buildSpritePayload(latest),
       accountId: snapshot.accountId,
       buildVersion: snapshot.buildVersion,
       clientCl: snapshot.clientCl,
@@ -2802,7 +2851,10 @@ app.post('/api/projectr/stw/max-inventory', (req, res) => {
   } catch (err) {
     res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to apply STW max inventory.' });
   }
-});
+};
+
+app.post('/api/projectr/stw/max-inventory', handleApplyStwMaxInventory);
+app.post('/api/stw/max-inventory/apply', handleApplyStwMaxInventory);
 
 app.post('/api/projectr/stw/reset-inventory', (_req, res) => {
   try {
