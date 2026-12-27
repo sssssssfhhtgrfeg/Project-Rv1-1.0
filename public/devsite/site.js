@@ -344,11 +344,37 @@
 
   // Portal tool links: when this page is served by the portal (local suite or
   // preview), keep the links on the same origin so the tools open directly.
-  // On a static host (GitHub Pages) the links stay on 127.0.0.1:3000.
+  // On a public static host (GitHub Pages) hide the local-only tools and use
+  // the prebuilt Fortnite.gg export link so nothing needs the local portal.
   (function () {
+    function applyStaticSiteLinks() {
+      $all('[data-portal-only]').forEach(function (el) {
+        el.hidden = true;
+        el.style.display = 'none';
+      });
+      fetch('./fngg-locker.json', { cache: 'no-store' })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) {
+          if (!data || !data.url) return;
+          $all('[data-fngg-export]').forEach(function (a) {
+            a.setAttribute('href', data.url);
+            a.setAttribute('target', '_blank');
+            a.setAttribute('rel', 'noopener noreferrer');
+            a.setAttribute('title', 'Opens your full Project R locker on Fortnite.gg with Founder stats');
+          });
+        })
+        .catch(function () { /* keep the default links */ });
+    }
+
     var portalLinks = $all('a[href^="http://127.0.0.1:3000/"]');
-    if (!portalLinks.length) return;
-    if (window.location.protocol === 'file:' || /(^|\.)github\.io$/.test(window.location.hostname)) return;
+    if (window.location.protocol === 'file:' || /(^|\.)github\.io$/.test(window.location.hostname)) {
+      applyStaticSiteLinks();
+      return;
+    }
+    if (!portalLinks.length) {
+      applyStaticSiteLinks();
+      return;
+    }
     var origin = window.location.origin;
     fetch(origin + '/api/bot/commands', { cache: 'no-store' })
       .then(function (res) {
@@ -356,7 +382,10 @@
       })
       .catch(function () { return false; })
       .then(function (isPortal) {
-        if (!isPortal) return;
+        if (!isPortal) {
+          applyStaticSiteLinks();
+          return;
+        }
         portalLinks.forEach(function (a) {
           try {
             var u = new URL(a.getAttribute('href'));
