@@ -578,6 +578,7 @@ const PORTAL_VIEWS: ActiveView[] = [
   'hybrid-dev',
   'lobby-bots',
   'locker-stats',
+  'stw',
   'bot-linking',
   'slash-commands',
   'devices',
@@ -877,7 +878,7 @@ export default function App() {
       if (activeView === 'download') url.searchParams.delete('view');
       else url.searchParams.set('view', activeView);
       if (activeView !== 'slash-commands') url.searchParams.delete('category');
-      if (activeView !== 'dataminer') url.searchParams.delete('tab');
+      if (activeView !== 'dataminer' && activeView !== 'stw') url.searchParams.delete('tab');
       if (activeView !== 'locker-stats') url.searchParams.delete('section');
       window.history.replaceState(null, '', url.toString());
     } catch {
@@ -885,7 +886,7 @@ export default function App() {
     }
   }, [activeView]);
 
-  // Deep links: scroll to a section inside Locker & Stats (Save the World tools).
+  // Deep links: scroll to a section inside Locker & Stats.
   useEffect(() => {
     if (activeView !== 'locker-stats') return;
     const section = readPortalParams().get('section');

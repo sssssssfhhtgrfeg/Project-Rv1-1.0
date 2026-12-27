@@ -38,6 +38,19 @@ const BUNDLES: Array<{ id: string; label: string; desc: string }> = [
   { id: 'birthday_heroes', label: 'Birthday Brigade', desc: 'Ramirez, Jonesy, Penny & seasonal items' },
 ];
 
+type StwSubSection = 'max' | 'armory' | 'exclusives' | 'missions';
+const STW_SUBSECTIONS: StwSubSection[] = ['max', 'armory', 'exclusives', 'missions'];
+
+function initialStwSubSection(): StwSubSection {
+  try {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab && (STW_SUBSECTIONS as string[]).includes(tab)) return tab as StwSubSection;
+  } catch {
+    // Ignore URL restrictions
+  }
+  return 'max';
+}
+
 const CATEGORIES: Array<{ id: string; label: string }> = [
   { id: 'all', label: 'All Verified' },
   { id: 'founders', label: "Founder's" },
@@ -53,7 +66,19 @@ export function StwHubPanel({
   stwMissions,
   onRefreshVault,
 }: StwHubPanelProps) {
-  const [subSection, setSubSection] = useState<'max' | 'armory' | 'exclusives' | 'missions'>('max');
+  const [subSection, setSubSection] = useState<StwSubSection>(initialStwSubSection);
+
+  const selectSubSection = (next: StwSubSection) => {
+    setSubSection(next);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('view', 'stw');
+      url.searchParams.set('tab', next);
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // Ignore history restrictions
+    }
+  };
   const [category, setCategory] = useState('all');
   const [items, setItems] = useState<StwExclusiveItem[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
@@ -152,7 +177,7 @@ export function StwHubPanel({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setSubSection(tab.id as typeof subSection)}
+              onClick={() => selectSubSection(tab.id as StwSubSection)}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
                 active
                   ? 'bg-amber-400 text-black'
