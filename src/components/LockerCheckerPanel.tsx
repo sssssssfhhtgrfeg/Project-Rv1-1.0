@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Download, Image as ImageIcon, RefreshCw, Shield, Sparkles, Upload } from 'lucide-react';
-import { StwMaxArmoryPanel } from './StwMaxArmoryPanel';
+import { Check, Copy, Download, RefreshCw, Sparkles, Upload } from 'lucide-react';
+import { CheckerV2Panel } from './CheckerV2Panel';
+import { AppleCheckerView } from './AppleCheckerView';
+import { AppleSegmentedControl } from './AppleUiPrimitives';
 
 interface CacheStats {
   metadataCached: boolean;
@@ -11,115 +13,39 @@ interface CacheStats {
   fetchedAt: string | null;
 }
 
-interface StwCacheStats {
-  metadataCached: boolean;
-  metadataCount: number;
-  deduplicatedExcluded: number;
-  iconFilesCached: number;
-  fetchedAt: string | null;
-}
-
-interface AccountStatsSnapshot {
-  buildVersion: string;
-  progressionMode: string;
-  vbucks: number;
-  returnTickets: number;
-  battlePassLevel: number;
-  xp: number;
-  wins: number;
-  eliminations: number;
-  matchesPlayed: number;
-  stwPowerLevel: number;
-  victoryCrowns?: number;
-  rankedRank?: string;
-  solidGoldPeelyPercent: number;
-  scratched8BallPercent: number;
-}
-
-interface StwStatsSnapshot {
-  stwPowerLevel: number;
-  stwTwinePeaksUnlocked: boolean;
-  stwMissionsCompleted: number;
-  vbucks: number;
-  buildVersion: string;
-}
-
 interface LockerRenderSummary {
   displayName: string;
-  sourceLabel: string;
-  accountLevel: number;
-  battleStars: number;
   totalItems: number;
   displayedItems: number;
-  unreleasedExcluded?: number;
   totalValueVbucks: number;
+  width: number;
+  height: number;
+  bytes: number;
+  filename: string;
+  elapsedMs: number;
   counts: {
     outfits: number;
     backBlings: number;
     pickaxes: number;
     gliders: number;
-    contrails?: number;
     emotes: number;
-    sprays?: number;
-    emoticons?: number;
-    toys?: number;
     wraps: number;
     kicks?: number;
-    sidekicks?: number;
     vehicles?: number;
-    instruments?: number;
-    auras?: number;
     jamTracks?: number;
-    lego?: number;
-    fallGuys?: number;
-    sprites?: number;
-    musicPacks?: number;
-    loadingScreens?: number;
-    banners?: number;
-    extras?: number;
     exclusives: number;
   };
-  width: number;
-  height: number;
-  bytes: number;
-  mimeType: string;
-  filename: string;
-  elapsedMs: number;
-  cacheHits: number;
-  cacheMisses: number;
-  seasonFilter?: string;
-  warnings: string[];
 }
 
 interface StwRenderSummary {
   displayName: string;
   totalItems: number;
   displayedItems: number;
-  deduplicatedExcluded: number;
-  counts: {
-    heroes: number;
-    ranged: number;
-    melee: number;
-    traps: number;
-    survivors: number;
-    defenders: number;
-    teamPerks: number;
-    gadgets: number;
-    ingredients: number;
-    resources: number;
-    ammo: number;
-    llamas: number;
-    founders: number;
-  };
   width: number;
   height: number;
   bytes: number;
-  mimeType: string;
   filename: string;
   elapsedMs: number;
-  cacheHits: number;
-  cacheMisses: number;
-  warnings: string[];
 }
 
 interface LockerCheckerPanelProps {
@@ -127,17 +53,19 @@ interface LockerCheckerPanelProps {
   hideStwMaxPanel?: boolean;
 }
 
-export function LockerCheckerPanel({ defaultMode = 'br', hideStwMaxPanel = false }: LockerCheckerPanelProps) {
+type CheckerSectionTab = 'overview' | 'collage' | 'accounts';
+
+export function LockerCheckerPanel({ defaultMode = 'br' }: LockerCheckerPanelProps) {
+  const [sectionTab, setSectionTab] = useState<CheckerSectionTab>('overview');
   const [mode, setMode] = useState<'br' | 'stw'>(defaultMode);
 
-  // Shared UI states
+  // Collage state
   const [theme, setTheme] = useState<'ak47' | 'fortnite_gg'>('ak47');
   const [displayName, setDisplayName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState(false);
 
-  // BR Locker state
   const [source, setSource] = useState<'account' | 'fortnite_gg' | 'athena_json'>('account');
   const [target, setTarget] = useState('');
   const [athenaText, setAthenaText] = useState('');
@@ -148,41 +76,45 @@ export function LockerCheckerPanel({ defaultMode = 'br', hideStwMaxPanel = false
   const [rendering, setRendering] = useState(false);
   const [warming, setWarming] = useState(false);
   const [summary, setSummary] = useState<LockerRenderSummary | null>(null);
-  const [accountStats, setAccountStats] = useState<AccountStatsSnapshot | null>(null);
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
 
-  // STW Armory state
   const [stwCategory, setStwCategory] = useState('all');
   const [stwSort, setStwSort] = useState<'rarity' | 'tier' | 'alphabetical' | 'subtype'>('rarity');
   const [stwFoundersOnly, setStwFoundersOnly] = useState(false);
   const [stwRendering, setStwRendering] = useState(false);
-  const [stwWarming, setStwWarming] = useState(false);
   const [stwSummary, setStwSummary] = useState<StwRenderSummary | null>(null);
-  const [stwStats, setStwStats] = useState<StwStatsSnapshot | null>(null);
   const [stwImageDataUrl, setStwImageDataUrl] = useState<string | null>(null);
-  const [stwCacheStats, setStwCacheStats] = useState<StwCacheStats | null>(null);
-  const [stwMaxing, setStwMaxing] = useState(false);
-  const [stwMaxMessage, setStwMaxMessage] = useState<string | null>(null);
+
+  const fetchCacheStatus = async () => {
+    try {
+      const resp = await fetch('/api/locker/cache-status');
+      if (resp.ok) {
+        const json = (await resp.json()) as { cache?: CacheStats };
+        if (json.cache) setCacheStats(json.cache);
+      }
+    } catch {
+      // Best-effort status check
+    }
+  };
+
+  useEffect(() => {
+    void fetchCacheStatus();
+  }, []);
 
   const dataUrlToBlob = async (dataUrl: string): Promise<Blob> => {
     try {
       const resp = await fetch(dataUrl);
       if (resp.ok) return await resp.blob();
     } catch {
-      // Fallback to manual base64 decode below
+      // Fallback decode
     }
     const commaIdx = dataUrl.indexOf(',');
-    const header = commaIdx >= 0 ? dataUrl.slice(0, commaIdx) : '';
     const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
-    const mimeMatch = header.match(/data:([^;]+)/i);
-    const mime = mimeMatch ? mimeMatch[1] : 'image/png';
     const binary = atob(base64);
     const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new Blob([bytes], { type: mime });
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], { type: 'image/png' });
   };
 
   const activeDataUrl = mode === 'br' ? imageDataUrl : stwImageDataUrl;
@@ -203,7 +135,7 @@ export function LockerCheckerPanel({ defaultMode = 'br', hideStwMaxPanel = false
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 2500);
     } catch {
-      setError('Failed to save PNG image.');
+      setError('Could not save image.');
     }
   };
 
@@ -211,46 +143,13 @@ export function LockerCheckerPanel({ defaultMode = 'br', hideStwMaxPanel = false
     if (!activeDataUrl) return;
     try {
       const blob = await dataUrlToBlob(activeDataUrl);
-      if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
-        setError('Copy Image is not supported in this browser; use Save Image (PNG) instead.');
-        return;
-      }
-      await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })]);
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       setCopiedNotice(true);
       setTimeout(() => setCopiedNotice(false), 2500);
     } catch {
-      setError('Could not copy image to clipboard; use Save Image (PNG) instead.');
+      setError('Copy is not supported in this browser. Use Save PNG instead.');
     }
   };
-
-  const fetchCacheStatus = async () => {
-    try {
-      const resp = await fetch('/api/locker/cache-status');
-      if (resp.ok) {
-        const json = (await resp.json()) as { cache?: CacheStats };
-        if (json.cache) setCacheStats(json.cache);
-      }
-    } catch {
-      // Ignore transient errors
-    }
-  };
-
-  const fetchStwCacheStatus = async () => {
-    try {
-      const resp = await fetch('/api/stw/locker/cache-status');
-      if (resp.ok) {
-        const json = (await resp.json()) as { cache?: StwCacheStats };
-        if (json.cache) setStwCacheStats(json.cache);
-      }
-    } catch {
-      // Ignore transient errors
-    }
-  };
-
-  useEffect(() => {
-    void fetchCacheStatus();
-    void fetchStwCacheStatus();
-  }, []);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -271,33 +170,12 @@ export function LockerCheckerPanel({ defaultMode = 'br', hideStwMaxPanel = false
     try {
       const resp = await fetch('/api/locker/cache-warm', { method: 'POST' });
       const json = (await resp.json()) as { ok?: boolean; cache?: CacheStats; error?: string };
-      if (!resp.ok || !json.ok) {
-        setError(json.error || 'Failed to refresh fortnite-api.com cache.');
-      } else if (json.cache) {
-        setCacheStats(json.cache);
-      }
+      if (!resp.ok || !json.ok) setError(json.error || 'Could not sync catalog.');
+      else if (json.cache) setCacheStats(json.cache);
     } catch {
-      setError('Could not reach backend cache endpoint.');
+      setError('Could not reach server.');
     } finally {
       setWarming(false);
-    }
-  };
-
-  const handleWarmStwCache = async () => {
-    setStwWarming(true);
-    setError(null);
-    try {
-      const resp = await fetch('/api/stw/locker/cache-warm', { method: 'POST' });
-      const json = (await resp.json()) as { ok?: boolean; cache?: StwCacheStats; error?: string };
-      if (!resp.ok || !json.ok) {
-        setError(json.error || 'Failed to refresh Save the World catalog.');
-      } else if (json.cache) {
-        setStwCacheStats(json.cache);
-      }
-    } catch {
-      setError('Could not reach STW cache endpoint.');
-    } finally {
-      setStwWarming(false);
     }
   };
 
@@ -324,19 +202,17 @@ export function LockerCheckerPanel({ defaultMode = 'br', hideStwMaxPanel = false
         ok?: boolean;
         error?: string;
         summary?: LockerRenderSummary;
-        accountStats?: AccountStatsSnapshot;
         imageDataUrl?: string;
       };
       if (!resp.ok || !json.ok || !json.imageDataUrl || !json.summary) {
-        setError(json.error || `Failed to generate locker image (HTTP ${resp.status}).`);
+        setError(json.error || 'Could not create locker image.');
         return;
       }
       setSummary(json.summary);
-      setAccountStats(json.accountStats || null);
       setImageDataUrl(json.imageDataUrl);
       void fetchCacheStatus();
     } catch {
-      setError('Could not reach /api/locker/render.');
+      setError('Could not create locker image.');
     } finally {
       setRendering(false);
     }
@@ -361,695 +237,326 @@ export function LockerCheckerPanel({ defaultMode = 'br', hideStwMaxPanel = false
         ok?: boolean;
         error?: string;
         summary?: StwRenderSummary;
-        stwStats?: StwStatsSnapshot;
         imageDataUrl?: string;
       };
       if (!resp.ok || !json.ok || !json.imageDataUrl || !json.summary) {
-        setError(json.error || `Failed to generate STW armory image (HTTP ${resp.status}).`);
+        setError(json.error || 'Could not create armory image.');
         return;
       }
       setStwSummary(json.summary);
-      setStwStats(json.stwStats || null);
       setStwImageDataUrl(json.imageDataUrl);
-      void fetchStwCacheStatus();
     } catch {
-      setError('Could not reach /api/stw/locker/render.');
+      setError('Could not create armory image.');
     } finally {
       setStwRendering(false);
     }
   };
 
-  const handleMaxStwSandbox = async () => {
-    setStwMaxing(true);
-    setError(null);
-    setStwMaxMessage(null);
-    try {
-      const resp = await fetch('/api/stw/exclusives/max-sandbox', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ includeModdedSandbox: true }),
-      });
-      const json = (await resp.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-        powerLevel?: number;
-        mythicsCount?: number;
-        squadCount?: number;
-        slottedSurvivors?: number;
-        moddedSandboxCount?: number;
-        totalGranted?: number;
-      };
-      if (!resp.ok || !json.ok) {
-        setError(json.error || `Failed to max STW sandbox (HTTP ${resp.status}).`);
-        return;
-      }
-      setStwMaxMessage(
-        `STW Maxed: PL ${json.powerLevel ?? 145} • ${json.mythicsCount ?? 5}/5 Mythics • ${json.squadCount ?? 8} Squads (${json.slottedSurvivors ?? 64} Survivors) • ${json.moddedSandboxCount ?? 5} Sandbox Modded Presets (${json.totalGranted ?? 0} newly granted)`
-      );
-      await handleGenerateStw();
-    } catch {
-      setError('Could not reach /api/stw/exclusives/max-sandbox.');
-    } finally {
-      setStwMaxing(false);
-    }
-  };
-
   return (
-    <div className="border border-zinc-800 bg-zinc-950 rounded-lg overflow-hidden">
-      <div className="px-5 py-4 border-b border-zinc-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h3 className="text-base font-semibold text-white flex items-center gap-2">
-            {mode === 'br' ? (
-              <ImageIcon className="w-4 h-4 text-white" />
-            ) : (
-              <Shield className="w-4 h-4 text-amber-400" />
-            )}
-            {mode === 'br'
-              ? 'AK47 × Fortnite.gg Locker Image Generator'
-              : 'Save the World Armory & Collection Image Generator'}
-          </h3>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            {mode === 'br' ? (
-              <>
-                Generates a high-resolution official Fortnite PNG locker collage from your Account Vault, Fortnite.gg ID/URL, or Epic MCP{' '}
-                <span className="font-mono text-zinc-300">athena.json</span>. Unreleased, TBD, placeholders, and dupes are excluded.
-              </>
-            ) : (
-              <>
-                Generates a full-resolution official Save the World PNG armory collage (Heroes, Weapons, Traps, Survivors, Defenders, Team Perks, Gadgets, Materials, Resources, Ammo &amp; Llamas) — deduplicated to max tier/rarity with zero unreleased or TBD items.
-              </>
-            )}
-          </p>
-        </div>
+    <div className="space-y-4 apple-fade-enter">
+      {/* Sleek iOS Segmented Control */}
+      <AppleSegmentedControl<CheckerSectionTab>
+        value={sectionTab}
+        onChange={setSectionTab}
+        options={[
+          { id: 'overview', label: 'Checker' },
+          { id: 'collage', label: 'Image Studio' },
+          { id: 'accounts', label: 'Accounts' },
+        ]}
+      />
 
-        <div className="flex flex-wrap items-center gap-2 text-xs shrink-0">
-          <div className="inline-flex rounded-md border border-zinc-800 bg-black p-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('br');
-                setError(null);
-              }}
-              className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors ${
-                mode === 'br' ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              BR &amp; Modes
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('stw');
-                setError(null);
-              }}
-              className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors ${
-                mode === 'stw' ? 'bg-amber-400 text-black' : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              Save the World
-            </button>
+      {sectionTab === 'overview' ? (
+        <AppleCheckerView scope={mode === 'stw' ? 'stw' : 'all'} />
+      ) : null}
+
+      {sectionTab === 'accounts' ? (
+        <CheckerV2Panel initialView={mode === 'stw' ? 'stw' : 'summary'} />
+      ) : null}
+
+      {sectionTab === 'collage' ? (
+        <div className="rounded-2xl bg-[#1C1C1E] border border-white/[0.08] p-4 sm:p-5 space-y-5 shadow-[0_2px_12px_rgba(0,0,0,0.24)] apple-fade-enter">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-[#F5F5F7]">
+                {mode === 'br' ? 'Locker Image Studio' : 'Armory Image Studio'}
+              </h2>
+              <p className="mt-0.5 text-[13px] text-[#8E8E93]">
+                Create a high-resolution shareable image of your collection.
+              </p>
+            </div>
+
+            <div className="w-full sm:w-[220px] shrink-0">
+              <AppleSegmentedControl<'br' | 'stw'>
+                size="sm"
+                value={mode}
+                onChange={(next) => {
+                  setMode(next);
+                  setError(null);
+                }}
+                options={[
+                  { id: 'br', label: 'Locker' },
+                  { id: 'stw', label: 'Save the World' },
+                ]}
+              />
+            </div>
           </div>
 
-          {mode === 'br' ? (
-            <>
-              {cacheStats ? (
-                <span className="font-mono text-zinc-400 hidden xl:inline">
-                  {(cacheStats.releasedCount ?? cacheStats.metadataCount).toLocaleString()} official • {cacheStats.iconFilesCached.toLocaleString()} icons
-                </span>
-              ) : null}
-              <button
-                type="button"
-                disabled={warming}
-                onClick={() => void handleWarmCache()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-white font-medium"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${warming ? 'animate-spin' : ''}`} />
-                Sync Cache
-              </button>
-            </>
-          ) : (
-            <>
-              {stwCacheStats && stwCacheStats.metadataCached ? (
-                <span className="font-mono text-zinc-400 hidden xl:inline">
-                  {stwCacheStats.metadataCount.toLocaleString()} unique STW • {stwCacheStats.iconFilesCached.toLocaleString()} icons
-                </span>
-              ) : null}
-              <button
-                type="button"
-                disabled={stwWarming}
-                onClick={() => void handleWarmStwCache()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-white font-medium"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${stwWarming ? 'animate-spin' : ''}`} />
-                Sync STW Cache
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+          {/* Apple Settings-Style Grouped Controls */}
+          <div className="rounded-2xl bg-[#2C2C2E]/60 border border-white/[0.06] divide-y divide-white/[0.07] text-[13px]">
+            {mode === 'br' ? (
+              <>
+                <label className="flex items-center justify-between gap-4 px-4 py-3">
+                  <span className="text-[#F5F5F7]">Source</span>
+                  <select
+                    value={source}
+                    onChange={(e) => setSource(e.target.value as 'account' | 'fortnite_gg' | 'athena_json')}
+                    className="bg-transparent text-right text-[#8E8E93] focus:text-[#F5F5F7] focus:outline-none cursor-pointer"
+                  >
+                    <option value="account">My Locker</option>
+                    <option value="fortnite_gg">Fortnite.gg Link</option>
+                    <option value="athena_json">Upload JSON</option>
+                  </select>
+                </label>
 
-      {mode === 'br' ? (
-        <div className="p-5 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3 text-xs">
-            <label className="space-y-1">
-              <span className="text-zinc-400 block">Source</span>
-              <select
-                value={source}
-                onChange={(e) => setSource(e.target.value as 'account' | 'fortnite_gg' | 'athena_json')}
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-white"
-              >
-                <option value="account">Account Vault</option>
-                <option value="fortnite_gg">Fortnite.gg ID / URL</option>
-                <option value="athena_json">Epic MCP / athena.json</option>
-              </select>
-            </label>
+                <label className="flex items-center justify-between gap-4 px-4 py-3">
+                  <span className="text-[#F5F5F7]">Category</span>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="bg-transparent text-right text-[#8E8E93] focus:text-[#F5F5F7] focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">All Types</option>
+                    <option value="outfits">Outfits</option>
+                    <option value="back_blings">Back Blings</option>
+                    <option value="pickaxes">Pickaxes</option>
+                    <option value="gliders">Gliders</option>
+                    <option value="emotes">Emotes</option>
+                    <option value="wraps">Wraps</option>
+                    <option value="kicks">Kicks</option>
+                    <option value="vehicles">Cars</option>
+                    <option value="jam_tracks">Jam Tracks</option>
+                    <option value="lego">LEGO</option>
+                    <option value="banners">Banners</option>
+                    <option value="exclusives">Exclusives</option>
+                  </select>
+                </label>
 
-            <label className="space-y-1">
-              <span className="text-zinc-400 block">Theme</span>
+                <label className="flex items-center justify-between gap-4 px-4 py-3">
+                  <span className="text-[#F5F5F7]">Season</span>
+                  <select
+                    value={season}
+                    onChange={(e) => setSeason(e.target.value)}
+                    className="bg-transparent text-right text-[#8E8E93] focus:text-[#F5F5F7] focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">All Seasons</option>
+                    <option value="ch1">Chapter 1</option>
+                    <option value="ch2">Chapter 2</option>
+                    <option value="ch3">Chapter 3</option>
+                    <option value="ch4">Chapter 4</option>
+                    <option value="ch5">Chapter 5</option>
+                    <option value="ch6">Chapter 6</option>
+                    <option value="ch7">Chapter 7</option>
+                    <option value="ch8">Chapter 8</option>
+                  </select>
+                </label>
+
+                <label className="flex items-center justify-between gap-4 px-4 py-3">
+                  <span className="text-[#F5F5F7]">Sort By</span>
+                  <select
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value)}
+                    className="bg-transparent text-right text-[#8E8E93] focus:text-[#F5F5F7] focus:outline-none cursor-pointer"
+                  >
+                    <option value="rarity">Rarity</option>
+                    <option value="price">V-Bucks Value</option>
+                    <option value="season">Season</option>
+                    <option value="alphabetical">Name</option>
+                  </select>
+                </label>
+
+                <label className="flex items-center justify-between gap-4 px-4 py-3 cursor-pointer">
+                  <span className="text-[#F5F5F7]">Exclusives Only</span>
+                  <input
+                    type="checkbox"
+                    checked={exclusivesOnly}
+                    onChange={(e) => setExclusivesOnly(e.target.checked)}
+                    className="w-4 h-4 accent-[#0A84FF] cursor-pointer"
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="flex items-center justify-between gap-4 px-4 py-3">
+                  <span className="text-[#F5F5F7]">Category</span>
+                  <select
+                    value={stwCategory}
+                    onChange={(e) => setStwCategory(e.target.value)}
+                    className="bg-transparent text-right text-[#8E8E93] focus:text-[#F5F5F7] focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">All Types</option>
+                    <option value="heroes">Heroes</option>
+                    <option value="ranged">Ranged</option>
+                    <option value="melee">Melee</option>
+                    <option value="traps">Traps</option>
+                    <option value="survivors">Survivors</option>
+                    <option value="defenders">Defenders</option>
+                    <option value="resources">Resources</option>
+                    <option value="founders">Founder&apos;s</option>
+                  </select>
+                </label>
+
+                <label className="flex items-center justify-between gap-4 px-4 py-3">
+                  <span className="text-[#F5F5F7]">Sort By</span>
+                  <select
+                    value={stwSort}
+                    onChange={(e) => setStwSort(e.target.value as 'rarity' | 'tier' | 'alphabetical' | 'subtype')}
+                    className="bg-transparent text-right text-[#8E8E93] focus:text-[#F5F5F7] focus:outline-none cursor-pointer"
+                  >
+                    <option value="rarity">Rarity</option>
+                    <option value="tier">Power Level</option>
+                    <option value="subtype">Type</option>
+                    <option value="alphabetical">Name</option>
+                  </select>
+                </label>
+
+                <label className="flex items-center justify-between gap-4 px-4 py-3 cursor-pointer">
+                  <span className="text-[#F5F5F7]">Founder&apos;s &amp; Mythic Only</span>
+                  <input
+                    type="checkbox"
+                    checked={stwFoundersOnly}
+                    onChange={(e) => setStwFoundersOnly(e.target.checked)}
+                    className="w-4 h-4 accent-[#30D158] cursor-pointer"
+                  />
+                </label>
+              </>
+            )}
+
+            <label className="flex items-center justify-between gap-4 px-4 py-3">
+              <span className="text-[#F5F5F7]">Layout Style</span>
               <select
                 value={theme}
                 onChange={(e) => setTheme(e.target.value as 'ak47' | 'fortnite_gg')}
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-white"
+                className="bg-transparent text-right text-[#8E8E93] focus:text-[#F5F5F7] focus:outline-none cursor-pointer"
               >
-                <option value="ak47">AK47 (1:1)</option>
-                <option value="fortnite_gg">Fortnite.gg Grid</option>
+                <option value="ak47">Classic Card</option>
+                <option value="fortnite_gg">Clean Grid</option>
               </select>
             </label>
 
-            <label className="space-y-1">
-              <span className="text-zinc-400 block">Category</span>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-white"
-              >
-                <option value="all">All (Every Locker Category)</option>
-                <option value="outfits">Outfits</option>
-                <option value="back_blings">Back Blings</option>
-                <option value="pickaxes">Pickaxes</option>
-                <option value="gliders">Gliders</option>
-                <option value="contrails">Contrails</option>
-                <option value="emotes">Emotes</option>
-                <option value="sprays">Sprays</option>
-                <option value="emoticons">Emoticons</option>
-                <option value="toys">Toys</option>
-                <option value="wraps">Wraps</option>
-                <option value="kicks">Kicks</option>
-                <option value="sidekicks">Sidekicks &amp; Pets</option>
-                <option value="vehicles">Cars &amp; Vehicles (Bodies / Decals / Wheels / Boosts / Trails)</option>
-                <option value="instruments">Festival Instruments (Guitars / Basses / Drums / Mics / Keytars)</option>
-                <option value="auras">Festival Auras</option>
-                <option value="jam_tracks">Festival Jam Tracks</option>
-                <option value="lego">LEGO Styles &amp; Kits</option>
-                <option value="fall_guys">Fall Guys Beans</option>
-                <option value="sprites">Sprites (Ch6–8)</option>
-                <option value="music_packs">Music Packs</option>
-                <option value="loading_screens">Loading Screens</option>
-                <option value="banners">Banners</option>
-                <option value="extras">Extras (All Misc)</option>
-                <option value="exclusives">Exclusives</option>
-              </select>
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-zinc-400 block">Chapter / Season</span>
-              <select
-                value={season}
-                onChange={(e) => setSeason(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-white"
-              >
-                <option value="all">All Seasons</option>
-                <optgroup label="Chapters">
-                  <option value="ch1">Chapter 1 (S1–SX)</option>
-                  <option value="ch2">Chapter 2 (S1–S8)</option>
-                  <option value="ch3">Chapter 3 (S1–S4)</option>
-                  <option value="ch4">Chapter 4 (S1–OG)</option>
-                  <option value="ch5">Chapter 5 (S1–Remix)</option>
-                  <option value="ch6">Chapter 6 (S1–S6)</option>
-                  <option value="ch7">Chapter 7 (S1–S5)</option>
-                  <option value="ch8">Chapter 8 (S1)</option>
-                </optgroup>
-                <optgroup label="Chapter 1">
-                  <option value="s1">Ch1 Season 1</option>
-                  <option value="s2">Ch1 Season 2</option>
-                  <option value="s3">Ch1 Season 3</option>
-                  <option value="s4">Ch1 Season 4</option>
-                  <option value="s5">Ch1 Season 5</option>
-                  <option value="s6">Ch1 Season 6</option>
-                  <option value="s7">Ch1 Season 7</option>
-                  <option value="s8">Ch1 Season 8</option>
-                  <option value="s9">Ch1 Season 9</option>
-                  <option value="s10">Ch1 Season X</option>
-                </optgroup>
-                <optgroup label="Chapter 2">
-                  <option value="s11">Ch2 Season 1</option>
-                  <option value="s12">Ch2 Season 2</option>
-                  <option value="s13">Ch2 Season 3</option>
-                  <option value="s14">Ch2 Season 4</option>
-                  <option value="s15">Ch2 Season 5</option>
-                  <option value="s16">Ch2 Season 6</option>
-                  <option value="s17">Ch2 Season 7</option>
-                  <option value="s18">Ch2 Season 8</option>
-                </optgroup>
-                <optgroup label="Chapter 3">
-                  <option value="s19">Ch3 Season 1</option>
-                  <option value="s20">Ch3 Season 2</option>
-                  <option value="s21">Ch3 Season 3</option>
-                  <option value="s22">Ch3 Season 4</option>
-                </optgroup>
-                <optgroup label="Chapter 4">
-                  <option value="s23">Ch4 Season 1</option>
-                  <option value="s24">Ch4 Season 2</option>
-                  <option value="s25">Ch4 Season 3</option>
-                  <option value="s26">Ch4 Season 4</option>
-                  <option value="s27">Ch4 Season OG (S27)</option>
-                </optgroup>
-                <optgroup label="Chapter 5">
-                  <option value="s28">Ch5 Season 1</option>
-                  <option value="s29">Ch5 Season 2</option>
-                  <option value="s30">Ch5 Season 3</option>
-                  <option value="s31">Ch5 Season 4</option>
-                  <option value="s32">Ch2 Remix (S32)</option>
-                </optgroup>
-                <optgroup label="Chapter 6">
-                  <option value="s33">Ch6 Season 1</option>
-                  <option value="s34">Ch6 Season 2</option>
-                  <option value="s35">Ch6 Season 3</option>
-                  <option value="s36">Ch6 Season 4</option>
-                  <option value="s37">Ch6 Season 5</option>
-                  <option value="s38">Ch6 Season 6</option>
-                </optgroup>
-                <optgroup label="Chapters 7 & 8">
-                  <option value="s39">Ch7 Season 1</option>
-                  <option value="s40">Ch7 Season 2</option>
-                  <option value="s41">Ch7 Season 3</option>
-                  <option value="s42">Ch7 Season 4</option>
-                  <option value="s43">Ch7 Season 5</option>
-                  <option value="s44">Ch8 Season 1</option>
-                </optgroup>
-              </select>
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-zinc-400 block">Sort Order</span>
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-white"
-              >
-                <option value="rarity">Rarity / Series</option>
-                <option value="price">Price (V-Bucks)</option>
-                <option value="season">Season</option>
-                <option value="alphabetical">Alphabetical</option>
-              </select>
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-zinc-400 block">Display Name (optional)</span>
+            <label className="flex items-center justify-between gap-4 px-4 py-3">
+              <span className="text-[#F5F5F7]">Display Name</span>
               <input
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Auto-detect"
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-white placeholder:text-zinc-500"
+                placeholder="Automatic"
+                className="bg-transparent text-right text-[#F5F5F7] placeholder-[#636366] focus:outline-none"
               />
             </label>
           </div>
 
-          {source === 'fortnite_gg' ? (
-            <label className="block space-y-1 text-xs">
-              <span className="text-zinc-400 block">
-                Fortnite.gg Locker URL / ID (or paste page HTML / cosmetic ID list)
-              </span>
-              <input
-                type="text"
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-                placeholder="https://fortnite.gg/locker?id=4477724  or  4477724  or  CID_028_..."
-                className="w-full px-3 py-2 rounded-md border border-zinc-800 bg-black font-mono text-white placeholder:text-zinc-500"
-              />
-            </label>
+          {mode === 'br' && source === 'fortnite_gg' ? (
+            <input
+              type="text"
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+              placeholder="Paste Fortnite.gg link or ID…"
+              className="w-full h-10 rounded-xl bg-[#2C2C2E]/60 border border-white/[0.08] px-3.5 text-[13px] text-[#F5F5F7] placeholder-[#8E8E93] focus:outline-none focus:border-[#0A84FF]"
+            />
           ) : null}
 
-          {source === 'athena_json' ? (
-            <div className="space-y-2 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-zinc-400">
-                  Leave blank to check your live Project R <span className="font-mono text-zinc-200">athena.json</span>{' '}
-                  (synced with Account), or upload/paste a custom QueryProfile JSON.
-                </span>
-                <div className="flex items-center gap-2">
-                  <a
-                    href="/api/vault/athena?download=1"
-                    download="athena.json"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-white"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Download athena.json
-                  </a>
-                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-white cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    Upload JSON
-                    <input type="file" accept=".json,application/json" onChange={handleFileUpload} className="hidden" />
-                  </label>
-                </div>
-              </div>
+          {mode === 'br' && source === 'athena_json' ? (
+            <div className="space-y-2">
+              <label className="inline-flex items-center gap-2 h-9 px-3.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[13px] font-medium text-[#F5F5F7] cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                Choose JSON File
+                <input type="file" accept=".json,application/json" onChange={handleFileUpload} className="hidden" />
+              </label>
               <textarea
                 rows={3}
                 value={athenaText}
                 onChange={(e) => setAthenaText(e.target.value)}
-                placeholder='Optional — leave blank for live synced Project R athena.json, or paste {"profileChanges":[{"profile":{"items":{...}}}]}'
-                className="w-full px-3 py-2 rounded-md border border-zinc-800 bg-black font-mono text-white placeholder:text-zinc-500"
+                placeholder="Or paste your profile JSON here…"
+                className="w-full rounded-xl bg-[#2C2C2E]/60 border border-white/[0.08] p-3 text-[12px] font-mono text-[#F5F5F7] placeholder-[#8E8E93] focus:outline-none focus:border-[#0A84FF]"
               />
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={exclusivesOnly}
-                onChange={(e) => setExclusivesOnly(e.target.checked)}
-                className="accent-white"
-              />
-              Exclusives &amp; OG highlights only
-            </label>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={mode === 'br' ? rendering : stwRendering}
+              onClick={() => void (mode === 'br' ? handleGenerate() : handleGenerateStw())}
+              className="h-10 px-5 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-50 text-[13px] font-semibold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4" />
+              {(mode === 'br' ? rendering : stwRendering) ? 'Creating Image…' : 'Generate Image'}
+            </button>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {imageDataUrl && summary ? (
-                <button
-                  type="button"
-                  onClick={() => void handleSaveImage()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-emerald-500/40 bg-emerald-950/50 hover:bg-emerald-900/60 text-xs font-semibold text-emerald-200"
-                >
-                  {savedNotice ? <Check className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-                  {savedNotice ? 'Saved PNG' : 'Save Image (PNG)'}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                disabled={rendering}
-                onClick={() => void handleGenerate()}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-white hover:bg-zinc-200 disabled:opacity-50 text-xs font-semibold text-black"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                {rendering ? 'Rendering Full Collage…' : 'Generate Locker Image'}
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={warming}
+              onClick={() => void handleWarmCache()}
+              className="h-10 px-4 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[13px] font-medium text-[#F5F5F7] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${warming ? 'animate-spin' : ''}`} />
+              Refresh Catalog
+            </button>
+
+            {cacheStats ? (
+              <span className="text-[12px] tabular-nums text-[#8E8E93] ml-auto">
+                {(cacheStats.releasedCount ?? cacheStats.metadataCount).toLocaleString()} items cached
+              </span>
+            ) : null}
           </div>
 
-          {category === 'all' && season === 'all' && !exclusivesOnly ? (
-            <p className="text-[11px] text-zinc-500">
-              Selecting <span className="text-zinc-300 font-medium">All</span> renders all 25,300+ officially released cosmetics across every category at full resolution and may take a moment.
-            </p>
-          ) : null}
-
           {error ? (
-            <div className="rounded-md border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+            <div className="rounded-xl bg-[#FF453A]/15 border border-[#FF453A]/30 px-3.5 py-2.5 text-[13px] text-[#FF453A]">
               {error}
             </div>
           ) : null}
 
-          {summary && imageDataUrl ? (
-            <div className="space-y-3 pt-1">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400 font-mono">
-                <span>
-                  {summary.totalValueVbucks.toLocaleString()} V-Bucks value • {summary.displayedItems.toLocaleString()} shown /{' '}
-                  {summary.totalItems.toLocaleString()} owned
-                  {summary.unreleasedExcluded
-                    ? ` (${summary.unreleasedExcluded.toLocaleString()} unreleased/dupes excluded)`
-                    : ''}{' '}
-                  {summary.seasonFilter && summary.seasonFilter !== 'All Seasons'
-                    ? `• ${summary.seasonFilter} `
-                    : ''}
-                  • {summary.width}×{summary.height}px ({Math.round(summary.bytes / 1024).toLocaleString()} KB)
+          {activeDataUrl ? (
+            <div className="space-y-3 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] tabular-nums text-[#8E8E93]">
+                  {mode === 'br' && summary
+                    ? `${summary.displayedItems.toLocaleString()} items · ${summary.width}×${summary.height}`
+                    : mode === 'stw' && stwSummary
+                      ? `${stwSummary.displayedItems.toLocaleString()} items · ${stwSummary.width}×${stwSummary.height}`
+                      : ''}
                 </span>
-                <span>
-                  {summary.elapsedMs}ms • {summary.cacheHits.toLocaleString()} cached / {summary.cacheMisses.toLocaleString()} fetched
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-zinc-300 bg-zinc-900/50 border border-zinc-800 rounded-md px-3 py-2">
-                <span>Outfits: <strong className="text-white">{summary.counts.outfits.toLocaleString()}</strong></span>
-                <span>Back Blings: <strong className="text-zinc-200">{summary.counts.backBlings.toLocaleString()}</strong></span>
-                <span>Pickaxes: <strong className="text-white">{summary.counts.pickaxes.toLocaleString()}</strong></span>
-                <span>Gliders: <strong className="text-white">{summary.counts.gliders.toLocaleString()}</strong></span>
-                <span>Contrails: <strong className="text-sky-200">{(summary.counts.contrails ?? 0).toLocaleString()}</strong></span>
-                <span>Emotes: <strong className="text-zinc-200">{summary.counts.emotes.toLocaleString()}</strong></span>
-                <span>Sprays: <strong className="text-fuchsia-300">{(summary.counts.sprays ?? 0).toLocaleString()}</strong></span>
-                <span>Emoticons: <strong className="text-amber-200">{(summary.counts.emoticons ?? 0).toLocaleString()}</strong></span>
-                <span>Toys: <strong className="text-orange-300">{(summary.counts.toys ?? 0).toLocaleString()}</strong></span>
-                <span>Wraps: <strong className="text-zinc-200">{summary.counts.wraps.toLocaleString()}</strong></span>
-                <span>Kicks: <strong className="text-zinc-200">{(summary.counts.kicks ?? 0).toLocaleString()}</strong></span>
-                <span>Sidekicks: <strong className="text-emerald-300">{(summary.counts.sidekicks ?? 0).toLocaleString()}</strong></span>
-                <span>Vehicles &amp; Cars: <strong className="text-cyan-300">{(summary.counts.vehicles ?? 0).toLocaleString()}</strong></span>
-                <span>Instruments: <strong className="text-pink-300">{(summary.counts.instruments ?? 0).toLocaleString()}</strong></span>
-                <span>Auras: <strong className="text-fuchsia-300">{(summary.counts.auras ?? 0).toLocaleString()}</strong></span>
-                <span>Jam Tracks: <strong className="text-purple-300">{(summary.counts.jamTracks ?? 0).toLocaleString()}</strong></span>
-                <span>LEGO: <strong className="text-yellow-300">{(summary.counts.lego ?? 0).toLocaleString()}</strong></span>
-                <span>Fall Guys: <strong className="text-rose-300">{(summary.counts.fallGuys ?? 0).toLocaleString()}</strong></span>
-                <span>Sprites: <strong className="text-sky-300">{(summary.counts.sprites ?? 0).toLocaleString()}</strong></span>
-                <span>Music Packs: <strong className="text-indigo-300">{(summary.counts.musicPacks ?? 0).toLocaleString()}</strong></span>
-                <span>Loading Screens: <strong className="text-slate-300">{(summary.counts.loadingScreens ?? 0).toLocaleString()}</strong></span>
-                <span>Banners: <strong className="text-zinc-200">{(summary.counts.banners ?? 0).toLocaleString()}</strong></span>
-                <span>Extras: <strong className="text-zinc-300">{(summary.counts.extras ?? 0).toLocaleString()}</strong></span>
-                <span>Exclusives: <strong className="text-amber-300">{summary.counts.exclusives.toLocaleString()}</strong></span>
-              </div>
-              {accountStats ? (
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-zinc-400 bg-zinc-900/30 border border-zinc-800/80 rounded-md px-3 py-2">
-                  <span>Season: <strong className="text-zinc-200">{accountStats.buildVersion}</strong></span>
-                  <span>V-Bucks Bal: <strong className="text-zinc-200">{accountStats.vbucks.toLocaleString()}</strong></span>
-                  <span>BP LVL: <strong className="text-zinc-200">{accountStats.battlePassLevel.toLocaleString()}</strong> ({accountStats.xp.toLocaleString()} XP)</span>
-                  <span>Wins: <strong className="text-white">{accountStats.wins.toLocaleString()}</strong></span>
-                  <span>Elims: <strong className="text-zinc-200">{accountStats.eliminations.toLocaleString()}</strong></span>
-                  <span>Matches: <strong className="text-zinc-200">{accountStats.matchesPlayed.toLocaleString()}</strong></span>
-                  <span>Crowns: <strong className="text-amber-300">{(accountStats.victoryCrowns ?? 0).toLocaleString()}</strong></span>
-                  <span>Rank: <strong className="text-sky-300">{accountStats.rankedRank || 'Unranked'}</strong></span>
-                  <span>Refunds: <strong className="text-zinc-200">{accountStats.returnTickets}/3</strong></span>
-                  <span>Peely: <strong className="text-zinc-200">{accountStats.solidGoldPeelyPercent}%</strong></span>
-                  <span>8-Ball: <strong className="text-zinc-200">{accountStats.scratched8BallPercent}%</strong></span>
-                  <span>STW: <strong className="text-zinc-200">PL {accountStats.stwPowerLevel}</strong></span>
-                </div>
-              ) : null}
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-900/60 border border-zinc-800 rounded-md px-3 py-2">
-                <span className="text-xs font-mono text-zinc-300 truncate">{summary.filename}</span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => void handleCopyImage()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-semibold text-zinc-200"
+                    className="h-9 px-3.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[13px] font-medium text-[#F5F5F7] inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    {copiedNotice ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    {copiedNotice ? 'Copied' : 'Copy Image'}
+                    {copiedNotice ? <Check className="w-3.5 h-3.5 text-[#30D158]" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedNotice ? 'Copied' : 'Copy'}
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleSaveImage()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-white hover:bg-zinc-200 text-xs font-semibold text-black"
+                    className="h-9 px-3.5 rounded-xl bg-[#F5F5F7] hover:bg-white text-[13px] font-semibold text-[#0B0B0D] inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    {savedNotice ? <Check className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-                    {savedNotice ? 'Saved PNG' : 'Save Image (PNG)'}
+                    {savedNotice ? <Check className="w-3.5 h-3.5 text-[#30D158]" /> : <Download className="w-3.5 h-3.5" />}
+                    {savedNotice ? 'Saved' : 'Save PNG'}
                   </button>
                 </div>
               </div>
-              <div className="border border-zinc-800 rounded-md bg-black p-2 overflow-auto max-h-[640px]">
+
+              <div className="rounded-2xl overflow-hidden bg-[#0B0B0D] border border-white/[0.08] max-h-[620px] overflow-y-auto">
                 <img
-                  src={imageDataUrl}
-                  alt={`${summary.displayName} Fortnite locker collage`}
-                  className="w-full h-auto rounded"
+                  src={activeDataUrl}
+                  alt="Generated Collection Image"
+                  className="w-full h-auto block"
                 />
               </div>
             </div>
           ) : null}
         </div>
-      ) : (
-        <div className="p-5 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <label className="space-y-1">
-              <span className="text-zinc-400 block">STW Category</span>
-              <select
-                value={stwCategory}
-                onChange={(e) => setStwCategory(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-white"
-              >
-                <option value="all">All STW (Every Category)</option>
-                <option value="heroes">Heroes (Soldiers / Constructors / Ninjas / Outlanders)</option>
-                <option value="ranged">Ranged Weapons (AR / SMG / Shotgun / Sniper / Pistol / Explosive)</option>
-                <option value="melee">Melee Weapons (Swords / Hardware / Axes / Spears / Clubs / Scythes)</option>
-                <option value="traps">Traps</option>
-                <option value="survivors">Survivors &amp; Lead Survivors</option>
-                <option value="defenders">Defenders</option>
-                <option value="team_perks">Team Perks</option>
-                <option value="gadgets">Gadgets</option>
-                <option value="ingredients">Ingredients &amp; Crafting Materials</option>
-                <option value="resources">Evolution &amp; Account Resources</option>
-                <option value="ammo">Ammo &amp; Hoverboard</option>
-                <option value="llamas">Llamas &amp; Caches</option>
-                <option value="founders">Founder&apos;s &amp; Mythic Highlights</option>
-              </select>
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-zinc-400 block">Theme</span>
-              <select
-                value={theme}
-                onChange={(e) => setTheme(e.target.value as 'ak47' | 'fortnite_gg')}
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-white"
-              >
-                <option value="ak47">AK47 (1:1)</option>
-                <option value="fortnite_gg">Fortnite.gg Grid</option>
-              </select>
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-zinc-400 block">Sort Order</span>
-              <select
-                value={stwSort}
-                onChange={(e) => setStwSort(e.target.value as 'rarity' | 'tier' | 'alphabetical' | 'subtype')}
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-white"
-              >
-                <option value="rarity">Rarity / Founder&apos;s</option>
-                <option value="tier">Tier (144 / T5 First)</option>
-                <option value="subtype">Sub-Type</option>
-                <option value="alphabetical">Alphabetical</option>
-              </select>
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-zinc-400 block">Display Name (optional)</span>
-              <input
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Auto-detect"
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-800 bg-black text-white placeholder:text-zinc-500"
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={stwFoundersOnly}
-                onChange={(e) => setStwFoundersOnly(e.target.checked)}
-                className="accent-amber-400"
-              />
-              Founder&apos;s &amp; Mythic highlights only
-            </label>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {stwImageDataUrl && stwSummary ? (
-                <button
-                  type="button"
-                  onClick={() => void handleSaveImage()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-emerald-500/40 bg-emerald-950/50 hover:bg-emerald-900/60 text-xs font-semibold text-emerald-200"
-                >
-                  {savedNotice ? <Check className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-                  {savedNotice ? 'Saved PNG' : 'Save Image (PNG)'}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                disabled={stwMaxing || stwRendering}
-                onClick={() => void handleMaxStwSandbox()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-amber-500/40 bg-amber-950/50 hover:bg-amber-900/60 disabled:opacity-50 text-xs font-semibold text-amber-200"
-              >
-                <Shield className="w-3.5 h-3.5" />
-                {stwMaxing ? 'Maxing STW Vault…' : 'Max Mythics, Founders & PL 145 Squads'}
-              </button>
-              <button
-                type="button"
-                disabled={stwRendering}
-                onClick={() => void handleGenerateStw()}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-xs font-semibold text-black"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                {stwRendering ? 'Rendering STW Armory…' : 'Generate STW Image'}
-              </button>
-            </div>
-          </div>
-
-          {stwMaxMessage ? (
-            <div className="rounded-md border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-200">
-              {stwMaxMessage}
-            </div>
-          ) : null}
-
-          {error ? (
-            <div className="rounded-md border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
-              {error}
-            </div>
-          ) : null}
-
-          {stwSummary && stwImageDataUrl ? (
-            <div className="space-y-3 pt-1">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400 font-mono">
-                <span>
-                  {stwSummary.displayedItems.toLocaleString()} shown / {stwSummary.totalItems.toLocaleString()} unique STW (
-                  {stwSummary.deduplicatedExcluded.toLocaleString()} tier dupes, TBD &amp; unreleased excluded) • {stwSummary.width}×
-                  {stwSummary.height}px ({Math.round(stwSummary.bytes / 1024).toLocaleString()} KB)
-                </span>
-                <span>
-                  {stwSummary.elapsedMs}ms • {stwSummary.cacheHits.toLocaleString()} cached / {stwSummary.cacheMisses.toLocaleString()} fetched
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-zinc-300 bg-zinc-900/50 border border-zinc-800 rounded-md px-3 py-2">
-                <span>Heroes: <strong className="text-orange-300">{stwSummary.counts.heroes.toLocaleString()}</strong></span>
-                <span>Ranged: <strong className="text-sky-300">{stwSummary.counts.ranged.toLocaleString()}</strong></span>
-                <span>Melee: <strong className="text-fuchsia-300">{stwSummary.counts.melee.toLocaleString()}</strong></span>
-                <span>Traps: <strong className="text-emerald-300">{stwSummary.counts.traps.toLocaleString()}</strong></span>
-                <span>Survivors: <strong className="text-amber-300">{stwSummary.counts.survivors.toLocaleString()}</strong></span>
-                <span>Defenders: <strong className="text-indigo-300">{stwSummary.counts.defenders.toLocaleString()}</strong></span>
-                <span>Team Perks: <strong className="text-rose-300">{stwSummary.counts.teamPerks.toLocaleString()}</strong></span>
-                <span>Gadgets: <strong className="text-cyan-300">{stwSummary.counts.gadgets.toLocaleString()}</strong></span>
-                <span>Ingredients: <strong className="text-lime-300">{stwSummary.counts.ingredients.toLocaleString()}</strong></span>
-                <span>Resources: <strong className="text-yellow-300">{stwSummary.counts.resources.toLocaleString()}</strong></span>
-                <span>Ammo &amp; Board: <strong className="text-zinc-200">{stwSummary.counts.ammo.toLocaleString()}</strong></span>
-                <span>Llamas: <strong className="text-pink-300">{stwSummary.counts.llamas.toLocaleString()}</strong></span>
-                <span>Founder/Mythic: <strong className="text-amber-400">{stwSummary.counts.founders.toLocaleString()}</strong></span>
-              </div>
-              {stwStats ? (
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-zinc-400 bg-zinc-900/30 border border-zinc-800/80 rounded-md px-3 py-2">
-                  <span>STW Power Level: <strong className="text-amber-300">PL {stwStats.stwPowerLevel}</strong></span>
-                  <span>Twine Peaks: <strong className="text-emerald-300">{stwStats.stwTwinePeaksUnlocked ? 'Unlocked' : 'Locked'}</strong></span>
-                  <span>Missions: <strong className="text-zinc-200">{stwStats.stwMissionsCompleted.toLocaleString()}</strong></span>
-                  <span>V-Bucks Bal: <strong className="text-zinc-200">{stwStats.vbucks.toLocaleString()}</strong></span>
-                  <span>Season: <strong className="text-zinc-200">{stwStats.buildVersion}</strong></span>
-                </div>
-              ) : null}
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-900/60 border border-zinc-800 rounded-md px-3 py-2">
-                <span className="text-xs font-mono text-zinc-300 truncate">{stwSummary.filename}</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyImage()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-semibold text-zinc-200"
-                  >
-                    {copiedNotice ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    {copiedNotice ? 'Copied' : 'Copy Image'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleSaveImage()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-amber-400 hover:bg-amber-300 text-xs font-semibold text-black"
-                  >
-                    {savedNotice ? <Check className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-                    {savedNotice ? 'Saved PNG' : 'Save Image (PNG)'}
-                  </button>
-                </div>
-              </div>
-              <div className="border border-zinc-800 rounded-md bg-black p-2 overflow-auto max-h-[640px]">
-                <img
-                  src={stwImageDataUrl}
-                  alt={`${stwSummary.displayName} Save the World armory collage`}
-                  className="w-full h-auto rounded"
-                />
-              </div>
-            </div>
-          ) : null}
-          {!hideStwMaxPanel ? <StwMaxArmoryPanel /> : null}
-        </div>
-      )}
+      ) : null}
     </div>
   );
 }

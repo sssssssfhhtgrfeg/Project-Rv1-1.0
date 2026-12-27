@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { StwCrossEraProfileSnapshot, StwPerkMode, StwTierMode } from './stwCrossEraMax.ts';
+import { evaluatePurgeCandidate, getSafeFallbackForSlot } from './releasePurge.ts';
 
 export type SpriteMasteryStatus = 'uncollected' | 'collected' | 'fully_mastered';
 
@@ -889,13 +890,56 @@ export function getVault(): PortalVaultState {
             shopSource: parsed.shopSource || 'curated',
             shopOffers: loadedOffers,
           };
+      const sanitizeItemList = (list: LockerItem[]) =>
+        deduplicateLockerItems(list).filter(
+          (it) =>
+            !evaluatePurgeCandidate({
+              id: it.templateId,
+              templateId: it.templateId,
+              name: it.name,
+              iconUrl: it.iconUrl,
+              categoryHint: 'br',
+            }).purged,
+        );
+      const sanitizeOfferList = (list: ShopCatalogOffer[]) =>
+        deduplicateShopOffers(list).filter(
+          (off) =>
+            !evaluatePurgeCandidate({
+              id: off.templateId,
+              templateId: off.templateId,
+              name: off.title,
+              description: off.description,
+              iconUrl: off.iconUrl,
+              hasShopHistory: true,
+              categoryHint: 'br',
+            }).purged,
+        );
+      const rawEquipped = { ...def.equipped, ...(parsed.equipped || {}) } as EquippedLoadout;
+      for (const slot of Object.keys(rawEquipped) as Array<keyof EquippedLoadout>) {
+        const val = rawEquipped[slot];
+        if (!val) continue;
+        if (slot === 'sprite') continue;
+        if (
+          evaluatePurgeCandidate({
+            id: val,
+            templateId: val,
+            name: prettifyTemplateName(val),
+            categoryHint: 'br',
+          }).purged
+        ) {
+          rawEquipped[slot] = getSafeFallbackForSlot(slot);
+        }
+      }
+      const cleanItems = sanitizeItemList(loadedItems);
+      const cleanOffers = sanitizeOfferList(loadedOffers);
       vaultCache = {
         ...def,
         ...parsed,
         stats: { ...def.stats, ...(parsed.stats || {}) },
-        equipped: { ...def.equipped, ...(parsed.equipped || {}) },
-        grantedItems: loadedItems,
+        equipped: rawEquipped,
+        grantedItems: cleanItems.length > 0 ? cleanItems : def.grantedItems,
         ...activeShop,
+        shopOffers: activeShop.shopOffers === loadedOffers ? cleanOffers : activeShop.shopOffers,
       };
       return vaultCache;
     }
@@ -921,6 +965,29 @@ export function grantVaultItem(
   options?: { name?: string; category?: LockerItem['category']; rarity?: LockerItem['rarity'] },
 ): { ok: boolean; alreadyOwned?: boolean; error?: string; vault: PortalVaultState; item: LockerItem } {
   const cleanId = canonicalizeTemplateId(templateId);
+  const candidateName = options?.name?.trim() || prettifyTemplateName(cleanId);
+  const purgeCheck = evaluatePurgeCandidate({
+    id: cleanId,
+    templateId: cleanId,
+    name: candidateName,
+    categoryHint: 'br',
+  });
+  if (purgeCheck.purged) {
+    const fallbackItem: LockerItem = {
+      templateId: cleanId,
+      name: candidateName,
+      category: options?.category || inferCategoryFromTemplateId(cleanId),
+      rarity: options?.rarity || 'Epic',
+      seasonAdded: getVault().buildVersion,
+      grantedAt: new Date().toISOString(),
+    };
+    return {
+      ok: false,
+      error: `Blocked purged/unreleased item ${cleanId} (${purgeCheck.reason}).`,
+      vault: getVault(),
+      item: fallbackItem,
+    };
+  }
   const current = getVault();
   const existing = findOwnedVaultItem(current, cleanId);
   if (existing) {
@@ -982,8 +1049,19 @@ export function equipVaultItem(
   templateId: string,
   actor = 'Web Portal',
 ): PortalVaultState {
+  const clean = slot === 'sprite' ? templateId.trim() : canonicalizeTemplateId(templateId);
+  const isPurged =
+    slot !== 'sprite' &&
+    Boolean(clean) &&
+    evaluatePurgeCandidate({
+      id: clean,
+      templateId: clean,
+      name: prettifyTemplateName(clean),
+      categoryHint: 'br',
+    }).purged;
+  const finalId = isPurged ? getSafeFallbackForSlot(slot) : clean;
   return updateVault((v) => {
-    v.equipped[slot] = slot === 'sprite' ? templateId.trim() : canonicalizeTemplateId(templateId);
+    v.equipped[slot] = finalId;
   }, actor);
 }
 

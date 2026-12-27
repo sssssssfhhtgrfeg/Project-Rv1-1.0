@@ -10,6 +10,11 @@ import {
   LEGACY_ID_ALIASES,
 } from './fortniteAssets.ts';
 import { isPinkPlaceholderIconBuffer, isPlaceholderIconUrl } from './phIconDetector.ts';
+import {
+  evaluatePurgeCandidate,
+  sanitizeCosmeticVariants,
+  type CosmeticVariantChannelLike,
+} from './releasePurge.ts';
 
 export type LockerSource = 'account' | 'fortnite_gg' | 'athena_json';
 export type LockerTheme = 'ak47' | 'fortnite_gg';
@@ -790,8 +795,22 @@ export function isUnreleasedBlacklisted(
     idLower.startsWith('cid_npc_') ||
     idLower.startsWith('bid_npc_') ||
     idLower.startsWith('character_npc_') ||
-    (isOutfit && (idLower.endsWith('_npc') || idLower.endsWith('_boss')))
+    idLower.startsWith('eid_npc_') ||
+    idLower.endsWith('_npc') ||
+    /\bfor npcs?\b/i.test(nameLower) ||
+    (isOutfit && idLower.endsWith('_boss'))
   ) {
+    return true;
+  }
+  const purgeDecision = evaluatePurgeCandidate({
+    id,
+    templateId: backendType ? `${backendType}:${id}` : id,
+    name: name || id,
+    description: desc,
+    backendType,
+    categoryHint: 'br',
+  });
+  if (purgeDecision.purged && purgeDecision.reason !== 'placeholder_or_missing_asset') {
     return true;
   }
   if (
@@ -1043,11 +1062,11 @@ function isCosmeticReleased(
     return false;
   }
   if (desc === 'tbd' || desc === 'placeholder' || desc === 'test') return false;
-  if (/\b(unreleased|placeholder|do not ship|debug)\b/i.test(`${name} ${desc}`)) return false;
+  if (/\b(unreleased|scrapped|removed|staging|encrypted|placeholder|do not ship|do not use|debug|devonly|dev only)\b/i.test(`${name} ${desc}`)) return false;
   if (isUnreleasedBlacklisted(id, name, desc, raw.type?.backendValue || '', raw.rarity?.value || '')) {
     return false;
   }
-  if (/^(npc_|test_|dev_)/i.test(id)) return false;
+  if (/^(npc_|test_|dev_|qa_|debug_|staging_|internal_|bot_|ioguard_)/i.test(id)) return false;
 
   const hasIcon = Boolean(raw.images?.smallIcon || raw.images?.icon || raw.images?.featured);
   if (section === 'br' && isInternalEmoteSubAsset(id, raw.type?.backendValue || '', hasIcon)) {
@@ -1264,7 +1283,8 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
         const rarityKey = normalizeRarityKey(raw.rarity?.value, raw.series?.value);
         const excl = detectExclusive(raw.id, raw.name);
         const seasonNum = resolveIntroSeasonNum(raw.introduction, raw.added);
-        const maxOpts = (raw.variants || []).reduce(
+        const sanitizedVariants = sanitizeCosmeticVariants(raw.variants as CosmeticVariantChannelLike[] | undefined);
+        const maxOpts = sanitizedVariants.kept.reduce(
           (acc, v) => acc + (Array.isArray(v.options) ? v.options.length : 0),
           0,
         );

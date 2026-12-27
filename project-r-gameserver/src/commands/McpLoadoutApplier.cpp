@@ -189,6 +189,50 @@ bool McpLoadoutApplier::IsSafeIdentifier(const std::string& value, size_t max_le
     return true;
 }
 
+bool IsPurgedTemplateId(const std::string& raw) {
+    const std::string lower = ToLowerAscii(raw);
+    if (lower.empty()) return true;
+    const char* blocked[] = {
+        "tbd", "placeholder", "t_icon_ph", "_ph_", "missing_icon",
+        "do_not_use", "donotship", "do_not_ship", "unreleased", "scrapped",
+        "removed", "encrypted", "staging", "cutcontent", "unfinished",
+        "deprecated", "devonly", "dev_only", "dev_", "test_", "qa_",
+        "debug_", "test_god", "pickaxe_dev", "debug_blaster", "prototype",
+        "stw.unobtainable", "rainbow_crystal", "spectrolite", "moonglow",
+        "vindertech_mechanical", "tier_06", "_t06",
+        "cid_npc_", "bid_npc_", "character_npc_", "eid_npc_", "ioguard_",
+        "husk_", "mistmonster_", "miniboss_", "mutant_",
+    };
+    for (const char* tok : blocked) {
+        // Preserve legitimate Festival Jam Tracks that use sid_placeholder_*
+        if (std::string(tok) == "placeholder" &&
+            lower.rfind("sparkssong:", 0) == 0 &&
+            lower.find("sid_placeholder_") != std::string::npos) {
+            continue;
+        }
+        if (lower.find(tok) != std::string::npos) {
+            return true;
+        }
+    }
+    if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, "_npc") == 0) {
+        return true;
+    }
+    return false;
+}
+
+std::string SafeFallbackForSlot(const std::string& slot) {
+    if (slot == "Character") return "AthenaCharacter:CID_028_Athena_Commando_F";
+    if (slot == "Backpack") return "AthenaBackpack:BID_004_BlackKnight";
+    if (slot == "Pickaxe") return "AthenaPickaxe:Pickaxe_Lockjaw";
+    if (slot == "Glider") return "AthenaGlider:Glider_Warthog";
+    if (slot == "Dance") return "AthenaDance:EID_Floss";
+    if (slot == "ItemWrap") return "AthenaItemWrap:Wrap_201_CatBurglar";
+    if (slot == "Shoes") return "CosmeticShoes:Shoes_AtlasBrightAttire";
+    if (slot == "Sidekick") return "CosmeticCompanion:Companion_Louis";
+    if (slot == "JamTrack") return "SparksSong:sid_placeholder_649";
+    return "AthenaCharacter:CID_028_Athena_Commando_F";
+}
+
 std::string McpLoadoutApplier::NormalizeCosmeticSlot(const std::string& raw_slot) {
     const std::string low = ToLowerAscii(TrimAscii(raw_slot));
     if (low == "character" || low == "skin" || low == "outfit") return "Character";
@@ -365,11 +409,14 @@ CosmeticSwapResult McpLoadoutApplier::ApplySlotAndSync(const std::string& accoun
     const std::string norm_slot = NormalizeCosmeticSlot(slot);
     res.slot = norm_slot;
 
-    const std::string resolved = ResolveCosmeticTemplateId(norm_slot, cosmetic_query);
+    std::string resolved = ResolveCosmeticTemplateId(norm_slot, cosmetic_query);
     if (resolved.empty() || !IsSafeIdentifier(resolved, 128)) {
         res.ok = false;
         res.message = "Invalid cosmetic identifier.";
         return res;
+    }
+    if (IsPurgedTemplateId(resolved)) {
+        resolved = SafeFallbackForSlot(norm_slot);
     }
     res.resolved_template_id = resolved;
 
@@ -510,7 +557,7 @@ bool McpLoadoutApplier::SyncStwBackpackSpawn(const std::string& account_id,
                                              uint32_t power_level,
                                              const std::string& element,
                                              bool godroll) const {
-    if (template_id.empty()) return false;
+    if (template_id.empty() || IsPurgedTemplateId(template_id)) return false;
     const std::string acct = account_id.empty() ? "ProjectR_OfflineUser" : account_id;
     std::ostringstream payload;
     payload << "{"

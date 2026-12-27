@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { getVault, updateVault, type PortalVaultState } from './vaultStore.ts';
 import { isPlaceholderIconUrl } from './phIconDetector.ts';
+import { evaluatePurgeCandidate, sanitizeStwAlterations } from './releasePurge.ts';
 
 export type StwTierMode = 'auto_era_max' | 'pl_130' | 'pl_144';
 export type StwPerkMode = 'standard_godroll' | 'legacy_double_element' | 'modded_6x_godroll';
@@ -122,7 +123,24 @@ const FORBIDDEN_PATTERNS = [
   'stw.unobtainable',
   'devonly',
   'testitem',
+  'test_god',
+  'test god gun',
+  'pickaxe_dev',
+  'debug_blaster',
   'unreleased',
+  'scrapped',
+  'removed',
+  'encrypted',
+  'staging',
+  'donotship',
+  'do_not_ship',
+  'do_not_use',
+  'rainbow_crystal',
+  'spectrolite',
+  'moonglow',
+  'vindertech_mechanical',
+  'tier_06',
+  '_t06',
 ];
 
 export function isValidReleasedStwItem(
@@ -135,7 +153,16 @@ export function isValidReleasedStwItem(
   if (!retailReleased || !templateId.trim() || !displayName.trim()) return false;
   if (isPlaceholderIconUrl(templateId) || isPlaceholderIconUrl(assetPath)) return false;
   const haystacks = [templateId, assetPath, displayName, description].map((s) => s.toLowerCase());
-  return !FORBIDDEN_PATTERNS.some((pat) => haystacks.some((h) => h.includes(pat)));
+  if (FORBIDDEN_PATTERNS.some((pat) => haystacks.some((h) => h.includes(pat)))) return false;
+  return !evaluatePurgeCandidate({
+    id: templateId,
+    templateId,
+    name: displayName,
+    description,
+    assetPath,
+    hasRetailRelease: retailReleased,
+    categoryHint: 'stw',
+  }).purged;
 }
 
 export function deterministicUuidV5(name: string): string {
@@ -528,9 +555,10 @@ const MAX_MATS: Array<[string, string, number]> = [
 
 function buildAlterations(entry: StwMaxEntry, perkMode: StwPerkMode): string[] {
   if (entry.perkHint.length === 0) return [];
+  let raw: string[];
   if (entry.itemType === 'ranged_weapon' || entry.itemType === 'melee_weapon') {
     if (perkMode === 'legacy_double_element' && entry.supportsLegacyDoubleElement) {
-      return [
+      raw = [
         'Alteration:AID_Att_Element_Fire_T05',
         'Alteration:AID_Att_Element_Energy_T05',
         'Alteration:AID_Att_CriticalChance_T05',
@@ -538,13 +566,16 @@ function buildAlterations(entry: StwMaxEntry, perkMode: StwPerkMode): string[] {
         'Alteration:AID_Att_CriticalDamage_T05',
         'Alteration:AID_Att_Conditional_Affliction_T05',
       ];
-    }
-    if (perkMode === 'modded_6x_godroll') {
+    } else if (perkMode === 'modded_6x_godroll') {
       const p = entry.itemType === 'melee_weapon' ? 'Alteration:AID_Att_Melee_AttackSpeed_T05' : 'Alteration:AID_Att_CriticalDamage_T05';
-      return [p, p, p, p, p, p];
+      raw = [p, p, p, p, p, p];
+    } else {
+      raw = [...entry.perkHint];
     }
+  } else {
+    raw = [...entry.perkHint];
   }
-  return [...entry.perkHint];
+  return sanitizeStwAlterations(raw, { isOnlineProgression: false }).kept;
 }
 
 function fillWorldCapped(

@@ -293,6 +293,59 @@ fn slash_command_definitions() -> Value {
             ]
         },
         {
+            "name": "check",
+            "description": "Render an all-in-one 2K composite PNG locker & STW check",
+            "type": 1,
+            "options": [
+                {
+                    "name": "user",
+                    "description": "Optional: saved account label or ID",
+                    "type": 3,
+                    "required": false
+                },
+                {
+                    "name": "view",
+                    "description": "Composite PNG layout mode",
+                    "type": 3,
+                    "required": false,
+                    "choices": [
+                        { "name": "All-in-One Summary", "value": "summary" },
+                        { "name": "Full Locker", "value": "full" },
+                        { "name": "Exclusives & OG Only", "value": "exclusives" },
+                        { "name": "STW Deep Dive", "value": "stw" }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "login",
+            "description": "Save Epic Device Auth credentials encrypted with AES-256-GCM at rest",
+            "type": 1
+        },
+        {
+            "name": "accounts",
+            "description": "List saved checker accounts or switch the active account",
+            "type": 1,
+            "options": [
+                {
+                    "name": "switch",
+                    "description": "Account ID to switch active",
+                    "type": 3,
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "privacy",
+            "description": "Toggle hiding Display Name, Account ID, and V-Bucks on checker PNGs",
+            "type": 1,
+            "options": [
+                { "name": "hide_name", "description": "Hide Display Name", "type": 5, "required": false },
+                { "name": "hide_id", "description": "Hide Account ID", "type": 5, "required": false },
+                { "name": "hide_vbucks", "description": "Hide V-Bucks balance", "type": 5, "required": false }
+            ]
+        },
+        {
             "name": "locker",
             "description": "Generate an AK47 x Fortnite.gg locker collage PNG (or toggle unlock_all/progression)",
             "type": 1,

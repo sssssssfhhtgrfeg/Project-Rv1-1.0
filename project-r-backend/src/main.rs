@@ -2,6 +2,7 @@ mod catalog;
 mod db;
 mod legacy_importer;
 mod lobby_bot;
+mod locker_checker;
 mod mcp;
 mod portal_sync;
 mod security;

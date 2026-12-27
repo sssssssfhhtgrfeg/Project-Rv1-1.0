@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { evaluatePurgeCandidate } from './releasePurge.ts';
 import sharp, { type OverlayOptions } from 'sharp';
 import { getVault, updateVault, type LockerItem } from './vaultStore.ts';
 
@@ -62,12 +63,35 @@ const DISALLOWED_TOKENS = [
   'dev_only',
   'testitem',
   'test_item',
+  'test_god',
+  'test god gun',
+  'pickaxe_dev',
+  'debug_blaster',
   'prototype',
   'unreleased',
+  'scrapped',
+  'removed',
+  'encrypted',
+  'staging',
+  'donotship',
+  'do_not_ship',
+  'do_not_use',
+  'cutcontent',
+  'unfinished',
+  'deprecated',
   'tbd',
   'placeholder',
+  't_icon_ph',
+  '_ph_',
+  'missing_icon',
   'qa_only',
   'internal_test',
+  'rainbow_crystal',
+  'rainbow crystal',
+  'spectrolite',
+  'moonglow',
+  'vindertech_mechanical',
+  'vindertech mechanical',
 ];
 
 export function isStwUnreleasedOrDevItem(item: {
@@ -82,10 +106,21 @@ export function isStwUnreleasedOrDevItem(item: {
   for (const tok of DISALLOWED_TOKENS) {
     if (idL.includes(tok) || nameL.includes(tok)) return true;
   }
-  return item.tags.some((t) => {
+  if (item.tags.some((t) => {
     const tl = t.toLowerCase();
     return DISALLOWED_TOKENS.some((tok) => tl.includes(tok));
+  })) {
+    return true;
+  }
+  const decision = evaluatePurgeCandidate({
+    id: item.templateId,
+    templateId: item.templateId,
+    name: item.name,
+    tags: item.tags,
+    hasRetailRelease: item.hasRetailRelease,
+    categoryHint: 'stw',
   });
+  return decision.purged;
 }
 
 function isElementalPerk(perkId: string): boolean {

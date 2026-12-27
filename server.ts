@@ -62,6 +62,17 @@ import {
   type StwTheme,
 } from './server/stwLockerChecker.ts';
 import {
+  buildFullCheckerReport,
+  deleteCheckerAccount,
+  listPublicAccounts,
+  renderCheckerCompositePng,
+  saveDeviceAuthAccount,
+  setActiveCheckerAccount,
+  updateCheckerPrivacy,
+  type CheckerViewMode,
+} from './server/lockerCheckerV2.ts';
+import { purgeCachedCosmeticsMetadataIndex } from './server/releasePurge.ts';
+import {
   STW_EVOLUTION_PATH,
   applyStwSandboxMax,
   getItemsForStwBundle,
@@ -88,7 +99,11 @@ import { localVoiceRelay } from './server/voiceRelay.ts';
 import { setupDataminerRoutes } from './server/dataminerRoutes.ts';
 import { isOwnerDiscordUser, setupDevRoutes } from './server/devConsole.ts';
 import { registerLobbyBotRoutes } from './server/lobbyBotsProxy.ts';
-import { registerLocalLobbyBotsWs } from './server/lobbyBotsLocal.ts';
+import {
+  queryLosslessChecker,
+  renderAppleCheckerPng,
+  type OwnershipFilter,
+} from './server/appleChecker.ts';
 
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
@@ -620,7 +635,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'sites',
-    description: 'Static Multiplayer Site, Offline Site, and GitHub release links',
+    description: 'Static Online Site, Offline Standalone Site, and GitHub release links',
     type: 1,
     category: 'Launcher',
     example: '/sites',
@@ -1255,7 +1270,7 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.method === 'GET' && req.path.startsWith('/api/downloads/')) return true;
   if (req.method === 'GET' && req.path.startsWith('/auth/callback')) return true;
   if (req.path.startsWith('/api/vault')) return true;
-  if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
+  if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/checker') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
   if (req.path.startsWith('/api/projectr')) return true;
   if (req.path.startsWith('/api/voice/')) return true;
   if (req.path.startsWith('/api/dataminer')) return true;
@@ -1895,6 +1910,204 @@ app.post('/api/vault/sprites', (req, res) => {
   const vault = setVaultSpriteProgress(targetIds, status, 'Web Portal');
   const spriteData = buildSpritePayload(vault);
   res.json({ ok: true, vault: enrichVaultWithIcons(vault), ...spriteData });
+});
+
+app.get('/api/checker/profile', (req, res) => {
+  try {
+    const rawView = typeof req.query['view'] === 'string' ? req.query['view'] : 'summary';
+    const viewMode: CheckerViewMode = ['summary', 'full', 'exclusives', 'stw'].includes(rawView)
+      ? (rawView as CheckerViewMode)
+      : 'summary';
+    const accountId = typeof req.query['accountId'] === 'string' ? req.query['accountId'] : undefined;
+    const search = typeof req.query['search'] === 'string' ? req.query['search'] : undefined;
+    const category = typeof req.query['category'] === 'string' ? req.query['category'] : undefined;
+    const tier = typeof req.query['tier'] === 'string' ? Number(req.query['tier']) : undefined;
+    const limit = typeof req.query['limit'] === 'string' ? Number(req.query['limit']) : 180;
+    const privacyParam = typeof req.query['privacy'] === 'string' ? req.query['privacy'] : undefined;
+    const privacyOverride =
+      privacyParam === '1' || privacyParam === 'true'
+        ? { hideName: true, hideAccountId: true, hideVbucks: true }
+        : privacyParam === '0' || privacyParam === 'false'
+          ? { hideName: false, hideAccountId: false, hideVbucks: false }
+          : undefined;
+    const report = buildFullCheckerReport({ viewMode, accountId, privacyOverride, search, category, tier, limit });
+    res.json({ ok: true, report });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Checker failed.' });
+  }
+});
+
+app.get('/api/checker/render.png', async (req, res) => {
+  try {
+    const rawView = typeof req.query['view'] === 'string' ? req.query['view'] : 'summary';
+    const viewMode: CheckerViewMode = ['summary', 'full', 'exclusives', 'stw'].includes(rawView)
+      ? (rawView as CheckerViewMode)
+      : 'summary';
+    const accountId = typeof req.query['accountId'] === 'string' ? req.query['accountId'] : undefined;
+    const privacyParam = typeof req.query['privacy'] === 'string' ? req.query['privacy'] : undefined;
+    const privacyOverride =
+      privacyParam === '1' || privacyParam === 'true'
+        ? { hideName: true, hideAccountId: true, hideVbucks: true }
+        : privacyParam === '0' || privacyParam === 'false'
+          ? { hideName: false, hideAccountId: false, hideVbucks: false }
+          : undefined;
+    const { buffer } = await renderCheckerCompositePng({ viewMode, accountId, privacyOverride });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', `inline; filename="projectr_checker_${viewMode}.png"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'PNG render failed.' });
+  }
+});
+
+app.get('/api/checker/accounts', (_req, res) => {
+  res.json({ ok: true, ...listPublicAccounts() });
+});
+
+app.post('/api/checker/accounts', (req, res) => {
+  try {
+    const body = (req.body || {}) as {
+      label?: string;
+      accountId?: string;
+      displayName?: string;
+      deviceId?: string;
+      secret?: string;
+      platform?: 'PC' | 'PlayStation' | 'Xbox' | 'Switch' | 'Mobile';
+    };
+    const result = saveDeviceAuthAccount({
+      label: body.label || body.displayName || 'Saved Account',
+      accountId: body.accountId || '',
+      displayName: body.displayName || body.accountId || '',
+      deviceId: body.deviceId,
+      secret: body.secret,
+      platform: body.platform,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Could not save account.' });
+  }
+});
+
+app.post('/api/checker/accounts/active', (req, res) => {
+  try {
+    const body = (req.body || {}) as { accountId?: string };
+    res.json({ ok: true, ...setActiveCheckerAccount(body.accountId || '') });
+  } catch (err) {
+    res.status(404).json({ ok: false, error: err instanceof Error ? err.message : 'Account not found.' });
+  }
+});
+
+app.delete('/api/checker/accounts/:id', (req, res) => {
+  try {
+    res.json({ ok: true, ...deleteCheckerAccount(req.params.id) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Could not remove account.' });
+  }
+});
+
+app.post('/api/checker/privacy', (req, res) => {
+  const body = (req.body || {}) as { hideName?: boolean; hideAccountId?: boolean; hideVbucks?: boolean };
+  res.json({ ok: true, privacy: updateCheckerPrivacy(body) });
+});
+
+app.get('/api/checker/purge-audit', (_req, res) => {
+  const audit = purgeCachedCosmeticsMetadataIndex();
+  res.json({ ok: true, updated: audit.updated, purgedCount: audit.purgedIds.length, report: audit.report });
+});
+
+app.get('/api/checker/:accountId/render.png', async (req, res) => {
+  try {
+    const rawScope = typeof req.query['scope'] === 'string' ? req.query['scope'] : 'all';
+    const scope: 'all' | 'locker' | 'stw' = rawScope === 'locker' || rawScope === 'stw' ? rawScope : 'all';
+    const category = typeof req.query['category'] === 'string' ? req.query['category'] : undefined;
+    const rawOwn = typeof req.query['ownership'] === 'string' ? req.query['ownership'] : 'all';
+    const ownership: OwnershipFilter = ['all', 'owned', 'slotted', 'missing', 'exclusives'].includes(rawOwn)
+      ? (rawOwn as OwnershipFilter)
+      : 'all';
+    const page = typeof req.query['page'] === 'string' ? Number(req.query['page']) : 1;
+    const theme: 'dark' | 'light' = req.query['theme'] === 'light' ? 'light' : 'dark';
+    const { buffer } = await renderAppleCheckerPng({
+      accountId: req.params.accountId,
+      scope,
+      category,
+      ownership,
+      page: Number.isFinite(page) ? page : 1,
+      theme,
+    });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', `inline; filename="projectr_check_${scope}.png"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Render failed.' });
+  }
+});
+
+app.get('/api/checker/:accountId/export', (req, res) => {
+  try {
+    const format = req.query['format'] === 'csv' ? 'csv' : 'json';
+    const data = queryLosslessChecker({
+      accountId: req.params.accountId,
+      category: typeof req.query['category'] === 'string' ? req.query['category'] : 'all',
+      ownership: typeof req.query['ownership'] === 'string' && ['all', 'owned', 'slotted', 'missing', 'exclusives'].includes(req.query['ownership'])
+        ? (req.query['ownership'] as OwnershipFilter)
+        : 'all',
+      page: 1,
+      pageSize: 200,
+    });
+    if (format === 'csv') {
+      const escCsv = (v: string | number | boolean | null) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [
+        'name,category,group,ownership_state,rarity,power_level,season_introduced,template_id',
+        ...data.items.map((it) =>
+          [
+            escCsv(it.name),
+            escCsv(it.category),
+            escCsv(it.group),
+            escCsv(it.ownership_state),
+            escCsv(it.rarity),
+            escCsv(it.power_level ?? ''),
+            escCsv(it.season_introduced),
+            escCsv(it.template_id),
+          ].join(','),
+        ),
+      ];
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="projectr_locker_${req.params.accountId}.csv"`);
+      res.send(lines.join('\n'));
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="projectr_locker_${req.params.accountId}.json"`);
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Export failed.' });
+  }
+});
+
+app.get('/api/checker/:accountId', (req, res) => {
+  try {
+    const rawOwn = typeof req.query['ownership'] === 'string' ? req.query['ownership'] : 'all';
+    const ownership: OwnershipFilter = ['all', 'owned', 'slotted', 'missing', 'exclusives'].includes(rawOwn)
+      ? (rawOwn as OwnershipFilter)
+      : 'all';
+    const page = typeof req.query['page'] === 'string' ? Number(req.query['page']) : 1;
+    const pageSize = typeof req.query['page_size'] === 'string' ? Number(req.query['page_size']) : 60;
+    const data = queryLosslessChecker({
+      accountId: req.params.accountId,
+      category: typeof req.query['category'] === 'string' ? req.query['category'] : 'summary',
+      ownership,
+      rarity: typeof req.query['rarity'] === 'string' ? req.query['rarity'] : undefined,
+      search: typeof req.query['search'] === 'string' ? req.query['search'] : undefined,
+      sort: typeof req.query['sort'] === 'string' ? req.query['sort'] : undefined,
+      page: Number.isFinite(page) ? page : 1,
+      pageSize: Number.isFinite(pageSize) ? pageSize : 60,
+    });
+    res.json({ ok: true, ...data });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Checker query failed.' });
+  }
 });
 
 app.get('/api/locker/catalog', async (req, res) => {
@@ -3317,7 +3530,6 @@ export class ErrorOverlay extends HTMLElement {}
     }
   });
   localVoiceRelay.attachToServer(httpServer);
-  registerLocalLobbyBotsWs(httpServer);
 }
 
 startServer();

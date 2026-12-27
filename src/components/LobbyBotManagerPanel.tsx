@@ -82,7 +82,6 @@ interface LobbyBot {
 
 interface LobbySnapshot {
   type?: string;
-  source?: string;
   localOnly: boolean;
   liveConnected: boolean;
   vaultLocked: boolean;
@@ -155,9 +154,9 @@ const SLOTS: Array<{ key: CosmeticSlotKey; label: string; dir: string }> = [
 ];
 
 const STATE_STYLES: Record<string, string> = {
-  Offline: 'bg-zinc-800 text-zinc-400 border-zinc-700',
-  Authenticating: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
-  IdleInLobby: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+  Offline: 'bg-zinc-800 text-[#8E8E93] border-white/[0.12]',
+  Authenticating: 'bg-[#2C2C2E] text-[#F5F5F7] border-white/[0.1]',
+  IdleInLobby: 'bg-[#30D158]/15 text-[#30D158] border-[#30D158]/25',
   InParty: 'bg-sky-500/15 text-sky-300 border-sky-500/40',
   Ready: 'bg-lime-500/15 text-lime-300 border-lime-500/40',
   InMatch: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/40',
@@ -303,21 +302,12 @@ export const LobbyBotManagerPanel: React.FC = () => {
     };
   }, [load, loadPresets, loadVault]);
 
-  // Optional live push: the built-in portal engine streams from the same origin,
-  // the optional Rust backend streams from its admin port. Polling still runs.
-  const engineSource = snapshot?.source;
-  const hasSnapshot = snapshot !== null;
+  // Optional live push from the local backend (plain HTTP dev server only).
   useEffect(() => {
-    if (typeof window === 'undefined' || !hasSnapshot) return undefined;
-    const isPortal = engineSource === 'portal';
-    if (!isPortal && window.location.protocol !== 'http:') return undefined;
+    if (typeof window === 'undefined' || window.location.protocol !== 'http:') return undefined;
     let ws: WebSocket | null = null;
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = isPortal
-      ? `${proto}//${window.location.host}/ws/lobby-bots`
-      : `ws://${window.location.hostname}:3553/ws/lobby-bots`;
     try {
-      ws = new WebSocket(url);
+      ws = new WebSocket(`ws://${window.location.hostname}:3553/ws/lobby-bots`);
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(String(event.data)) as LobbySnapshot;
@@ -339,7 +329,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
         // ignore
       }
     };
-  }, [engineSource, hasSnapshot]);
+  }, []);
 
   const bots = snapshot?.bots ?? [];
   const active = useMemo(
@@ -440,7 +430,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
       setSpawnOpen(false);
       setSpawnName('');
       setSpawnPresetId('');
-      flashNotice(`${data.bot.displayName} is online.`);
+      flashNotice(`${data.bot.displayName} is ready on the local backend.`);
     });
   };
 
@@ -617,46 +607,40 @@ export const LobbyBotManagerPanel: React.FC = () => {
   // ------- Render -------
 
   const stateBadge = (state: string) =>
-    STATE_STYLES[state] || 'bg-zinc-800 text-zinc-300 border-zinc-700';
+    STATE_STYLES[state] || 'bg-zinc-800 text-[#E5E5EA] border-white/[0.12]';
 
   const partyCount = active?.partyMembers.length ?? 0;
   const cosSlotDef = SLOTS.find((s) => s.key === cosSlot) ?? SLOTS[0];
 
   return (
     <section className="space-y-5">
-      <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 space-y-3">
+      <div className="border border-white/[0.08] bg-[#1C1C1E] rounded-2xl p-5 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
-              <Bot className="w-5 h-5 text-amber-400" />
+              <Bot className="w-5 h-5 text-[#0A84FF]" />
               <h2 className="text-base font-semibold text-white">Lobby Bot Manager</h2>
-              <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300">
-                {snapshot?.source === 'portal' ? 'Portal built-in' : 'Local backend'}
+              <span className="text-[10px] font-medium px-2 py-0.5 rounded-lg bg-[#30D158]/15 text-[#30D158]">
+                Local backend
               </span>
             </div>
-            <p className="text-xs text-zinc-400 leading-relaxed max-w-3xl">
-              Spawn bots with one click. They run inside the portal by default, so no separate
-              backend is needed. If the optional Project R backend is running, the portal uses it
-              instead. Virtual bots need no login. Bots exist in the local lobby-bot engine, local
-              XMPP bridge, and this dashboard only. They do not connect to Epic&apos;s live servers
-              or live parties.
+            <p className="text-xs text-[#8E8E93] leading-relaxed max-w-3xl">
+              Spawn bots on your own Project R backend with one click. Virtual bots need no login.
+              Bots exist in the local backend, local XMPP bridge, and this dashboard only. They do not
+              connect to Epic&apos;s live servers or live parties.
             </p>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#636366]">
               <span>
-                Engine:{' '}
+                Backend:{' '}
                 <span className={snapshot ? 'text-emerald-300' : 'text-red-300'}>
-                  {snapshot
-                    ? snapshot.source === 'portal'
-                      ? 'portal built-in (no backend needed)'
-                      : 'Rust backend'
-                    : 'offline'}
+                  {snapshot ? 'connected' : 'offline'}
                 </span>
               </span>
               <span>Bots: {bots.length}</span>
               <span>Auto-refresh: 3s</span>
               <span>
                 Vault:{' '}
-                <span className={snapshot?.vaultLocked ? 'text-amber-300' : 'text-emerald-300'}>
+                <span className={snapshot?.vaultLocked ? 'text-[#F5F5F7]' : 'text-emerald-300'}>
                   {snapshot?.vaultLocked ? 'locked' : 'unlocked'}
                 </span>
               </span>
@@ -669,7 +653,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                 setSpawnMode('virtual');
                 setSpawnOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] text-white text-xs font-semibold"
             >
               <Plus className="w-3.5 h-3.5" />
               Spawn Instant Virtual Bot
@@ -680,7 +664,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                 setVaultOpen((v) => !v);
                 void loadVault();
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs text-zinc-200"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-xs text-[#F5F5F7]"
             >
               <KeyRound className="w-3.5 h-3.5" />
               Link Epic Device Auth
@@ -692,7 +676,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                 void loadVault();
                 void loadPresets();
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-zinc-800 bg-zinc-950 hover:bg-zinc-900 text-xs text-zinc-300"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/[0.08] bg-[#1C1C1E] hover:bg-[#2C2C2E] text-xs text-[#E5E5EA]"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Refresh
@@ -701,13 +685,13 @@ export const LobbyBotManagerPanel: React.FC = () => {
         </div>
 
         {error && (
-          <div className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+          <div className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
             <X className="w-3.5 h-3.5 mt-0.5 shrink-0" />
             <span className="break-words">{error}</span>
           </div>
         )}
         {notice && !error && (
-          <div className="flex items-start gap-2 rounded-md border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-200">
+          <div className="flex items-start gap-2 rounded-2xl border border-[#30D158]/25 bg-[#30D158]/10 px-3.5 py-2.5 text-xs text-[#30D158]">
             <Check className="w-3.5 h-3.5 mt-0.5 shrink-0" />
             <span className="break-words">{notice}</span>
           </div>
@@ -716,16 +700,16 @@ export const LobbyBotManagerPanel: React.FC = () => {
 
       {/* Linked device auth vault drawer */}
       {vaultOpen && (
-        <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 space-y-4">
+        <div className="border border-white/[0.08] bg-[#1C1C1E] rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-amber-400" />
+              <ShieldCheck className="w-4 h-4 text-[#0A84FF]" />
               Linked Accounts Vault (encrypted at rest)
             </h3>
             <button
               type="button"
               onClick={() => setVaultOpen(false)}
-              className="text-zinc-400 hover:text-white"
+              className="text-[#8E8E93] hover:text-white"
               aria-label="Close vault drawer"
             >
               <X className="w-4 h-4" />
@@ -734,43 +718,40 @@ export const LobbyBotManagerPanel: React.FC = () => {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="space-y-3">
-              <p className="text-xs text-zinc-400 leading-relaxed">
+              <p className="text-xs text-[#8E8E93] leading-relaxed">
                 Optional. Link a secondary Epic account with its own{' '}
-                <span className="font-mono text-zinc-200">device_auth</span> values. The lobby-bot
-                engine checks them once against Epic&apos;s OAuth{' '}
-                <span className="font-mono">device_auth</span> grant when{' '}
-                <span className="font-mono">LOBBY_BOT_EPIC_CLIENT_ID</span> and{' '}
-                <span className="font-mono">LOBBY_BOT_EPIC_CLIENT_SECRET</span> are set, then stores{' '}
-                <span className="font-mono">device_id</span> and{' '}
+                <span className="font-mono text-[#F5F5F7]">device_auth</span> values. The backend
+                validates them once against Epic&apos;s OAuth <span className="font-mono">device_auth</span>{' '}
+                grant, then stores <span className="font-mono">device_id</span> and{' '}
                 <span className="font-mono">secret</span> encrypted with AES-256-GCM. Secrets are never
-                shown again or logged. Linked bots still run locally only.
+                shown again or logged. Linked bots still run on the local backend only.
               </p>
               {vault?.vaultLocked && (
-                <div className="rounded-md border border-amber-500/40 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-200 space-y-1">
+                <div className="rounded-xl border border-white/[0.1] bg-[#2C2C2E]/60 px-3 py-2 text-[11px] text-[#E5E5EA] space-y-1">
                   <div className="font-semibold">Vault is locked</div>
                   <div>
                     Set <span className="font-mono">{vault.vaultKeyEnv || 'LOBBY_BOT_VAULT_KEY'}</span> in
-                    the environment to 32 random bytes (64 hex characters), then restart the portal or
-                    backend. The portal also makes a local key file automatically.
+                    the backend environment to 32 random bytes (64 hex characters), then restart the
+                    backend.
                   </div>
                   {vault.vaultKeyError && <div className="text-red-300">{vault.vaultKeyError}</div>}
                 </div>
               )}
-              <ol className="text-[11px] text-zinc-400 space-y-1.5 list-decimal pl-4">
+              <ol className="text-[11px] text-[#8E8E93] space-y-1.5 list-decimal pl-4">
                 <li>
-                  Sign in to Fortnite on a <span className="text-zinc-200">secondary</span> Epic account
+                  Sign in to Fortnite on a <span className="text-[#F5F5F7]">secondary</span> Epic account
                   (not your main account).
                 </li>
                 <li>
-                  Get that account&apos;s <span className="font-mono text-zinc-200">account_id</span>,{' '}
-                  <span className="font-mono text-zinc-200">device_id</span>, and{' '}
-                  <span className="font-mono text-zinc-200">secret</span> from a device authorization you
+                  Get that account&apos;s <span className="font-mono text-[#F5F5F7]">account_id</span>,{' '}
+                  <span className="font-mono text-[#F5F5F7]">device_id</span>, and{' '}
+                  <span className="font-mono text-[#F5F5F7]">secret</span> from a device authorization you
                   created for it (for example with a community DeviceAuth helper).
                 </li>
                 <li>
-                  Set <span className="font-mono text-zinc-200">LOBBY_BOT_EPIC_CLIENT_ID</span> and{' '}
-                  <span className="font-mono text-zinc-200">LOBBY_BOT_EPIC_CLIENT_SECRET</span> for the
-                  portal or backend so it can validate the grant.
+                  Set <span className="font-mono text-[#F5F5F7]">LOBBY_BOT_EPIC_CLIENT_ID</span> and{' '}
+                  <span className="font-mono text-[#F5F5F7]">LOBBY_BOT_EPIC_CLIENT_SECRET</span> for the
+                  backend so it can validate the grant.
                 </li>
                 <li>Paste the values below and press Link. Use Unlink &amp; Wipe to erase them any time.</li>
               </ol>
@@ -779,21 +760,21 @@ export const LobbyBotManagerPanel: React.FC = () => {
                   value={vaultLabel}
                   onChange={(e) => setVaultLabel(e.target.value)}
                   placeholder="Label (e.g. Alt #1)"
-                  className="px-3 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white placeholder:text-zinc-600"
+                  className="px-3 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white placeholder:text-zinc-600"
                 />
                 <input
                   value={vaultAccountId}
                   onChange={(e) => setVaultAccountId(e.target.value)}
                   placeholder="Account ID"
                   autoComplete="off"
-                  className="px-3 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white placeholder:text-zinc-600 font-mono"
+                  className="px-3 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white placeholder:text-zinc-600 font-mono"
                 />
                 <input
                   value={vaultDeviceId}
                   onChange={(e) => setVaultDeviceId(e.target.value)}
                   placeholder="Device ID"
                   autoComplete="off"
-                  className="px-3 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white placeholder:text-zinc-600 font-mono"
+                  className="px-3 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white placeholder:text-zinc-600 font-mono"
                 />
                 <input
                   value={vaultSecret}
@@ -801,14 +782,14 @@ export const LobbyBotManagerPanel: React.FC = () => {
                   placeholder="Secret"
                   type="password"
                   autoComplete="off"
-                  className="px-3 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white placeholder:text-zinc-600 font-mono"
+                  className="px-3 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white placeholder:text-zinc-600 font-mono"
                 />
               </div>
               <button
                 type="button"
                 disabled={busy === 'vault' || vault?.vaultLocked === true}
                 onClick={handleVaultLink}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-50 text-white text-xs font-semibold"
               >
                 <KeyRound className="w-3.5 h-3.5" />
                 {busy === 'vault' ? 'Linking...' : 'Link & Encrypt'}
@@ -816,21 +797,21 @@ export const LobbyBotManagerPanel: React.FC = () => {
             </div>
 
             <div className="space-y-2">
-              <h4 className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
+              <h4 className="text-xs font-semibold text-[#E5E5EA] uppercase tracking-wider">
                 Stored entries ({(vault?.entries ?? []).length})
               </h4>
               {(vault?.entries ?? []).length === 0 && (
-                <p className="text-xs text-zinc-500">No linked device auth entries yet.</p>
+                <p className="text-xs text-[#636366]">No linked device auth entries yet.</p>
               )}
               <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                 {(vault?.entries ?? []).map((entry) => (
                   <div
                     key={entry.id}
-                    className="flex items-center justify-between gap-2 rounded-md border border-zinc-800 bg-black/60 px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/55 px-3 py-2"
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-medium text-white truncate">{entry.label}</div>
-                      <div className="text-[11px] font-mono text-zinc-400 truncate">
+                      <div className="text-[11px] font-mono text-[#8E8E93] truncate">
                         {entry.accountIdMasked} · device id + secret encrypted
                       </div>
                       <div className="text-[10px] text-zinc-600 font-mono">{entry.id}</div>
@@ -854,17 +835,17 @@ export const LobbyBotManagerPanel: React.FC = () => {
 
       {/* Spawn modal */}
       {spawnOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-lg border border-zinc-700 bg-zinc-950 p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2C2C2E]/55 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-white/[0.12] bg-[#1C1C1E] p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <Rocket className="w-4 h-4 text-amber-400" />
+                <Rocket className="w-4 h-4 text-[#0A84FF]" />
                 Spawn Lobby Bot
               </h3>
               <button
                 type="button"
                 onClick={() => setSpawnOpen(false)}
-                className="text-zinc-400 hover:text-white"
+                className="text-[#8E8E93] hover:text-white"
                 aria-label="Close spawn dialog"
               >
                 <X className="w-4 h-4" />
@@ -876,10 +857,10 @@ export const LobbyBotManagerPanel: React.FC = () => {
                   key={mode}
                   type="button"
                   onClick={() => setSpawnMode(mode)}
-                  className={`px-3 py-2 rounded-md border text-xs font-medium ${
+                  className={`px-3 py-2 rounded-xl border text-xs font-medium ${
                     spawnMode === mode
-                      ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
-                      : 'border-zinc-800 bg-black text-zinc-300 hover:bg-zinc-900'
+                      ? 'border-[#0A84FF]/60 bg-[#2C2C2E] text-[#E5E5EA]'
+                      : 'border-white/[0.08] bg-[#2C2C2E]/60 text-[#E5E5EA] hover:bg-[#2C2C2E]'
                   }`}
                 >
                   {mode === 'virtual' ? 'Virtual (zero setup)' : 'Linked (vault account)'}
@@ -887,21 +868,21 @@ export const LobbyBotManagerPanel: React.FC = () => {
               ))}
             </div>
             <div className="space-y-1.5">
-              <label className="text-[11px] text-zinc-400">Bot name (optional)</label>
+              <label className="text-[11px] text-[#8E8E93]">Bot name (optional)</label>
               <input
                 value={spawnName}
                 onChange={(e) => setSpawnName(e.target.value)}
                 maxLength={32}
                 placeholder="ProjectR Bot"
-                className="w-full px-3 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white placeholder:text-zinc-600"
+                className="w-full px-3 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white placeholder:text-zinc-600"
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-[11px] text-zinc-400">Preset (optional)</label>
+              <label className="text-[11px] text-[#8E8E93]">Preset (optional)</label>
               <select
                 value={spawnPresetId}
                 onChange={(e) => setSpawnPresetId(e.target.value)}
-                className="w-full px-3 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white"
+                className="w-full px-3 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white"
               >
                 <option value="">Default loadout</option>
                 {presets.map((preset) => (
@@ -913,16 +894,16 @@ export const LobbyBotManagerPanel: React.FC = () => {
             </div>
             {spawnMode === 'linked' && (
               <div className="space-y-1.5">
-                <label className="text-[11px] text-zinc-400">Vault entry</label>
+                <label className="text-[11px] text-[#8E8E93]">Vault entry</label>
                 {(vault?.entries ?? []).length === 0 ? (
-                  <p className="text-[11px] text-amber-300">
+                  <p className="text-[11px] text-[#F5F5F7]">
                     No vault entries. Open &quot;Link Epic Device Auth&quot; first.
                   </p>
                 ) : (
                   <select
                     value={spawnVaultId}
                     onChange={(e) => setSpawnVaultId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white"
+                    className="w-full px-3 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white"
                   >
                     <option value="">Pick a linked account</option>
                     {(vault?.entries ?? []).map((entry) => (
@@ -934,15 +915,15 @@ export const LobbyBotManagerPanel: React.FC = () => {
                 )}
               </div>
             )}
-            <p className="text-[11px] text-zinc-500">
-              Bots spawn on this machine only (portal built-in or the optional Rust backend). No Epic
-              credentials are needed for Virtual mode.
+            <p className="text-[11px] text-[#636366]">
+              Bots spawn on this machine&apos;s Project R backend only. No Epic credentials are needed
+              for Virtual mode.
             </p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setSpawnOpen(false)}
-                className="px-3 py-2 rounded-md border border-zinc-800 bg-black text-xs text-zinc-300"
+                className="px-3 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-[#E5E5EA]"
               >
                 Cancel
               </button>
@@ -950,7 +931,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                 type="button"
                 disabled={busy === 'spawn'}
                 onClick={handleSpawn}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-50 text-white text-xs font-semibold"
               >
                 <Play className="w-3.5 h-3.5" />
                 {busy === 'spawn' ? 'Spawning...' : 'Spawn Bot'}
@@ -962,18 +943,18 @@ export const LobbyBotManagerPanel: React.FC = () => {
 
       {/* Fleet */}
       {!snapshot && !error && (
-        <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 text-xs text-zinc-400">
-          Loading lobby bots...
+        <div className="border border-white/[0.08] bg-[#1C1C1E] rounded-2xl p-5 text-xs text-[#8E8E93]">
+          Loading lobby bots from the local backend...
         </div>
       )}
 
       {snapshot && bots.length === 0 && (
-        <div className="border border-dashed border-zinc-700 bg-zinc-950 rounded-lg p-8 text-center space-y-3">
+        <div className="border border-dashed border-white/[0.12] bg-[#1C1C1E] rounded-2xl p-8 text-center space-y-3">
           <Bot className="w-8 h-8 text-zinc-600 mx-auto" />
-          <div className="text-sm font-medium text-zinc-200">No lobby bots yet</div>
-          <p className="text-xs text-zinc-500 max-w-md mx-auto">
-            Press <span className="text-amber-300">Spawn Instant Virtual Bot</span> to create one. Bots
-            run inside the portal, so no separate backend is needed. No account login is needed.
+          <div className="text-sm font-medium text-[#F5F5F7]">No lobby bots yet</div>
+          <p className="text-xs text-[#636366] max-w-md mx-auto">
+            Press <span className="text-[#F5F5F7]">Spawn Instant Virtual Bot</span> to create one on your
+            local backend. No account login is needed.
           </p>
           <button
             type="button"
@@ -981,7 +962,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
               setSpawnMode('virtual');
               setSpawnOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] text-white text-xs font-semibold"
           >
             <Plus className="w-3.5 h-3.5" />
             Spawn Instant Virtual Bot
@@ -993,8 +974,8 @@ export const LobbyBotManagerPanel: React.FC = () => {
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
           {/* Fleet cards */}
           <div className="space-y-3 xl:col-span-1">
-            <h3 className="text-xs font-semibold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
-              <Radio className="w-3.5 h-3.5 text-amber-400" />
+            <h3 className="text-xs font-semibold text-[#E5E5EA] uppercase tracking-wider flex items-center gap-1.5">
+              <Radio className="w-3.5 h-3.5 text-[#0A84FF]" />
               Bot Fleet ({bots.length})
             </h3>
             {bots.map((bot) => {
@@ -1005,15 +986,15 @@ export const LobbyBotManagerPanel: React.FC = () => {
                   key={bot.id}
                   type="button"
                   onClick={() => setSelectedBotId(bot.id)}
-                  className={`w-full text-left rounded-lg border p-3 space-y-2 transition-colors ${
+                  className={`w-full text-left rounded-2xl border p-3 space-y-2 transition-colors ${
                     selected
-                      ? 'border-amber-500/60 bg-amber-950/10'
-                      : 'border-zinc-800 bg-zinc-950 hover:bg-zinc-900/60'
+                      ? 'border-[#0A84FF]/60 bg-[#2C2C2E]/40'
+                      : 'border-white/[0.08] bg-[#1C1C1E] hover:bg-[#2C2C2E]/70'
                   }`}
                 >
                   <div className="flex items-start gap-3">
-                    <div className="relative w-12 h-12 shrink-0 rounded-md border border-zinc-800 bg-black overflow-hidden flex items-center justify-center">
-                      <span className="text-xs font-mono text-zinc-500">{botInitials(bot.displayName)}</span>
+                    <div className="relative w-12 h-12 shrink-0 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 overflow-hidden flex items-center justify-center">
+                      <span className="text-xs font-mono text-[#636366]">{botInitials(bot.displayName)}</span>
                       {avatar && (
                         <img
                           src={avatar}
@@ -1032,20 +1013,20 @@ export const LobbyBotManagerPanel: React.FC = () => {
                           className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border ${
                             bot.mode === 'linked'
                               ? 'border-sky-500/40 bg-sky-500/10 text-sky-300'
-                              : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                              : 'border-white/[0.1] bg-[#2C2C2E]/80 text-[#F5F5F7]'
                           }`}
                         >
                           {bot.mode}
                         </span>
                       </div>
-                      <div className="text-[11px] font-mono text-zinc-500 truncate">{bot.accountId}</div>
+                      <div className="text-[11px] font-mono text-[#636366] truncate">{bot.accountId}</div>
                       <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
                         <span
                           className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${stateBadge(bot.state)}`}
                         >
                           {bot.state}
                         </span>
-                        <span className="text-[10px] text-zinc-500 font-mono">
+                        <span className="text-[10px] text-[#636366] font-mono">
                           up {formatUptime(bot.uptimeSeconds)}
                         </span>
                         {bot.partyId && (
@@ -1064,11 +1045,11 @@ export const LobbyBotManagerPanel: React.FC = () => {
           {/* Selected bot detail */}
           {active && (
             <div className="space-y-4 xl:col-span-2">
-              <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-4 space-y-3">
+              <div className="border border-white/[0.08] bg-[#1C1C1E] rounded-2xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="relative w-14 h-14 shrink-0 rounded-md border border-zinc-800 bg-black overflow-hidden flex items-center justify-center">
-                      <span className="text-xs font-mono text-zinc-500">{botInitials(active.displayName)}</span>
+                    <div className="relative w-14 h-14 shrink-0 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 overflow-hidden flex items-center justify-center">
+                      <span className="text-xs font-mono text-[#636366]">{botInitials(active.displayName)}</span>
                       {active.equippedPngs?.outfitUrl && (
                         <img
                           src={active.equippedPngs.outfitUrl}
@@ -1082,8 +1063,8 @@ export const LobbyBotManagerPanel: React.FC = () => {
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-white truncate">{active.displayName}</div>
-                      <div className="text-[11px] font-mono text-zinc-500 truncate">{active.xmppJid}</div>
-                      <div className="text-[11px] text-zinc-400">
+                      <div className="text-[11px] font-mono text-[#636366] truncate">{active.xmppJid}</div>
+                      <div className="text-[11px] text-[#8E8E93]">
                         {MODE_LABELS[active.settings.mode] || active.settings.mode} · {active.settings.platform}{' '}
                         platform badge
                       </div>
@@ -1094,7 +1075,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                       type="button"
                       disabled={active.state !== 'Offline'}
                       onClick={handleResume}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-emerald-500/40 bg-emerald-950/30 hover:bg-emerald-900/40 disabled:opacity-40 text-[11px] text-emerald-200"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#30D158]/15 hover:bg-[#30D158]/25 disabled:opacity-40 text-[11px] font-medium text-[#30D158]"
                     >
                       <Play className="w-3 h-3" />
                       Start
@@ -1103,7 +1084,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                       type="button"
                       disabled={active.state === 'Offline'}
                       onClick={handleStop}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-amber-500/40 bg-amber-950/30 hover:bg-amber-900/40 disabled:opacity-40 text-[11px] text-amber-200"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-white/[0.1] bg-[#2C2C2E]/80 hover:bg-[#3A3A3C] disabled:opacity-40 text-[11px] text-[#E5E5EA]"
                     >
                       <Square className="w-3 h-3" />
                       Stop
@@ -1111,7 +1092,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => copyText('account', active.accountId)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-zinc-700 bg-black hover:bg-zinc-900 text-[11px] text-zinc-200"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] text-[11px] text-[#F5F5F7]"
                     >
                       {copied === 'account' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                       Copy Username
@@ -1147,7 +1128,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                     type="button"
                     disabled={!active.partyId}
                     onClick={() => handleBotAction('party', '/party/action', { action: 'unready' })}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-zinc-700 bg-black hover:bg-zinc-900 disabled:opacity-40 text-[11px] text-zinc-200"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] disabled:opacity-40 text-[11px] text-[#F5F5F7]"
                   >
                     Unready
                   </button>
@@ -1155,7 +1136,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                     type="button"
                     disabled={!active.partyId}
                     onClick={() => handleBotAction('party', '/party/action', { action: 'leave' })}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-zinc-700 bg-black hover:bg-zinc-900 disabled:opacity-40 text-[11px] text-zinc-200"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-white/[0.12] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] disabled:opacity-40 text-[11px] text-[#F5F5F7]"
                   >
                     <LogOut className="w-3 h-3" />
                     Leave Party
@@ -1172,22 +1153,22 @@ export const LobbyBotManagerPanel: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  <div className="rounded-md border border-zinc-800 bg-black/50 p-2.5 space-y-1.5">
-                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                  <div className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/50 p-2.5 space-y-1.5">
+                    <div className="text-[10px] uppercase tracking-wider text-[#636366]">
                       Party roster ({partyCount})
                     </div>
                     {active.partyMembers.length === 0 ? (
-                      <div className="text-[11px] text-zinc-500">Not in a party.</div>
+                      <div className="text-[11px] text-[#636366]">Not in a party.</div>
                     ) : (
                       <div className="space-y-1">
                         {active.partyMembers.map((member) => (
                           <div key={member.accountId} className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="text-zinc-200 truncate">
+                            <span className="text-[#F5F5F7] truncate">
                               {member.leader ? '★ ' : ''}
                               {member.displayName}
-                              <span className="text-zinc-500 font-mono ml-1">({member.accountId})</span>
+                              <span className="text-[#636366] font-mono ml-1">({member.accountId})</span>
                             </span>
-                            <span className={member.ready ? 'text-lime-300' : 'text-zinc-500'}>
+                            <span className={member.ready ? 'text-lime-300' : 'text-[#636366]'}>
                               {member.ready ? 'ready' : 'idle'}
                             </span>
                           </div>
@@ -1195,8 +1176,8 @@ export const LobbyBotManagerPanel: React.FC = () => {
                       </div>
                     )}
                   </div>
-                  <div className="rounded-md border border-zinc-800 bg-black/50 p-2.5 space-y-2">
-                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                  <div className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/50 p-2.5 space-y-2">
+                    <div className="text-[10px] uppercase tracking-wider text-[#636366]">
                       Local events (test auto behaviors)
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1204,13 +1185,13 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         value={eventFrom}
                         onChange={(e) => setEventFrom(e.target.value)}
                         placeholder="player account"
-                        className="w-32 px-2 py-1 rounded border border-zinc-800 bg-black text-[11px] text-white placeholder:text-zinc-600"
+                        className="w-32 px-2 py-1 rounded border border-white/[0.08] bg-[#2C2C2E]/60 text-[11px] text-white placeholder:text-zinc-600"
                       />
                       <button
                         type="button"
                         disabled={active.state === 'Offline'}
                         onClick={() => handleBotAction('event', '/events', { event: 'party_invite', fromAccount: eventFrom.trim() || 'local_player' })}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-700 bg-black hover:bg-zinc-900 disabled:opacity-40 text-[11px] text-zinc-200"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.12] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] disabled:opacity-40 text-[11px] text-[#F5F5F7]"
                       >
                         <UserPlus className="w-3 h-3" />
                         Party invite
@@ -1219,7 +1200,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         type="button"
                         disabled={active.state === 'Offline'}
                         onClick={() => handleBotAction('event', '/events', { event: 'friend_request', fromAccount: eventFrom.trim() || 'local_player' })}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-700 bg-black hover:bg-zinc-900 disabled:opacity-40 text-[11px] text-zinc-200"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.12] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] disabled:opacity-40 text-[11px] text-[#F5F5F7]"
                       >
                         Friend request
                       </button>
@@ -1227,7 +1208,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         type="button"
                         disabled={active.state === 'Offline'}
                         onClick={() => handleBotAction('event', '/events', { event: 'match_launch' })}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-700 bg-black hover:bg-zinc-900 disabled:opacity-40 text-[11px] text-zinc-200"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.12] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] disabled:opacity-40 text-[11px] text-[#F5F5F7]"
                       >
                         Match launch
                       </button>
@@ -1235,7 +1216,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         type="button"
                         disabled={active.state === 'Offline'}
                         onClick={() => handleBotAction('event', '/events', { event: 'randomize' })}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-700 bg-black hover:bg-zinc-900 disabled:opacity-40 text-[11px] text-zinc-200"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.12] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] disabled:opacity-40 text-[11px] text-[#F5F5F7]"
                       >
                         <Shuffle className="w-3 h-3" />
                         Randomize Flex
@@ -1246,13 +1227,13 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         value={kickTarget}
                         onChange={(e) => setKickTarget(e.target.value)}
                         placeholder="kick target account"
-                        className="w-36 px-2 py-1 rounded border border-zinc-800 bg-black text-[11px] text-white placeholder:text-zinc-600"
+                        className="w-36 px-2 py-1 rounded border border-white/[0.08] bg-[#2C2C2E]/60 text-[11px] text-white placeholder:text-zinc-600"
                       />
                       <button
                         type="button"
                         disabled={!active.partyId || !kickTarget.trim()}
                         onClick={() => handleBotAction('party', '/party/action', { action: 'kick', target: kickTarget.trim() })}
-                        className="px-2 py-1 rounded border border-zinc-700 bg-black hover:bg-zinc-900 disabled:opacity-40 text-[11px] text-zinc-200"
+                        className="px-2 py-1 rounded border border-white/[0.12] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] disabled:opacity-40 text-[11px] text-[#F5F5F7]"
                       >
                         Kick
                       </button>
@@ -1260,7 +1241,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         type="button"
                         disabled={!active.partyId}
                         onClick={() => handleBotAction('party', '/party/action', { action: 'promote', target: kickTarget.trim() || undefined })}
-                        className="px-2 py-1 rounded border border-zinc-700 bg-black hover:bg-zinc-900 disabled:opacity-40 text-[11px] text-zinc-200"
+                        className="px-2 py-1 rounded border border-white/[0.12] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] disabled:opacity-40 text-[11px] text-[#F5F5F7]"
                       >
                         Promote
                       </button>
@@ -1270,8 +1251,8 @@ export const LobbyBotManagerPanel: React.FC = () => {
               </div>
 
               {/* Visual locker & style customizer */}
-              <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-4 space-y-3">
-                <h3 className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
+              <div className="border border-white/[0.08] bg-[#1C1C1E] rounded-2xl p-4 space-y-3">
+                <h3 className="text-xs font-semibold text-[#E5E5EA] uppercase tracking-wider">
                   Visual Locker &amp; Style Customizer
                 </h3>
                 <div className="flex flex-wrap gap-1.5">
@@ -1282,41 +1263,41 @@ export const LobbyBotManagerPanel: React.FC = () => {
                       onClick={() => setCosSlot(slot.key)}
                       className={`px-2.5 py-1 rounded border text-[11px] ${
                         cosSlot === slot.key
-                          ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
-                          : 'border-zinc-800 bg-black text-zinc-300 hover:bg-zinc-900'
+                          ? 'border-[#0A84FF]/60 bg-[#2C2C2E] text-[#E5E5EA]'
+                          : 'border-white/[0.08] bg-[#2C2C2E]/60 text-[#E5E5EA] hover:bg-[#2C2C2E]'
                       }`}
                     >
                       {slot.label}
                     </button>
                   ))}
                 </div>
-                <div className="text-[11px] text-zinc-400">
+                <div className="text-[11px] text-[#8E8E93]">
                   Equipped {cosSlotDef.label}:{' '}
-                  <span className="font-mono text-zinc-200 break-all">
+                  <span className="font-mono text-[#F5F5F7] break-all">
                     {active.equipped[cosSlot] || '(none)'}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="relative flex-1 min-w-[180px]">
-                    <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Search className="w-3.5 h-3.5 text-[#636366] absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
                       value={cosQuery}
                       onChange={(e) => setCosQuery(e.target.value)}
                       placeholder={`Search ${cosSlotDef.label.toLowerCase()} by name or id`}
-                      className="w-full pl-8 pr-3 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white placeholder:text-zinc-600"
+                      className="w-full pl-8 pr-3 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white placeholder:text-zinc-600"
                     />
                   </div>
                   <input
                     value={cosManualId}
                     onChange={(e) => setCosManualId(e.target.value)}
                     placeholder="or paste template ID"
-                    className="w-52 px-2.5 py-2 rounded-md border border-zinc-800 bg-black text-[11px] font-mono text-white placeholder:text-zinc-600"
+                    className="w-52 px-2.5 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-[11px] font-mono text-white placeholder:text-zinc-600"
                   />
                   <button
                     type="button"
                     disabled={!cosManualId.trim() || busy === 'cosmetic'}
                     onClick={() => applyCosmetic(cosSlot, cosManualId.trim())}
-                    className="px-2.5 py-2 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 text-[11px] text-zinc-200"
+                    className="px-2.5 py-2 rounded-xl border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] disabled:opacity-40 text-[11px] text-[#F5F5F7]"
                   >
                     Use ID
                   </button>
@@ -1324,14 +1305,14 @@ export const LobbyBotManagerPanel: React.FC = () => {
                     type="button"
                     disabled={!active.equipped[cosSlot] || busy === 'cosmetic'}
                     onClick={() => applyCosmetic(cosSlot, '')}
-                    className="px-2.5 py-2 rounded-md border border-zinc-800 bg-black hover:bg-zinc-900 disabled:opacity-40 text-[11px] text-zinc-400"
+                    className="px-2.5 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] disabled:opacity-40 text-[11px] text-[#8E8E93]"
                   >
                     Clear
                   </button>
                 </div>
-                {cosLoading && <div className="text-[11px] text-zinc-500">Searching catalog...</div>}
+                {cosLoading && <div className="text-[11px] text-[#636366]">Searching catalog...</div>}
                 {!cosLoading && cosHits.length === 0 && (
-                  <div className="text-[11px] text-zinc-500">
+                  <div className="text-[11px] text-[#636366]">
                     No cached {cosSlotDef.label.toLowerCase()} matches. Sync the asset catalog in Locker &amp;
                     Stats, or paste a template ID.
                   </div>
@@ -1344,10 +1325,10 @@ export const LobbyBotManagerPanel: React.FC = () => {
                       disabled={busy === 'cosmetic'}
                       onClick={() => applyCosmetic(cosSlot, hit.templateId)}
                       title={`${hit.name} — ${hit.templateId}`}
-                      className={`rounded-md border p-1.5 bg-black hover:border-amber-500/50 text-left space-y-1 ${
+                      className={`rounded-xl border p-1.5 bg-[#2C2C2E]/60 hover:border-white/[0.12] text-left space-y-1 ${
                         active.equipped[cosSlot] === hit.templateId
-                          ? 'border-amber-500/60'
-                          : 'border-zinc-800'
+                          ? 'border-[#0A84FF]/60'
+                          : 'border-white/[0.08]'
                       }`}
                     >
                       <div className="h-16 flex items-center justify-center overflow-hidden">
@@ -1365,19 +1346,19 @@ export const LobbyBotManagerPanel: React.FC = () => {
                           <Bot className="w-6 h-6 text-zinc-700" />
                         )}
                       </div>
-                      <div className="text-[10px] text-zinc-200 truncate">{hit.name}</div>
-                      <div className="text-[9px] font-mono text-zinc-500 truncate">{hit.bareId}</div>
+                      <div className="text-[10px] text-[#F5F5F7] truncate">{hit.name}</div>
+                      <div className="text-[9px] font-mono text-[#636366] truncate">{hit.bareId}</div>
                     </button>
                   ))}
                 </div>
 
                 {draft && (
                   <>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-zinc-800">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-white/[0.08]">
                       <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                        <div className="flex items-center justify-between text-[11px] text-[#8E8E93]">
                           <span>Level</span>
-                          <span className="font-mono text-zinc-200">{draft.level}</span>
+                          <span className="font-mono text-[#F5F5F7]">{draft.level}</span>
                         </div>
                         <input
                           type="range"
@@ -1389,10 +1370,10 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         />
                       </div>
                       <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                        <div className="flex items-center justify-between text-[11px] text-[#8E8E93]">
                           <span>Crown Wins</span>
-                          <span className="font-mono text-zinc-200 flex items-center gap-1">
-                            <Crown className="w-3 h-3 text-amber-400" />
+                          <span className="font-mono text-[#F5F5F7] flex items-center gap-1">
+                            <Crown className="w-3 h-3 text-[#0A84FF]" />
                             {draft.crowns}
                           </span>
                         </div>
@@ -1406,11 +1387,11 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[11px] text-zinc-400">Platform badge</label>
+                        <label className="text-[11px] text-[#8E8E93]">Platform badge</label>
                         <select
                           value={draft.platform}
                           onChange={(e) => setDraft({ ...draft, platform: e.target.value })}
-                          className="w-full px-2.5 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white"
+                          className="w-full px-2.5 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white"
                         >
                           {(snapshot?.platforms ?? ['WIN', 'PS5', 'XSX', 'SWT', 'IOS', 'AND']).map((p) => (
                             <option key={p} value={p}>
@@ -1420,14 +1401,14 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         </select>
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[11px] text-zinc-400">Automation mode</label>
+                        <label className="text-[11px] text-[#8E8E93]">Automation mode</label>
                         <select
                           value={draft.mode}
                           onChange={(e) => {
                             const mode = e.target.value;
                             setDraft({ ...draft, mode, autoLeaveOnLaunch: mode === 'bot_lobby' });
                           }}
-                          className="w-full px-2.5 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white"
+                          className="w-full px-2.5 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white"
                         >
                           {(snapshot?.automationModes ?? ['bot_lobby', 'stay_in_match', 'afkhub']).map((m) => (
                             <option key={m} value={m}>
@@ -1437,11 +1418,11 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         </select>
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[11px] text-zinc-400">Private-server playlist (virtual mode)</label>
+                        <label className="text-[11px] text-[#8E8E93]">Private-server playlist (virtual mode)</label>
                         <select
                           value={draft.playlist}
                           onChange={(e) => setDraft({ ...draft, playlist: e.target.value })}
-                          className="w-full px-2.5 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white"
+                          className="w-full px-2.5 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white"
                         >
                           {(snapshot?.playlists ?? [draft.playlist]).map((pl) => (
                             <option key={pl} value={pl}>
@@ -1451,7 +1432,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         </select>
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[11px] text-zinc-400">AI bot fill (0 - 99)</label>
+                        <label className="text-[11px] text-[#8E8E93]">AI bot fill (0 - 99)</label>
                         <input
                           type="number"
                           min={0}
@@ -1463,17 +1444,17 @@ export const LobbyBotManagerPanel: React.FC = () => {
                               botFill: Math.max(0, Math.min(99, Number(e.target.value) || 0)),
                             })
                           }
-                          className="w-full px-2.5 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white"
+                          className="w-full px-2.5 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white"
                         />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div className="space-y-2 rounded-md border border-zinc-800 bg-black/40 p-3">
-                        <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                      <div className="space-y-2 rounded-xl border border-white/[0.08] bg-black/40 p-3">
+                        <div className="text-[10px] uppercase tracking-wider text-[#636366]">
                           Access control
                         </div>
-                        <label className="flex items-center justify-between text-[11px] text-zinc-300">
+                        <label className="flex items-center justify-between text-[11px] text-[#E5E5EA]">
                           Auto-accept friend requests
                           <input
                             type="checkbox"
@@ -1482,7 +1463,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                             className="accent-amber-500"
                           />
                         </label>
-                        <label className="flex items-center justify-between text-[11px] text-zinc-300">
+                        <label className="flex items-center justify-between text-[11px] text-[#E5E5EA]">
                           Auto-accept party invites
                           <input
                             type="checkbox"
@@ -1491,7 +1472,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                             className="accent-amber-500"
                           />
                         </label>
-                        <label className="flex items-center justify-between text-[11px] text-zinc-300">
+                        <label className="flex items-center justify-between text-[11px] text-[#E5E5EA]">
                           Leave party on match launch
                           <input
                             type="checkbox"
@@ -1514,7 +1495,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                           value={whitelistText}
                           onChange={(e) => setWhitelistText(e.target.value)}
                           placeholder="Whitelist (comma separated usernames)"
-                          className="w-full px-2.5 py-1.5 rounded border border-zinc-800 bg-black text-[11px] text-white placeholder:text-zinc-600"
+                          className="w-full px-2.5 py-1.5 rounded border border-white/[0.08] bg-[#2C2C2E]/60 text-[11px] text-white placeholder:text-zinc-600"
                         />
                         <input
                           value={draft.partyPin}
@@ -1522,11 +1503,11 @@ export const LobbyBotManagerPanel: React.FC = () => {
                             setDraft({ ...draft, partyPin: e.target.value.replace(/[^0-9]/g, '').slice(0, 8) })
                           }
                           placeholder="Optional party PIN (4-8 digits)"
-                          className="w-full px-2.5 py-1.5 rounded border border-zinc-800 bg-black text-[11px] text-white placeholder:text-zinc-600"
+                          className="w-full px-2.5 py-1.5 rounded border border-white/[0.08] bg-[#2C2C2E]/60 text-[11px] text-white placeholder:text-zinc-600"
                         />
                       </div>
-                      <div className="space-y-2 rounded-md border border-zinc-800 bg-black/40 p-3">
-                        <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                      <div className="space-y-2 rounded-xl border border-white/[0.08] bg-black/40 p-3">
+                        <div className="text-[10px] uppercase tracking-wider text-[#636366]">
                           Shareable JSON preset
                         </div>
                         <textarea
@@ -1534,14 +1515,14 @@ export const LobbyBotManagerPanel: React.FC = () => {
                           onChange={(e) => setPresetJson(e.target.value)}
                           rows={7}
                           spellCheck={false}
-                          className="w-full px-2 py-1.5 rounded border border-zinc-800 bg-black text-[10px] font-mono text-zinc-300"
+                          className="w-full px-2 py-1.5 rounded border border-white/[0.08] bg-[#2C2C2E]/60 text-[10px] font-mono text-[#E5E5EA]"
                         />
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             disabled={busy === 'preset'}
                             onClick={handleSavePresetJson}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-700 bg-black hover:bg-zinc-900 disabled:opacity-40 text-[11px] text-zinc-200"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.12] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] disabled:opacity-40 text-[11px] text-[#F5F5F7]"
                           >
                             <Save className="w-3 h-3" />
                             Save JSON as preset
@@ -1549,7 +1530,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => copyText('preset', presetJson)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-700 bg-black hover:bg-zinc-900 text-[11px] text-zinc-200"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.12] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] text-[11px] text-[#F5F5F7]"
                           >
                             {copied === 'preset' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                             Copy JSON
@@ -1563,7 +1544,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         <select
                           value={applyPresetId}
                           onChange={(e) => setApplyPresetId(e.target.value)}
-                          className="px-2 py-1.5 rounded border border-zinc-800 bg-black text-[11px] text-white"
+                          className="px-2 py-1.5 rounded border border-white/[0.08] bg-[#2C2C2E]/60 text-[11px] text-white"
                         >
                           <option value="">Apply saved preset...</option>
                           {presets.map((preset) => (
@@ -1576,7 +1557,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                           type="button"
                           disabled={!applyPresetId || busy === 'preset'}
                           onClick={handleApplyPreset}
-                          className="px-2 py-1.5 rounded border border-zinc-700 bg-black hover:bg-zinc-900 disabled:opacity-40 text-[11px] text-zinc-200"
+                          className="px-2 py-1.5 rounded border border-white/[0.12] bg-[#2C2C2E]/60 hover:bg-[#2C2C2E] disabled:opacity-40 text-[11px] text-[#F5F5F7]"
                         >
                           Apply Preset
                         </button>
@@ -1585,7 +1566,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         type="button"
                         disabled={busy === 'settings'}
                         onClick={saveSettings}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-semibold"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-50 text-white text-xs font-semibold"
                       >
                         <Save className="w-3.5 h-3.5" />
                         {busy === 'settings' ? 'Saving...' : 'Save Settings'}
@@ -1597,16 +1578,16 @@ export const LobbyBotManagerPanel: React.FC = () => {
 
               {/* Party chat + activity */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-4 space-y-2">
-                  <h3 className="text-xs font-semibold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
-                    <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
+                <div className="border border-white/[0.08] bg-[#1C1C1E] rounded-2xl p-4 space-y-2">
+                  <h3 className="text-xs font-semibold text-[#E5E5EA] uppercase tracking-wider flex items-center gap-1.5">
+                    <MessageSquare className="w-3.5 h-3.5 text-[#0A84FF]" />
                     Party Chat (local)
                   </h3>
-                  <p className="text-[11px] text-zinc-500">
-                    Type <span className="font-mono text-zinc-300">!help</span> or commands like{' '}
-                    <span className="font-mono text-zinc-300">!emote EID_Floss</span>,{' '}
-                    <span className="font-mono text-zinc-300">!level 250</span>,{' '}
-                    <span className="font-mono text-zinc-300">!platform PS5</span>.
+                  <p className="text-[11px] text-[#636366]">
+                    Type <span className="font-mono text-[#E5E5EA]">!help</span> or commands like{' '}
+                    <span className="font-mono text-[#E5E5EA]">!emote EID_Floss</span>,{' '}
+                    <span className="font-mono text-[#E5E5EA]">!level 250</span>,{' '}
+                    <span className="font-mono text-[#E5E5EA]">!platform PS5</span>.
                   </p>
                   <div className="flex items-center gap-1.5">
                     <input
@@ -1616,34 +1597,34 @@ export const LobbyBotManagerPanel: React.FC = () => {
                         if (e.key === 'Enter') handleChatSend();
                       }}
                       placeholder={`Message ${active.displayName}`}
-                      className="flex-1 px-2.5 py-2 rounded-md border border-zinc-800 bg-black text-xs text-white placeholder:text-zinc-600"
+                      className="flex-1 px-2.5 py-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs text-white placeholder:text-zinc-600"
                     />
                     <button
                       type="button"
                       disabled={busy === 'chat' || !chatInput.trim()}
                       onClick={handleChatSend}
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-black text-xs font-semibold"
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-40 text-white text-xs font-semibold"
                     >
                       <Send className="w-3.5 h-3.5" />
                       Send
                     </button>
                   </div>
                   {lastReply && (
-                    <div className="rounded border border-amber-500/30 bg-amber-950/20 px-2.5 py-1.5 text-[11px] text-amber-100 break-words">
+                    <div className="rounded border border-white/[0.08] bg-[#2C2C2E]/60 px-2.5 py-1.5 text-[11px] text-[#F5F5F7] break-words">
                       {lastReply}
                     </div>
                   )}
                 </div>
-                <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-4 space-y-2">
-                  <h3 className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
+                <div className="border border-white/[0.08] bg-[#1C1C1E] rounded-2xl p-4 space-y-2">
+                  <h3 className="text-xs font-semibold text-[#E5E5EA] uppercase tracking-wider">
                     Live Activity
                   </h3>
                   {(snapshot?.activity ?? []).length === 0 ? (
-                    <div className="text-[11px] text-zinc-500">No activity yet.</div>
+                    <div className="text-[11px] text-[#636366]">No activity yet.</div>
                   ) : (
                     <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
                       {(snapshot?.activity ?? []).slice(0, 30).map((line, idx) => (
-                        <div key={idx} className="text-[11px] font-mono text-zinc-400 break-words">
+                        <div key={idx} className="text-[11px] font-mono text-[#8E8E93] break-words">
                           {line}
                         </div>
                       ))}

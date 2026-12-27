@@ -1,7 +1,14 @@
-import { useEffect, useState } from 'react';
-import { Award, Package, Shield, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronRight, Shield } from 'lucide-react';
 import { StwMaxArmoryPanel } from './StwMaxArmoryPanel';
-import { LockerCheckerPanel } from './LockerCheckerPanel';
+import { AppleCheckerView } from './AppleCheckerView';
+import {
+  AppleCategoryPills,
+  AppleDetailSheet,
+  AppleItemCard,
+  AppleSegmentedControl,
+  rarityDotHex,
+} from './AppleUiPrimitives';
 
 interface StwMission {
   zone: string;
@@ -28,36 +35,25 @@ interface StwHubPanelProps {
   onRefreshVault?: () => Promise<void> | void;
 }
 
+type StwTab = 'overview' | 'inventory' | 'checker' | 'missions';
+
 const BUNDLES: Array<{ id: string; label: string; desc: string }> = [
-  { id: 'founders_ultimate', label: "Founder's Ultimate", desc: 'Nocturno, 4 Limited pairs, Defenders & BR grants' },
+  { id: 'founders_ultimate', label: "Founder's Ultimate", desc: 'Nocturno, Limited weapon sets, Defenders & bonuses' },
   { id: 'founders_limited', label: "Founder's Limited", desc: 'Drumroll, Deconstructor, Quickshot, Masamune & Revolt' },
-  { id: 'storm_king_mythics', label: 'Storm King Mythics', desc: 'All 5 MSK schematics (Scourge, Wrath, Ravager, Fury, Onslaught)' },
-  { id: 'platform_ps_xbox', label: 'Platform Exclusives', desc: 'PS+, Xbox, Twitch Prime & Promo heroes' },
-  { id: 'starter_packs_all', label: 'All Starter Packs', desc: 'Metal Team Leader through Vinderman 2.0' },
+  { id: 'storm_king_mythics', label: 'Storm King Mythics', desc: 'All 5 mythic schematics including Wrath & Ravager' },
+  { id: 'platform_ps_xbox', label: 'Platform Packs', desc: 'PlayStation, Xbox, Twitch Prime & promo heroes' },
+  { id: 'starter_packs_all', label: 'Starter Packs', desc: 'Metal Team Leader through Vinderman 2.0' },
   { id: 'battle_breakers', label: 'Battle Breakers', desc: 'Razor, Kurohomura & Arcade Banner' },
-  { id: 'birthday_heroes', label: 'Birthday Brigade', desc: 'Ramirez, Jonesy, Penny & seasonal items' },
+  { id: 'birthday_heroes', label: 'Birthday Brigade', desc: 'Ramirez, Jonesy, Penny & event rewards' },
 ];
 
-type StwSubSection = 'max' | 'armory' | 'exclusives' | 'missions';
-const STW_SUBSECTIONS: StwSubSection[] = ['max', 'armory', 'exclusives', 'missions'];
-
-function initialStwSubSection(): StwSubSection {
-  try {
-    const tab = new URLSearchParams(window.location.search).get('tab');
-    if (tab && (STW_SUBSECTIONS as string[]).includes(tab)) return tab as StwSubSection;
-  } catch {
-    // Ignore URL restrictions
-  }
-  return 'max';
-}
-
-const CATEGORIES: Array<{ id: string; label: string }> = [
-  { id: 'all', label: 'All Verified' },
+const EXCLUSIVE_CATEGORIES: Array<{ id: string; label: string }> = [
+  { id: 'all', label: 'All Types' },
   { id: 'founders', label: "Founder's" },
-  { id: 'event_mythics', label: 'Mythics & Events' },
-  { id: 'platform_promo', label: 'Platform / Promo' },
+  { id: 'event_mythics', label: 'Mythics' },
+  { id: 'platform_promo', label: 'Platform' },
   { id: 'starter_packs', label: 'Starter Packs' },
-  { id: 'cross_mode_br', label: 'Cross-Mode BR' },
+  { id: 'cross_mode_br', label: 'Cross-Mode' },
 ];
 
 export function StwHubPanel({
@@ -66,39 +62,29 @@ export function StwHubPanel({
   stwMissions,
   onRefreshVault,
 }: StwHubPanelProps) {
-  const [subSection, setSubSection] = useState<StwSubSection>(initialStwSubSection);
-
-  const selectSubSection = (next: StwSubSection) => {
-    setSubSection(next);
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.set('view', 'stw');
-      url.searchParams.set('tab', next);
-      window.history.replaceState(null, '', url.toString());
-    } catch {
-      // Ignore history restrictions
-    }
-  };
-  const [category, setCategory] = useState('all');
+  const [tab, setTab] = useState<StwTab>('overview');
+  const [exclusiveCategory, setExclusiveCategory] = useState('all');
   const [items, setItems] = useState<StwExclusiveItem[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
   const [grantingBundle, setGrantingBundle] = useState<string | null>(null);
   const [bundleNotice, setBundleNotice] = useState<string | null>(null);
   const [bundleError, setBundleError] = useState<string | null>(null);
+  const [selectedExclusive, setSelectedExclusive] = useState<StwExclusiveItem | null>(null);
+  const [selectedMission, setSelectedMission] = useState<StwMission | null>(null);
 
   useEffect(() => {
     let active = true;
     const loadExclusives = async () => {
       setLoadingItems(true);
       try {
-        const query = category === 'all' ? '' : `?category=${encodeURIComponent(category)}`;
+        const query = exclusiveCategory === 'all' ? '' : `?category=${encodeURIComponent(exclusiveCategory)}`;
         const res = await fetch(`/api/stw/exclusives/list${query}`);
         const data = (await res.json()) as { ok?: boolean; items?: StwExclusiveItem[] };
         if (active && data.ok && Array.isArray(data.items)) {
           setItems(data.items);
         }
       } catch {
-        // Keep current list on transient fetch errors
+        // Keep previous list on transient error
       } finally {
         if (active) setLoadingItems(false);
       }
@@ -107,7 +93,7 @@ export function StwHubPanel({
     return () => {
       active = false;
     };
-  }, [category]);
+  }, [exclusiveCategory]);
 
   const handleGrantBundle = async (bundleId: string) => {
     setGrantingBundle(bundleId);
@@ -126,219 +112,258 @@ export function StwHubPanel({
         skippedDuplicates?: number;
       };
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || `Failed to grant bundle ${bundleId}.`);
+        throw new Error(data.error || 'Could not add bundle.');
       }
       setBundleNotice(
-        `Granted ${bundleId}: ${data.grantedCount ?? 0} new item(s) added (${data.skippedDuplicates ?? 0} duplicates skipped).`,
+        `Added ${data.grantedCount ?? 0} new item(s) to your Armory.`,
       );
       await onRefreshVault?.();
     } catch (err) {
-      setBundleError(err instanceof Error ? err.message : 'Bundle grant failed.');
+      setBundleError(err instanceof Error ? err.message : 'Bundle could not be added.');
     } finally {
       setGrantingBundle(null);
     }
   };
 
+  const zoneSummary = useMemo(() => {
+    const zones = new Map<string, number>();
+    for (const m of stwMissions) {
+      zones.set(m.zone, (zones.get(m.zone) || 0) + 1);
+    }
+    return Array.from(zones.entries());
+  }, [stwMissions]);
+
   return (
-    <section className="space-y-5">
-      {/* Header Banner */}
-      <div className="border border-amber-500/30 bg-zinc-950 rounded-lg p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-            <Shield className="w-5 h-5 text-amber-400" />
-            Save the World (STW) Command Hub
-          </h2>
-          <p className="text-xs text-zinc-400">
-            Cross-era STW Max Inventory (<span className="font-mono text-zinc-200">Cert-CL-3532353 → v44.10+</span>), verified Founder&apos;s &amp; Mythic exclusives, deduplicated armory collage renderer (zero TBD, unreleased, or pink &quot;PH&quot; icons), and Stonewood–Twine Peaks missions.
+    <section className="space-y-4 apple-fade-enter">
+      {/* Clean Apple Summary Header */}
+      <div className="rounded-2xl bg-[#1C1C1E] border border-white/[0.08] p-4 sm:p-5 shadow-[0_2px_12px_rgba(0,0,0,0.24)] flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.025em] text-[#F5F5F7]">
+            Command Hub
+          </h1>
+          <p className="mt-0.5 text-[13px] text-[#8E8E93] tabular-nums">
+            Full Armory · PL {stwPowerLevel} · {stwTwinePeaksUnlocked ? 'Twine Peaks Unlocked' : 'Campaign'}
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs font-mono shrink-0">
-          <span className="px-2.5 py-1 rounded border border-amber-500/40 bg-amber-950/40 text-amber-300">
-            PL {stwPowerLevel}
-          </span>
-          <span className="px-2.5 py-1 rounded border border-emerald-500/40 bg-emerald-950/40 text-emerald-300">
-            {stwTwinePeaksUnlocked ? 'Twine Peaks Unlocked' : 'Progression'}
-          </span>
+        <div className="w-11 h-11 rounded-2xl bg-[#2C2C2E] flex items-center justify-center text-[#F5F5F7] shrink-0">
+          <Shield className="w-5 h-5" />
         </div>
       </div>
 
-      {/* Sub-navigation tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 pb-3">
-        {[
-          { id: 'max', label: 'Max Inventory & Perks', icon: Sparkles },
-          { id: 'armory', label: 'Armory Collage Checker', icon: Shield },
-          { id: 'exclusives', label: 'Founders & Exclusives', icon: Award },
-          { id: 'missions', label: 'Missions (Stonewood → Twine)', icon: Package },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = subSection === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => selectSubSection(tab.id as StwSubSection)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-                active
-                  ? 'bg-amber-400 text-black'
-                  : 'border border-zinc-800 bg-zinc-950 text-zinc-300 hover:bg-zinc-900 hover:text-white'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Sleek iOS Segmented Control */}
+      <AppleSegmentedControl<StwTab>
+        value={tab}
+        onChange={setTab}
+        options={[
+          { id: 'overview', label: 'Overview' },
+          { id: 'inventory', label: 'Inventory' },
+          { id: 'checker', label: 'Checker' },
+          { id: 'missions', label: 'Missions' },
+        ]}
+      />
 
-      {subSection === 'max' ? <StwMaxArmoryPanel /> : null}
+      {/* OVERVIEW — Bento Summary + Bundles */}
+      {tab === 'overview' ? (
+        <div className="space-y-4 apple-fade-enter">
+          <AppleCheckerView scope="stw" hideHeaderStats />
 
-      {subSection === 'armory' ? <LockerCheckerPanel defaultMode="stw" hideStwMaxPanel /> : null}
-
-      {subSection === 'exclusives' ? (
-        <div className="space-y-4">
-          <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 space-y-4">
-            <div>
-              <h3 className="text-sm font-semibold text-white">One-Click Verified Bundle Grants</h3>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Every bundle is filtered to official released retail items only — zero dev/test, TBD, or duplicate rows.
-              </p>
+          {/* Clean Exclusive Bundle Cards */}
+          <div className="rounded-2xl bg-[#1C1C1E] border border-white/[0.08] p-4 sm:p-5 space-y-4 shadow-[0_2px_12px_rgba(0,0,0,0.24)]">
+            <div className="flex items-baseline justify-between gap-2">
+              <div>
+                <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-[#F5F5F7]">
+                  Exclusives &amp; Collections
+                </h2>
+                <p className="text-[13px] text-[#8E8E93]">
+                  Add official Founder&apos;s, Mythic, and Starter Pack collections.
+                </p>
+              </div>
+              <span className="text-[12px] text-[#8E8E93] tabular-nums shrink-0">
+                {items.length} items
+              </span>
             </div>
+
+            {bundleNotice ? (
+              <div className="rounded-xl bg-[#30D158]/15 border border-[#30D158]/30 px-3.5 py-2.5 text-[13px] text-[#30D158]">
+                {bundleNotice}
+              </div>
+            ) : null}
+            {bundleError ? (
+              <div className="rounded-xl bg-[#FF453A]/15 border border-[#FF453A]/30 px-3.5 py-2.5 text-[13px] text-[#FF453A]">
+                {bundleError}
+              </div>
+            ) : null}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {BUNDLES.map((b) => (
                 <div
                   key={b.id}
-                  className="rounded-md border border-zinc-800 bg-black/50 p-3 flex flex-col justify-between gap-3"
+                  className="rounded-2xl bg-[#2C2C2E]/60 border border-white/[0.06] p-4 flex flex-col justify-between gap-3"
                 >
                   <div>
-                    <div className="text-xs font-semibold text-amber-300">{b.label}</div>
-                    <div className="text-[11px] text-zinc-400 mt-0.5">{b.desc}</div>
+                    <div className="text-[14px] font-semibold text-[#F5F5F7]">{b.label}</div>
+                    <div className="mt-1 text-[12px] leading-relaxed text-[#8E8E93]">{b.desc}</div>
                   </div>
                   <button
                     type="button"
                     disabled={grantingBundle !== null}
                     onClick={() => void handleGrantBundle(b.id)}
-                    className="w-full px-3 py-1.5 rounded-md border border-amber-500/40 bg-amber-950/40 hover:bg-amber-900/50 disabled:opacity-50 text-[11px] font-semibold text-amber-200"
+                    className="h-9 px-3.5 rounded-xl bg-[#3A3A3C] hover:bg-[#48484A] disabled:opacity-50 text-[13px] font-medium text-[#F5F5F7] transition-colors cursor-pointer"
                   >
-                    {grantingBundle === b.id ? 'Granting…' : `Grant ${b.label}`}
+                    {grantingBundle === b.id ? 'Adding…' : 'Add Collection'}
                   </button>
                 </div>
               ))}
             </div>
-            {bundleNotice ? (
-              <div className="rounded-md border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-200">
-                {bundleNotice}
-              </div>
-            ) : null}
-            {bundleError ? (
-              <div className="rounded-md border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
-                {bundleError}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-semibold text-white">Verified Retail STW Exclusive Catalog ({items.length})</h3>
-                <p className="text-xs text-zinc-400 mt-0.5">Filter official Founder&apos;s, Platform, Starter Pack, and Mythic items.</p>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {CATEGORIES.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setCategory(c.id)}
-                    className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
-                      category === c.id
-                        ? 'bg-white text-black'
-                        : 'border border-zinc-800 bg-black text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
-              <table className="w-full text-left border-collapse">
-                <thead className="sticky top-0 bg-zinc-950">
-                  <tr className="border-b border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-400">
-                    <th className="py-2 pr-3 font-medium">Name</th>
-                    <th className="py-2 pr-3 font-medium">Rarity</th>
-                    <th className="py-2 pr-3 font-medium">Source</th>
-                    <th className="py-2 pr-3 font-medium">Profile</th>
-                    <th className="py-2 font-medium">Template ID</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800/70 text-xs">
-                  {loadingItems ? (
-                    <tr>
-                      <td colSpan={5} className="py-6 text-center text-zinc-500">
-                        Loading verified catalog…
-                      </td>
-                    </tr>
-                  ) : items.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-6 text-center text-zinc-500">
-                        No items found for this category.
-                      </td>
-                    </tr>
-                  ) : (
-                    items.map((item) => (
-                      <tr key={item.id}>
-                        <td className="py-2 pr-3 text-white font-medium whitespace-nowrap">{item.name}</td>
-                        <td className="py-2 pr-3 text-amber-300 capitalize whitespace-nowrap">{item.rarity}</td>
-                        <td className="py-2 pr-3 text-zinc-300 whitespace-nowrap">{item.editionOrSource}</td>
-                        <td className="py-2 pr-3 font-mono text-[11px] text-zinc-400 whitespace-nowrap">{item.targetProfile}</td>
-                        <td className="py-2 font-mono text-[11px] text-zinc-500 break-all">{item.templateId}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
           </div>
         </div>
       ) : null}
 
-      {subSection === 'missions' ? (
-        <div className="border border-zinc-800 bg-zinc-950 rounded-lg p-5 space-y-4">
-          <div>
-            <h3 className="text-sm font-semibold text-white">
-              Save the World Missions (PL {stwPowerLevel} • {stwTwinePeaksUnlocked ? 'Twine Peaks Unlocked' : 'Standard'})
-            </h3>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Stonewood through Twine Peaks PL 145 &amp; 144 schematics ready for solo offline or private LAN play.
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-400">
-                  <th className="py-2 pr-3 font-medium">Zone</th>
-                  <th className="py-2 pr-3 font-medium">Mission</th>
-                  <th className="py-2 pr-3 font-medium">Power</th>
-                  <th className="py-2 font-medium text-right">Reward</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800/70 text-xs">
-                {stwMissions.map((m) => (
-                  <tr key={m.missionName}>
-                    <td className="py-2.5 pr-3 text-zinc-300 whitespace-nowrap">{m.zone}</td>
-                    <td className="py-2.5 pr-3 text-white font-medium">{m.missionName}</td>
-                    <td className="py-2.5 pr-3 font-mono tabular-nums text-zinc-400">PL {m.powerLevel}</td>
-                    <td className="py-2.5 text-right font-mono tabular-nums text-zinc-200 whitespace-nowrap">
-                      +{m.vbucksReward} V-Bucks
-                    </td>
-                  </tr>
+      {/* INVENTORY — Max Armory Controls + Exclusives Grid */}
+      {tab === 'inventory' ? (
+        <div className="space-y-4 apple-fade-enter">
+          <StwMaxArmoryPanel />
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-[#F5F5F7]">
+                Special Editions
+              </h2>
+              <span className="text-[12px] tabular-nums text-[#8E8E93]">
+                {items.length.toLocaleString()} items
+              </span>
+            </div>
+
+            <AppleCategoryPills
+              items={EXCLUSIVE_CATEGORIES}
+              activeId={exclusiveCategory}
+              onSelect={setExclusiveCategory}
+            />
+
+            {loadingItems ? (
+              <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <div key={i} className="aspect-[3/4] rounded-xl bg-[#1C1C1E] animate-pulse" />
                 ))}
-              </tbody>
-            </table>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+                {items.map((item) => (
+                  <AppleItemCard
+                    key={item.id}
+                    name={item.name}
+                    subtitle={item.editionOrSource}
+                    rarity={item.rarity}
+                    iconFallback={
+                      item.category.includes('hero')
+                        ? 'shield'
+                        : item.category.includes('weapon')
+                          ? 'zap'
+                          : 'crown'
+                    }
+                    onClick={() => setSelectedExclusive(item)}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </div>
       ) : null}
+
+      {/* CHECKER — Full 9-Category STW Checker */}
+      {tab === 'checker' ? (
+        <AppleCheckerView scope="stw" />
+      ) : null}
+
+      {/* MISSIONS — Clean Grouped iOS List */}
+      {tab === 'missions' ? (
+        <div className="space-y-4 apple-fade-enter">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {zoneSummary.map(([zone, count]) => (
+              <div
+                key={zone}
+                className="rounded-2xl bg-[#1C1C1E] border border-white/[0.08] p-4"
+              >
+                <div className="text-[12px] text-[#8E8E93] truncate">{zone}</div>
+                <div className="mt-1 text-[20px] font-semibold tabular-nums text-[#F5F5F7]">
+                  {count}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-2xl bg-[#1C1C1E] border border-white/[0.08] overflow-hidden divide-y divide-white/[0.07]">
+            {stwMissions.map((m) => (
+              <button
+                key={m.missionName}
+                type="button"
+                onClick={() => setSelectedMission(m)}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#232326] transition-colors cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <div className="text-[14px] font-medium text-[#F5F5F7] truncate">
+                    {m.missionName}
+                  </div>
+                  <div className="mt-0.5 text-[12px] text-[#8E8E93] tabular-nums">
+                    {m.zone} · PL {m.powerLevel}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[13px] font-medium tabular-nums text-[#30D158]">
+                    +{m.vbucksReward} V-Bucks
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#636366]" />
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Exclusive Item Slide-Up Detail Sheet */}
+      <AppleDetailSheet
+        open={Boolean(selectedExclusive)}
+        onClose={() => setSelectedExclusive(null)}
+        title={selectedExclusive?.name || ''}
+        subtitle={selectedExclusive?.editionOrSource}
+        rarity={selectedExclusive?.rarity || 'legendary'}
+        iconFallback="shield"
+        rows={
+          selectedExclusive
+            ? [
+                {
+                  label: 'Rarity',
+                  value: selectedExclusive.rarity.charAt(0).toUpperCase() + selectedExclusive.rarity.slice(1),
+                  dotColor: rarityDotHex(selectedExclusive.rarity),
+                },
+                { label: 'Category', value: selectedExclusive.category },
+                { label: 'Source', value: selectedExclusive.editionOrSource },
+                { label: 'Profile', value: selectedExclusive.targetProfile },
+                { label: 'Template ID', value: selectedExclusive.templateId, mono: true },
+              ]
+            : []
+        }
+        copyJsonPayload={selectedExclusive || undefined}
+      />
+
+      {/* Mission Slide-Up Detail Sheet */}
+      <AppleDetailSheet
+        open={Boolean(selectedMission)}
+        onClose={() => setSelectedMission(null)}
+        title={selectedMission?.missionName || ''}
+        subtitle={selectedMission ? `${selectedMission.zone} · PL ${selectedMission.powerLevel}` : undefined}
+        rarity="rare"
+        iconFallback="grid"
+        rows={
+          selectedMission
+            ? [
+                { label: 'Zone', value: selectedMission.zone },
+                { label: 'Power Level', value: `PL ${selectedMission.powerLevel}` },
+                { label: 'Reward', value: `+${selectedMission.vbucksReward} V-Bucks` },
+              ]
+            : []
+        }
+      />
     </section>
   );
 }
