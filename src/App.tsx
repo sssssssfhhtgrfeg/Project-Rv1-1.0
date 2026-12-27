@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { isTrustedOAuthOrigin } from './lib/oauthOrigin';
 import { LockerCheckerPanel } from './components/LockerCheckerPanel';
+import { UnreleasedArchivePanel } from './components/UnreleasedArchivePanel';
 import { DataminerStudioPanel } from './components/DataminerStudioPanel';
 import { DevCommandCenter } from './components/DevCommandCenter';
 import { HybridDevHubPanel } from './components/HybridDevHubPanel';
@@ -625,7 +626,7 @@ export default function App() {
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
-  const [lockerSubTab, setLockerSubTab] = useState<'checker' | 'vault' | 'shop' | 'sprites'>('checker');
+  const [lockerSubTab, setLockerSubTab] = useState<'checker' | 'vault' | 'shop' | 'sprites' | 'unreleased'>('checker');
   const [githubRepo, setGithubRepo] = useState<string>(() => {
     try {
       return window.localStorage.getItem('projectr_github_repo') || '';
@@ -1897,7 +1898,7 @@ export default function App() {
                 </button>
               </div>
 
-              <AppleSegmentedControl<'checker' | 'vault' | 'shop' | 'sprites'>
+              <AppleSegmentedControl<'checker' | 'vault' | 'shop' | 'sprites' | 'unreleased'>
                 value={lockerSubTab}
                 onChange={setLockerSubTab}
                 options={[
@@ -1905,10 +1906,12 @@ export default function App() {
                   { id: 'vault', label: 'Vault' },
                   { id: 'shop', label: 'Shop' },
                   { id: 'sprites', label: 'Sprites' },
+                  { id: 'unreleased', label: 'Archive' },
                 ]}
               />
 
               {lockerSubTab === 'checker' ? <LockerCheckerPanel /> : null}
+              {lockerSubTab === 'unreleased' ? <UnreleasedArchivePanel /> : null}
 
               {lockerSubTab === 'vault' ? (
               <div className="space-y-5 apple-fade-enter">

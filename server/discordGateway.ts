@@ -69,6 +69,11 @@ import {
   ALL_28_CATEGORIES,
   queryLosslessChecker,
 } from './appleChecker.ts';
+import {
+  diffUnreleasedBuilds,
+  grantUnreleasedItemToSandbox,
+  queryUnreleasedCatalog,
+} from './unreleasedCatalog.ts';
 
 const DISCORD_GATEWAY_URL = 'wss://gateway.discord.gg/?v=10&encoding=json';
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
@@ -207,6 +212,9 @@ export function isMutatingAdminCommand(
     return true;
   }
   if (commandName === 'locker' && optStr(options, 'mode')) {
+    return true;
+  }
+  if (commandName === 'unreleased' && options.some((o) => o.name === 'grant')) {
     return true;
   }
   return false;
@@ -1149,6 +1157,85 @@ export function runCommandAgainstVault(
         color: COLOR_GREEN,
         footer,
         ephemeral: true,
+      };
+    }
+
+    case 'unreleased': {
+      const sub = options[0];
+      const subName = sub?.name || 'search';
+      const subOpts = sub?.options || options;
+
+      if (subName === 'grant') {
+        const user = (optStr(subOpts, 'user') || 'ProjectR_OfflineUser').trim();
+        const templateId = (optStr(subOpts, 'template_id') || '').trim();
+        if (!templateId) {
+          return {
+            title: 'Missing Template ID',
+            description: 'Provide a `template_id` or `all` to grant into the isolated Sandbox locker.',
+            color: COLOR_RED,
+            footer,
+            ephemeral: true,
+          };
+        }
+        try {
+          const res = grantUnreleasedItemToSandbox(user, templateId);
+          return {
+            title: `Sandbox Grant — ${user}`,
+            description: [
+              `**Granted:** \`${res.grantedCount.toLocaleString()}\` unreleased item(s) (**CleanAll unaffected**)`,
+              `**Locker Mode:** \`${res.lockerMode}\` · **XMPP Revision:** \`#${res.xmppEvent.profileRevision}\``,
+              `**Sample:** ${res.grantedSample.slice(0, 6).map((id) => `\`${id}\``).join(', ')}`,
+            ].join('\n'),
+            color: COLOR_GREEN,
+            footer,
+            ephemeral: true,
+          };
+        } catch (err) {
+          return {
+            title: 'Sandbox Grant Failed',
+            description: err instanceof Error ? err.message : 'Item not found in unreleased archive.',
+            color: COLOR_RED,
+            footer,
+            ephemeral: true,
+          };
+        }
+      }
+
+      if (subName === 'diff') {
+        const oldBuild = (optStr(subOpts, 'old_build') || '28.00').trim();
+        const newBuild = (optStr(subOpts, 'new_build') || '44.10').trim();
+        const diff = diffUnreleasedBuilds(oldBuild, newBuild);
+        const addedLines = diff.added
+          .slice(0, 10)
+          .map((it) => `• **${it.name}** (\`${it.templateId}\`) — ${it.releaseStatus}`);
+        return {
+          title: `Unreleased Diff: ${diff.oldBuild} → ${diff.newBuild}`,
+          description: [
+            `**Added:** \`${diff.addedCount.toLocaleString()}\` · **Removed:** \`${diff.removedCount.toLocaleString()}\` · **Retained:** \`${diff.retainedCount.toLocaleString()}\``,
+            '',
+            ...(addedLines.length > 0 ? addedLines : ['_No new unreleased entries matched that range._']),
+          ].join('\n'),
+          color: COLOR_GOLD,
+          footer,
+        };
+      }
+
+      const q = (optStr(subOpts, 'query') || '').trim();
+      const status = optStr(subOpts, 'status');
+      const category = optStr(subOpts, 'category');
+      const result = queryUnreleasedCatalog({ q, status, category, page: 1, limit: 12 });
+      const rows = result.items.map(
+        (it) => `• **${it.name}** (\`${it.templateId}\`) — \`${it.releaseStatus}\` · ${it.chapterEraLabel}`,
+      );
+      return {
+        title: `Unreleased Archive Search (${result.total.toLocaleString()} matches)`,
+        description: [
+          `**Query:** \`${q || 'all'}\`${status ? ` · **Status:** \`${status}\`` : ''}${category ? ` · **Category:** \`${category}\`` : ''}`,
+          '',
+          ...(rows.length > 0 ? rows : ['_No matching unreleased, TBD, or scrapped items._']),
+        ].join('\n'),
+        color: COLOR_GOLD,
+        footer,
       };
     }
 

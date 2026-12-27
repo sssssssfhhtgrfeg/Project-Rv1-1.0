@@ -4,7 +4,11 @@ import path from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
 import { getVault } from './vaultStore.ts';
 import { evaluatePurgeCandidate } from './releasePurge.ts';
-import { isPinkPlaceholderIconBuffer, isPlaceholderIconUrl } from './phIconDetector.ts';
+import {
+  isGreenEmPlaceholderIconBuffer,
+  isPinkPlaceholderIconBuffer,
+  isPlaceholderIconUrl,
+} from './phIconDetector.ts';
 import { getVerifiedReleasedStwCatalog } from './stwCrossEraMax.ts';
 
 export type CheckerViewMode = 'summary' | 'full' | 'exclusives' | 'stw';
@@ -936,7 +940,9 @@ async function loadStrictPngTileIcon(id: string, tileSize: number): Promise<Buff
     const raw = fs.readFileSync(diskPath);
     // Strict PNG magic bytes check (never feed webp/avif/svg)
     if (raw.length < 24 || !raw.subarray(0, 8).equals(PNG_MAGIC)) return null;
-    if (await isPinkPlaceholderIconBuffer(raw)) return null;
+    if ((await isPinkPlaceholderIconBuffer(raw)) || (await isGreenEmPlaceholderIconBuffer(raw))) {
+      return null;
+    }
     return await sharp(raw).resize(tileSize, tileSize, { fit: 'cover' }).png().toBuffer();
   } catch {
     return null;

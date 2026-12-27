@@ -3,7 +3,7 @@ import path from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
 import { getVault } from './vaultStore.ts';
 import { evaluatePurgeCandidate } from './releasePurge.ts';
-import { isPinkPlaceholderIconBuffer } from './phIconDetector.ts';
+import { isGreenEmPlaceholderIconBuffer, isPinkPlaceholderIconBuffer } from './phIconDetector.ts';
 import { getVerifiedReleasedStwCatalog, type StwMaxEntry } from './stwCrossEraMax.ts';
 
 export type LosslessGroup = 'locker' | 'stw';
@@ -419,7 +419,9 @@ function buildAllRecordsForAccount(): CheckerItemRecord[] {
     const isMax = Boolean(vault.stwMaxApplied || isUnlockAll);
 
     uniqueRecords.set(key, {
-      id: entry.baseArchetypeId,
+      id: entry.supportsCrystalOreSplit
+        ? `${entry.baseArchetypeId}:${entry.evolutionPath}`
+        : entry.baseArchetypeId,
       template_id: entry.schematicTemplateId,
       normalized_asset_id: normalizeStwAssetId(entry.schematicTemplateId),
       name: entry.displayName,
@@ -690,7 +692,9 @@ async function readStrictCachedPng(id: string, size: number): Promise<Buffer | n
   try {
     const raw = fs.readFileSync(full);
     if (raw.length < 24 || !raw.subarray(0, 8).equals(PNG_MAGIC)) return null;
-    if (await isPinkPlaceholderIconBuffer(raw)) return null;
+    if ((await isPinkPlaceholderIconBuffer(raw)) || (await isGreenEmPlaceholderIconBuffer(raw))) {
+      return null;
+    }
     return await sharp(raw).resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
   } catch {
     return null;

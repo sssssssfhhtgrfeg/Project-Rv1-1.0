@@ -1142,7 +1142,7 @@ export const CURATED_PRESETS: Record<string, CuratedLockerPreset> = {
       'AthenaDance:EID_TakeTheL',
       'AthenaToy:Toy_GolfBall_Gold',
       'AthenaSpray:Spray_ChalkOutline',
-      'AthenaEmoji:Emoji_GG',
+      'AthenaEmoji:Emoji_S11_SlurpGG',
       'AthenaToy:Toy_FlyingDisc_Gold',
     ],
     bannerIcon: 'HomebaseBannerIcon:Banner_Founder_Ultimate',

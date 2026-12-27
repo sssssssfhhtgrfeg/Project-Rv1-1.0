@@ -9,7 +9,11 @@ import {
   getFortniteGgNumericId,
   LEGACY_ID_ALIASES,
 } from './fortniteAssets.ts';
-import { isPinkPlaceholderIconBuffer, isPlaceholderIconUrl } from './phIconDetector.ts';
+import {
+  isGreenEmPlaceholderIconBuffer,
+  isPinkPlaceholderIconBuffer,
+  isPlaceholderIconUrl,
+} from './phIconDetector.ts';
 import {
   evaluatePurgeCandidate,
   sanitizeCosmeticVariants,
@@ -2358,7 +2362,10 @@ async function fetchAndCacheIcon(
     try {
       const buf = fs.readFileSync(filePath);
       if (buf.length > 64) {
-        if (await isPinkPlaceholderIconBuffer(buf)) {
+        if (
+          (await isPinkPlaceholderIconBuffer(buf)) ||
+          (await isGreenEmPlaceholderIconBuffer(buf))
+        ) {
           phRejectedBrIds.add(keyLow);
           try {
             fs.unlinkSync(filePath);
@@ -2405,7 +2412,10 @@ async function fetchAndCacheIcon(
       if (!resp.ok) continue;
       const arr = Buffer.from(await resp.arrayBuffer());
       if (arr.length < 128) continue;
-      if (await isPinkPlaceholderIconBuffer(arr)) {
+      if (
+        (await isPinkPlaceholderIconBuffer(arr)) ||
+        (await isGreenEmPlaceholderIconBuffer(arr))
+      ) {
         sawPh = true;
         continue;
       }
@@ -2497,72 +2507,84 @@ function tileChromeSvg(
   hasIcon: boolean,
   palette: { bgInner: string; bgOuter: string; bar: string },
 ): string {
-  const rx = size >= 72 ? 8 : size >= 44 ? 5 : 4;
-  const borderColor = entry.isExclusiveHighlight ? '#f5c542' : palette.bar;
-  const borderWidth = entry.isExclusiveHighlight ? (size >= 64 ? 2.5 : 1.5) : 1;
+  const rx = size >= 84 ? 12 : size >= 56 ? 9 : size >= 40 ? 7 : 5;
+  const strokeColor = entry.isExclusiveHighlight
+    ? 'rgba(245,197,66,0.52)'
+    : 'rgba(255,255,255,0.08)';
+  const strokeWidth = entry.isExclusiveHighlight && size >= 64 ? 1.25 : 0.75;
 
   if (size < 44) {
-    const barH = 3;
-    const monoFs = Math.max(10, Math.round(size * 0.34));
+    const monoFs = Math.max(9, Math.round(size * 0.3));
     const fallbackMonogram = hasIcon
       ? ''
-      : `<text x="${x + size / 2}" y="${y + size / 2 + 2}" text-anchor="middle" fill="rgba(255,255,255,0.32)" font-family="sans-serif" font-size="${monoFs}" font-weight="900">${escapeXml(
+      : `<text x="${x + size / 2}" y="${y + size / 2 + 3}" text-anchor="middle" fill="rgba(245,245,247,0.32)" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="${monoFs}" font-weight="600">${escapeXml(
           entry.meta.name.slice(0, 2).toUpperCase(),
         )}</text>`;
-    return `<g>${fallbackMonogram}<rect x="${x}" y="${y + size - barH}" width="${size}" height="${barH}" fill="${palette.bar}"/>${
-      entry.isExclusiveHighlight
-        ? `<circle cx="${x + 5}" cy="${y + 5}" r="3" fill="#f5c542"/>`
-        : ''
-    }<rect x="${x + 0.5}" y="${y + 0.5}" width="${size - 1}" height="${size - 1}" rx="${rx}" fill="none" stroke="${borderColor}" stroke-opacity="${entry.isExclusiveHighlight ? '0.95' : '0.45'}" stroke-width="${borderWidth}"/></g>`;
+    return `<g>${fallbackMonogram}<circle cx="${x + 5.5}" cy="${y + 5.5}" r="${
+      entry.isExclusiveHighlight ? 2.6 : 2
+    }" fill="${entry.isExclusiveHighlight ? '#F5C542' : palette.bar}" fill-opacity="0.92"/><rect x="${
+      x + 0.5
+    }" y="${y + 0.5}" width="${size - 1}" height="${size - 1}" rx="${rx}" fill="none" stroke="${strokeColor}" stroke-width="${strokeWidth}"/></g>`;
   }
 
   const compact = size < 84;
-  const scrimH = compact ? Math.max(14, Math.round(size * 0.25)) : 32;
-  const barH = compact ? 3 : 4;
-  const maxChars = size >= 140 ? 18 : size >= 104 ? 15 : size >= 72 ? 12 : 9;
-  const nameText = truncateText(entry.meta.name.toUpperCase(), maxChars);
+  const scrimH = compact ? Math.max(16, Math.round(size * 0.25)) : 28;
+  const maxChars = size >= 140 ? 18 : size >= 104 ? 14 : size >= 76 ? 11 : 8;
+  const nameText = truncateText(entry.meta.name, maxChars);
   const fontSize = compact
-    ? Math.max(6.5, Math.min(9.5, size * 0.13))
+    ? Math.max(7, Math.min(9.5, size * 0.12))
     : nameText.length > 15
-      ? 10
-      : nameText.length > 12
-        ? 11
-        : 12;
-  const textY = compact ? y + size - barH - 3.5 : y + size - 13;
+      ? 9.5
+      : 10.5;
+  const dotR = compact ? 2.2 : 2.8;
+  const textPadLeft = compact ? 6 : 8;
+  const dotCx = x + textPadLeft + dotR;
+  const dotCy = compact ? y + size - scrimH / 2 + 0.5 : y + size - 13;
+  const textX = dotCx + dotR + (compact ? 3.5 : 5);
+  const textY = compact ? y + size - scrimH / 2 + 3.2 : y + size - 9.5;
 
-  const badgeText =
-    size >= 90
+  const topRightText =
+    size >= 100
       ? entry.unlockedStyles > 1
-        ? `✦ ${entry.unlockedStyles}`
+        ? `${entry.unlockedStyles} styles`
         : entry.meta.priceVbucks > 0
-          ? `${entry.meta.priceVbucks} V`
+          ? `${entry.meta.priceVbucks.toLocaleString()}`
           : ''
       : '';
-  const topLeftTag =
-    size >= 84 && entry.isExclusiveHighlight ? entry.meta.ogReason || 'OG' : '';
+  const pillW = topRightText ? Math.max(30, topRightText.length * 5.2 + 12) : 0;
 
-  const monoFs = Math.max(14, Math.round(size * 0.26));
+  const monoFs = Math.max(12, Math.round(size * 0.24));
   const fallbackMonogram = hasIcon
     ? ''
-    : `<text x="${x + size / 2}" y="${y + size / 2 - (compact ? 2 : 4)}" text-anchor="middle" fill="rgba(255,255,255,0.24)" font-family="sans-serif" font-size="${monoFs}" font-weight="900">${escapeXml(
+    : `<text x="${x + size / 2}" y="${y + size / 2 - 4}" text-anchor="middle" fill="rgba(245,245,247,0.22)" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="${monoFs}" font-weight="600">${escapeXml(
         entry.meta.name.slice(0, 2).toUpperCase(),
       )}</text>`;
 
-  return `<g>${
-    entry.isExclusiveHighlight && !compact
-      ? `<rect x="${x - 2}" y="${y - 2}" width="${size + 4}" height="${size + 4}" rx="${rx + 2}" fill="none" stroke="rgba(245,197,66,0.45)" stroke-width="2.5"/>`
+  return `<g>${fallbackMonogram}<rect x="${x + 1}" y="${y + size - scrimH}" width="${
+    size - 2
+  }" height="${scrimH - 1}" rx="${Math.max(4, rx - 2)}" fill="rgba(11,11,13,0.78)"/><circle cx="${dotCx}" cy="${dotCy}" r="${dotR}" fill="${
+    entry.isExclusiveHighlight ? '#F5C542' : palette.bar
+  }"/><text x="${textX}" y="${textY}" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="${fontSize}" font-weight="600">${escapeXml(
+    nameText,
+  )}</text>${
+    entry.isExclusiveHighlight && size >= 64
+      ? `<circle cx="${x + 8}" cy="${y + 8}" r="${
+          compact ? 3 : 3.5
+        }" fill="#F5C542" stroke="rgba(11,11,13,0.7)" stroke-width="1"/>`
       : ''
-  }${fallbackMonogram}<rect x="${x}" y="${y + size - scrimH}" width="${size}" height="${scrimH}" rx="2" fill="rgba(9,13,22,0.82)"/><rect x="${x}" y="${y + size - barH}" width="${size}" height="${barH}" fill="${palette.bar}"/><text x="${x + size / 2}" y="${textY}" text-anchor="middle" fill="#f8fafc" font-family="sans-serif" font-size="${fontSize}" font-weight="800" letter-spacing="0.1">${escapeXml(nameText)}</text>${
-    topLeftTag
-      ? `<rect x="${x + 5}" y="${y + 5}" width="${Math.max(34, Math.min(size - 12, topLeftTag.length * 6.5 + 14))}" height="16" rx="4" fill="#f5c542"/><text x="${x + 5 + Math.max(34, Math.min(size - 12, topLeftTag.length * 6.5 + 14)) / 2}" y="${y + 16}" text-anchor="middle" fill="#0d1117" font-family="sans-serif" font-size="8.5" font-weight="900">★ ${escapeXml(truncateText(topLeftTag, 11))}</text>`
-      : entry.isExclusiveHighlight
-        ? `<circle cx="${x + 7}" cy="${y + 7}" r="4" fill="#f5c542"/>`
-        : ''
   }${
-    badgeText
-      ? `<rect x="${x + size - Math.max(38, badgeText.length * 6.2 + 10) - 5}" y="${y + 5}" width="${Math.max(38, badgeText.length * 6.2 + 10)}" height="16" rx="4" fill="rgba(13,17,23,0.86)" stroke="rgba(255,255,255,0.16)" stroke-width="1"/><text x="${x + size - Math.max(38, badgeText.length * 6.2 + 10) / 2 - 5}" y="${y + 16}" text-anchor="middle" fill="${entry.unlockedStyles > 1 ? '#38bdf8' : '#fcd34d'}" font-family="sans-serif" font-size="9" font-weight="800">${escapeXml(badgeText)}</text>`
+    topRightText
+      ? `<rect x="${x + size - pillW - 6}" y="${y + 6}" width="${pillW}" height="15" rx="7.5" fill="rgba(11,11,13,0.76)" stroke="rgba(255,255,255,0.12)" stroke-width="0.75"/><text x="${
+          x + size - pillW / 2 - 6
+        }" y="${y + 16.5}" text-anchor="middle" fill="${
+          entry.unlockedStyles > 1 ? '#0A84FF' : '#E5E5EA'
+        }" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="8" font-weight="600">${escapeXml(
+          topRightText,
+        )}</text>`
       : ''
-  }<rect x="${x + 0.5}" y="${y + 0.5}" width="${size - 1}" height="${size - 1}" rx="${rx}" fill="none" stroke="${borderColor}" stroke-opacity="${entry.isExclusiveHighlight ? '0.95' : '0.45'}" stroke-width="${borderWidth}"/></g>`;
+  }<rect x="${x + 0.5}" y="${y + 0.5}" width="${size - 1}" height="${
+    size - 1
+  }" rx="${rx}" fill="none" stroke="${strokeColor}" stroke-width="${strokeWidth}"/></g>`;
 }
 
 export async function renderLockerCollage(req: LockerRenderRequest): Promise<LockerRenderResult> {
@@ -2574,7 +2596,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
   const sortMode: LockerSortMode = req.sort || 'rarity';
   const exclusivesOnly = Boolean(req.exclusivesOnly || categoryFilter === 'exclusives');
   const footerText =
-    req.footerText?.trim() || 'Generated by Project R • Fortnite.gg Style • Official Fortnite PNGs';
+    req.footerText?.trim() || 'Project R · Official Fortnite PNGs';
 
   const index = await getCosmeticIndex(false);
 
@@ -3071,9 +3093,9 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
   });
   const canvasH = Math.max(460, cursorY + FOOTER_H);
 
-  // Build SVG background, header, section labels, and shared rarity gradients
-  const bgTop = theme === 'fortnite_gg' ? '#101827' : '#0d1117';
-  const bgBottom = theme === 'fortnite_gg' ? '#0b0f19' : '#151b26';
+  // Build Apple HIG minimalist SVG canvas, header card, stat chips, and section dividers
+  const bgTop = '#0B0B0D';
+  const bgBottom = '#0B0B0D';
   const displayName = truncateText(
     (req.displayNameOverride || imported.displayName || 'ProjectRPlayer').trim(),
     28,
@@ -3093,16 +3115,21 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     const px = PADDING + 22 + c * (pw + pillGap);
     const py = pillGridStartY + r * (pillH + pillGap);
     const countStr = p.count.toLocaleString();
-    const fsCount = countStr.length >= 6 ? 13 : countStr.length >= 5 ? 14.5 : 16.5;
+    const fsCount = countStr.length >= 6 ? 12.5 : countStr.length >= 5 ? 14 : 15.5;
+    const titleLabel = p.label
+      .toLowerCase()
+      .replace(/\b\w/g, (ch) => ch.toUpperCase())
+      .replace('Lego', 'LEGO');
     pillSvgs.push(`
-      <rect x="${px}" y="${py}" width="${pw}" height="${pillH}" rx="7" fill="rgba(2,6,23,0.78)" stroke="rgba(148,163,184,0.22)" stroke-width="1"/>
-      <text x="${px + pw / 2}" y="${py + 21}" text-anchor="middle" fill="${p.count > 0 ? p.color : '#475569'}" font-family="sans-serif" font-size="${fsCount}" font-weight="900">${countStr}</text>
-      <text x="${px + pw / 2}" y="${py + 35}" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="8" font-weight="700" letter-spacing="0.4">${p.label}</text>
+      <rect x="${px}" y="${py}" width="${pw}" height="${pillH}" rx="10" fill="#2C2C2E" fill-opacity="0.72" stroke="rgba(255,255,255,0.06)" stroke-width="0.75"/>
+      <text x="${px + pw / 2}" y="${py + 21}" text-anchor="middle" fill="${p.count > 0 ? '#F5F5F7' : '#636366'}" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="${fsCount}" font-weight="600">${countStr}</text>
+      <circle cx="${px + 9}" cy="${py + 34}" r="2.2" fill="${p.count > 0 ? p.color : '#636366'}" fill-opacity="0.85"/>
+      <text x="${px + pw / 2 + 2}" y="${py + 36}" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="8" font-weight="500">${titleLabel}</text>
     `);
   });
 
   const statsLineText = vaultForStats
-    ? `SEASON ${vaultForStats.buildVersion}  •  ${vaultForStats.vbucks.toLocaleString()} V-BUCKS BAL  •  ${vaultForStats.stats.wins.toLocaleString()} WINS  •  ${vaultForStats.stats.eliminations.toLocaleString()} ELIMS  •  ${vaultForStats.stats.matchesPlayed.toLocaleString()} MATCHES  •  STW PL ${vaultForStats.stwPowerLevel}  •  ${vaultForStats.victoryCrowns ?? 0} CROWNS  •  ${(vaultForStats.rankedRank || 'Unranked').toUpperCase()}  •  PEELY ${vaultForStats.solidGoldPeelyPercent}%  •  8-BALL ${vaultForStats.scratched8BallPercent}%`
+    ? `Season ${vaultForStats.buildVersion}  ·  ${vaultForStats.vbucks.toLocaleString()} V-Bucks  ·  ${vaultForStats.stats.wins.toLocaleString()} Wins  ·  ${vaultForStats.stats.eliminations.toLocaleString()} Elims  ·  STW PL ${vaultForStats.stwPowerLevel}  ·  ${vaultForStats.victoryCrowns ?? 0} Crowns  ·  ${vaultForStats.rankedRank || 'Unranked'}`
     : '';
 
   const baseSvg = `<svg width="${canvasW}" height="${canvasH}" xmlns="http://www.w3.org/2000/svg">
@@ -3111,39 +3138,33 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
         <stop offset="0%" stop-color="${bgTop}"/>
         <stop offset="100%" stop-color="${bgBottom}"/>
       </linearGradient>
-      <pattern id="gridPat" width="32" height="32" patternUnits="userSpaceOnUse">
-        <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(255,255,255,0.025)" stroke-width="1"/>
-      </pattern>
     </defs>
     <rect width="${canvasW}" height="${canvasH}" fill="url(#canvasBg)"/>
-    <rect width="${canvasW}" height="${canvasH}" fill="url(#gridPat)"/>
-    <rect x="${PADDING}" y="18" width="${canvasW - PADDING * 2}" height="${headerBoxH}" rx="12" fill="rgba(15,23,42,0.92)" stroke="rgba(148,163,184,0.24)" stroke-width="1.2"/>
-    <rect x="${PADDING}" y="18" width="6" height="${headerBoxH}" rx="3" fill="${theme === 'ak47' ? '#f5c542' : '#38bdf8'}"/>
-    <text x="${PADDING + 22}" y="53" fill="#f8fafc" font-family="sans-serif" font-size="28" font-weight="900" letter-spacing="0.6">${escapeXml(displayName.toUpperCase())}</text>
-    <text x="${canvasW - PADDING - 22}" y="50" text-anchor="end" fill="#e2e8f0" font-family="sans-serif" font-size="13" font-weight="800">LVL ${imported.accountLevel.toLocaleString()}  •  ${totalValueVbucks.toLocaleString()} V-BUCKS VALUE  •  ★ ${battleStars.toLocaleString()} STARS</text>
-    <text x="${PADDING + 22}" y="77" fill="#94a3b8" font-family="sans-serif" font-size="11" font-weight="700">${escapeXml(sourceLabel.toUpperCase())}  •  ${theme === 'ak47' ? 'AK47 (1:1)' : 'FORTNITE.GG GRID'}  •  ${escapeXml(seasonLabel.toUpperCase())}  •  ALL ${cleanAllEntries.length.toLocaleString()} ITEMS  •  TILE ${TILE_SIZE}px  •  SORT: ${sortMode.toUpperCase()}</text>
-    ${statsLineText ? `<text x="${PADDING + 22}" y="99" fill="#38bdf8" font-family="sans-serif" font-size="10.5" font-weight="800" letter-spacing="0.2">${escapeXml(statsLineText)}</text>` : ''}
+    <rect x="${PADDING}" y="18" width="${canvasW - PADDING * 2}" height="${headerBoxH}" rx="18" fill="#1C1C1E" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+    <text x="${PADDING + 22}" y="53" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="27" font-weight="600" letter-spacing="-0.4">${escapeXml(displayName)}</text>
+    <text x="${canvasW - PADDING - 22}" y="50" text-anchor="end" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="13" font-weight="600">Level ${imported.accountLevel.toLocaleString()}  ·  ${totalValueVbucks.toLocaleString()} V-Bucks Value  ·  ${battleStars.toLocaleString()} Stars</text>
+    <text x="${PADDING + 22}" y="77" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="11.5" font-weight="500">${escapeXml(sourceLabel)}  ·  ${theme === 'ak47' ? 'Classic Card' : 'Clean Grid'}  ·  ${escapeXml(seasonLabel)}  ·  ${cleanAllEntries.length.toLocaleString()} items</text>
+    ${statsLineText ? `<text x="${PADDING + 22}" y="99" fill="#0A84FF" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="11" font-weight="500">${escapeXml(statsLineText)}</text>` : ''}
     ${pillSvgs.join('')}
     ${sectionLayouts
       .map(
         (sec) => `
-      <rect x="${PADDING}" y="${sec.y + 8}" width="4" height="22" rx="2" fill="${sec.accent}"/>
-      <text x="${PADDING + 14}" y="${sec.y + 25}" fill="#f8fafc" font-family="sans-serif" font-size="19" font-weight="900" letter-spacing="0.6">${escapeXml(sec.title.toUpperCase())}</text>
-      <text x="${PADDING + 14 + sec.title.length * 11.6 + 22}" y="${sec.y + 24}" fill="#94a3b8" font-family="sans-serif" font-size="13" font-weight="700">${sec.totalCount.toLocaleString()} ITEMS</text>
-      <line x1="${PADDING}" y1="${sec.y + 34}" x2="${canvasW - PADDING}" y2="${sec.y + 34}" stroke="rgba(148,163,184,0.16)" stroke-width="1"/>
+      <text x="${PADDING}" y="${sec.y + 24}" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="17" font-weight="600" letter-spacing="-0.2">${escapeXml(sec.title)}</text>
+      <text x="${canvasW - PADDING}" y="${sec.y + 24}" text-anchor="end" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="12" font-weight="500">${sec.totalCount.toLocaleString()} items</text>
+      <line x1="${PADDING}" y1="${sec.y + 34}" x2="${canvasW - PADDING}" y2="${sec.y + 34}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
     `,
       )
       .join('')}
-    <line x1="${PADDING}" y1="${canvasH - FOOTER_H + 4}" x2="${canvasW - PADDING}" y2="${canvasH - FOOTER_H + 4}" stroke="rgba(148,163,184,0.18)" stroke-width="1"/>
-    <text x="${PADDING}" y="${canvasH - 20}" fill="#94a3b8" font-family="sans-serif" font-size="12" font-weight="700">${escapeXml(footerText)}</text>
-    <text x="${canvasW - PADDING}" y="${canvasH - 20}" text-anchor="end" fill="#64748b" font-family="sans-serif" font-size="11" font-weight="600">${renderedEntries.length.toLocaleString()} TILES / ${cleanAllEntries.length.toLocaleString()} UNIQUE OWNED${unreleasedExcluded + phExcludedCount > 0 ? ` (${(unreleasedExcluded + phExcludedCount).toLocaleString()} UNRELEASED/PH EXCLUDED)` : ''} • ${canvasW}×${canvasH}px</text>
+    <line x1="${PADDING}" y1="${canvasH - FOOTER_H + 4}" x2="${canvasW - PADDING}" y2="${canvasH - FOOTER_H + 4}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+    <text x="${PADDING}" y="${canvasH - 20}" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="11.5" font-weight="500">${escapeXml(footerText)}</text>
+    <text x="${canvasW - PADDING}" y="${canvasH - 20}" text-anchor="end" fill="#636366" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="11" font-weight="500">${renderedEntries.length.toLocaleString()} shown  ·  ${cleanAllEntries.length.toLocaleString()} owned  ·  ${canvasW}×${canvasH}</text>
   </svg>`;
 
-  // Pre-build shared rarity gradients & resized PNG icon cache (deduplicated per cosmetic ID!)
+  // Pre-build shared subtle dark-mode card gradients (deduplicated per cosmetic ID)
   const sharedPaletteDefs = Object.entries(RARITY_PALETTE)
     .map(
       ([k, p]) =>
-        `<radialGradient id="rg_${k}" cx="50%" cy="42%" r="68%"><stop offset="0%" stop-color="${p.bgInner}"/><stop offset="100%" stop-color="${p.bgOuter}"/></radialGradient>`,
+        `<radialGradient id="rg_${k}" cx="50%" cy="38%" r="72%"><stop offset="0%" stop-color="${p.bgInner}" stop-opacity="0.45"/><stop offset="100%" stop-color="#1C1C1E"/></radialGradient>`,
     )
     .join('');
 
@@ -3178,7 +3199,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
       width: canvasW,
       height: canvasH,
       channels: 4,
-      background: { r: 13, g: 17, b: 23, alpha: 1 },
+      background: { r: 11, g: 11, b: 13, alpha: 1 },
     },
     limitInputPixels: false,
   })
@@ -3187,7 +3208,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     .toBuffer();
 
   // Render each section in horizontal row-bands so giant full-vault / all-season grids stay fast & well within librsvg/libvips bounds
-  const rx = TILE_SIZE >= 72 ? 8 : TILE_SIZE >= 44 ? 5 : 4;
+  const rx = TILE_SIZE >= 84 ? 12 : TILE_SIZE >= 56 ? 9 : TILE_SIZE >= 40 ? 7 : 5;
   const maxBandRows = Math.max(1, Math.floor(600 / cols));
 
   for (const sec of sectionLayouts) {

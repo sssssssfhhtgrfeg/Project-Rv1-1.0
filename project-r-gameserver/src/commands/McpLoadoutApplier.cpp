@@ -233,6 +233,32 @@ std::string SafeFallbackForSlot(const std::string& slot) {
     return "AthenaCharacter:CID_028_Athena_Commando_F";
 }
 
+bool McpLoadoutApplier::IsSandboxAllowedAsset(const std::string& template_id) {
+    const std::string lower = ToLowerAscii(template_id);
+    if (lower.empty()) return false;
+    // Allow raw unreleased, NPC, TBD, cinematic, Kicks, Sidekick, and custom variant defs
+    // strictly inside explicit Sandbox mode — CleanAll remains blocked by IsPurgedTemplateId.
+    const char* sandbox_tokens[] = {
+        "cid_npc_", "cid_tbd_", "cid_boss_", "_cine", "cinematic",
+        "character_", "shoes_", "cosmeticshoes:", "cosmeticcompanion:",
+        "companion_", "sidekick_", "eid_", "pickaxe_", "glider_",
+        "wrap_", "backpack_", "bid_", "sparkssong:", "sparks_",
+    };
+    for (const char* tok : sandbox_tokens) {
+        if (lower.find(tok) != std::string::npos) return true;
+    }
+    return false;
+}
+
+std::string McpLoadoutApplier::SafeDisplayLabel(const std::string& template_id,
+                                                const std::string& maybe_display_name) {
+    const std::string clean = TrimAscii(maybe_display_name);
+    if (!clean.empty() && ToLowerAscii(clean) != "null" && ToLowerAscii(clean) != "none") {
+        return clean;
+    }
+    return ExtractBareTemplateId(template_id);
+}
+
 std::string McpLoadoutApplier::NormalizeCosmeticSlot(const std::string& raw_slot) {
     const std::string low = ToLowerAscii(TrimAscii(raw_slot));
     if (low == "character" || low == "skin" || low == "outfit") return "Character";
@@ -404,10 +430,12 @@ CosmeticSwapResult McpLoadoutApplier::ApplySlotAndSync(const std::string& accoun
                                                        const std::string& cosmetic_query,
                                                        const std::string& build_version,
                                                        const std::string& variant,
-                                                       uint32_t slot_index) {
+                                                       uint32_t slot_index,
+                                                       bool allow_sandbox_unreleased) {
     CosmeticSwapResult res{};
     const std::string norm_slot = NormalizeCosmeticSlot(slot);
     res.slot = norm_slot;
+    res.sandbox_unreleased_allowed = allow_sandbox_unreleased;
 
     std::string resolved = ResolveCosmeticTemplateId(norm_slot, cosmetic_query);
     if (resolved.empty() || !IsSafeIdentifier(resolved, 128)) {
@@ -416,7 +444,14 @@ CosmeticSwapResult McpLoadoutApplier::ApplySlotAndSync(const std::string& accoun
         return res;
     }
     if (IsPurgedTemplateId(resolved)) {
-        resolved = SafeFallbackForSlot(norm_slot);
+        if (allow_sandbox_unreleased && IsSandboxAllowedAsset(resolved)) {
+            // Preserve the raw sandbox templateId even when DisplayName/SmallPreviewImage are null.
+            res.used_null_metadata_fallback = true;
+            const std::string safe_label = SafeDisplayLabel(resolved, "");
+            (void)safe_label;
+        } else {
+            resolved = SafeFallbackForSlot(norm_slot);
+        }
     }
     res.resolved_template_id = resolved;
 
@@ -455,15 +490,19 @@ CosmeticSwapResult McpLoadoutApplier::ApplySlotAndSync(const std::string& accoun
             << "\"slot\":\"" << EscapeJson(norm_slot) << "\","
             << "\"cosmetic\":\"" << EscapeJson(resolved) << "\","
             << "\"slot_index\":" << slot_index;
-    if (!variant.empty()) {
+    if (!variant.empty() && IsSafeIdentifier(variant, 96)) {
         payload << ",\"variant\":\"" << EscapeJson(variant) << "\"";
+    }
+    if (allow_sandbox_unreleased) {
+        payload << ",\"sandbox_unreleased\":true";
     }
     payload << "}";
 
     std::string resp_body;
     res.synced_backend = PostBackendJson("/api/projectr/locker/equip", payload.str(), &resp_body);
     res.ok = true;
-    res.message = "Equipped " + resolved + " to " + norm_slot +
+    res.message = "Equipped " + SafeDisplayLabel(resolved, "") + " to " + norm_slot +
+                  (res.used_null_metadata_fallback ? " (sandbox null-safe)" : "") +
                   (res.synced_backend ? " (synced to backend)" : " (applied in-match)");
     return res;
 }

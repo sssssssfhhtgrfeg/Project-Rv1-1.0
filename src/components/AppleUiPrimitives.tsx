@@ -282,9 +282,9 @@ export function AppleBentoCategoryCard({
 
       {thumbnails.length > 0 ? (
         <div className="grid grid-cols-4 gap-1.5 pt-0.5">
-          {thumbnails.slice(0, 4).map((t) => (
+          {thumbnails.slice(0, 4).map((t, idx) => (
             <div
-              key={t.id}
+              key={`${t.id}-${idx}`}
               className="aspect-square rounded-lg bg-[#2C2C2E]/70 flex items-center justify-center overflow-hidden p-1"
             >
               {t.icon_url ? (

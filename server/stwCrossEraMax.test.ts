@@ -17,11 +17,13 @@ import {
 } from './stwCrossEraMax.ts';
 import { getVault } from './vaultStore.ts';
 
-test('isPlaceholderIconUrl rejects known PH / placeholder asset tokens', () => {
+test('isPlaceholderIconUrl rejects known PH / EM placeholder asset tokens', () => {
   assert.equal(isPlaceholderIconUrl('https://fortnite-api.com/images/T_Placeholder_Item.png'), true);
   assert.equal(isPlaceholderIconUrl('T_Icon_PH_Test.png'), true);
   assert.equal(isPlaceholderIconUrl('https://example.com/missing_icon.png'), true);
   assert.equal(isPlaceholderIconUrl('WID_Assault_Auto_PH_01'), true);
+  assert.equal(isPlaceholderIconUrl('AthenaEmoji:Emoji_100APlus'), true);
+  assert.equal(isPlaceholderIconUrl('https://fortnite-api.com/images/cosmetics/br/emoji_gg/icon.png'), true);
   assert.equal(isPlaceholderIconUrl('https://fortnite-api.com/images/cosmetics/br/cid_028_athena_commando_f/icon.png'), false);
 });
 

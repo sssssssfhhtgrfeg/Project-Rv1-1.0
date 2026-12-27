@@ -62,6 +62,15 @@ import {
   type StwTheme,
 } from './server/stwLockerChecker.ts';
 import {
+  diffUnreleasedBuilds,
+  equipUnreleasedSandboxItem,
+  getUnreleasedItemByTemplateId,
+  getUnreleasedSummary,
+  queryUnreleasedCatalog,
+  setUnreleasedSandboxMode,
+  triggerUnreleasedCatalogSync,
+} from './server/unreleasedCatalog.ts';
+import {
   buildFullCheckerReport,
   deleteCheckerAccount,
   listPublicAccounts,
@@ -1202,6 +1211,55 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
       },
     ],
   },
+  {
+    name: 'unreleased',
+    description: 'Search, diff, or sandbox-grant unreleased, TBD, NPC/boss, and scrapped cosmetics',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/unreleased search query:NPC status:DEV_NPC_BOSS_ONLY',
+    options: [
+      {
+        name: 'search',
+        description: 'Search unreleased, TBD, NPC/boss, or scrapped archive entries',
+        type: 1,
+        options: [
+          { name: 'query', description: 'Search name, templateId, or season', type: 3, required: true },
+          {
+            name: 'status',
+            description: 'Release status bucket filter',
+            type: 3,
+            required: false,
+            choices: [
+              { name: 'Encrypted Pak', value: 'UNRELEASED_ENCRYPTED' },
+              { name: 'Decrypted Leak', value: 'UNRELEASED_DECRYPTED' },
+              { name: 'TBD & Test', value: 'TBD_PLACEHOLDER' },
+              { name: 'NPC / Boss / Cine', value: 'DEV_NPC_BOSS_ONLY' },
+              { name: 'Scrapped', value: 'SCRAPPED_REMOVED' },
+            ],
+          },
+          { name: 'category', description: 'Cosmetic category (Outfits, Emotes, Pickaxes, etc.)', type: 3, required: false },
+        ],
+      },
+      {
+        name: 'grant',
+        description: 'Grant one unreleased item or all sandbox items to an account (isolated from CleanAll)',
+        type: 1,
+        options: [
+          { name: 'user', description: 'Target account ID or display name', type: 3, required: true },
+          { name: 'template_id', description: 'Template ID or "all"', type: 3, required: true },
+        ],
+      },
+      {
+        name: 'diff',
+        description: 'Compare unreleased archive entries between two build versions',
+        type: 1,
+        options: [
+          { name: 'old_build', description: 'Starting build version (e.g. 28.00)', type: 3, required: true },
+          { name: 'new_build', description: 'Target build version (e.g. 44.10)', type: 3, required: true },
+        ],
+      },
+    ],
+  },
 ];
 
 function readProjectRTomlClientId(): string {
@@ -1270,7 +1328,7 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.method === 'GET' && req.path.startsWith('/api/downloads/')) return true;
   if (req.method === 'GET' && req.path.startsWith('/auth/callback')) return true;
   if (req.path.startsWith('/api/vault')) return true;
-  if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/checker') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
+  if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/checker') || req.path.startsWith('/api/catalog/unreleased') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
   if (req.path.startsWith('/api/projectr')) return true;
   if (req.path.startsWith('/api/voice/')) return true;
   if (req.path.startsWith('/api/dataminer')) return true;
@@ -2107,6 +2165,105 @@ app.get('/api/checker/:accountId', (req, res) => {
     res.json({ ok: true, ...data });
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Checker query failed.' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Unreleased, TBD, Scrapped & Dev-Only Catalog Archive (Isolated Sandbox)
+// ---------------------------------------------------------------------------
+
+app.get('/api/catalog/unreleased/summary', (req, res) => {
+  try {
+    const accountId = typeof req.query['account_id'] === 'string' ? req.query['account_id'].trim() : 'ProjectR_OfflineUser';
+    res.json({ ok: true, ...getUnreleasedSummary(accountId) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to load summary.' });
+  }
+});
+
+app.get('/api/catalog/unreleased/diff', (req, res) => {
+  try {
+    const oldBuild = typeof req.query['old_build'] === 'string' ? req.query['old_build'] : '28.00';
+    const newBuild = typeof req.query['new_build'] === 'string' ? req.query['new_build'] : '44.10';
+    res.json({ ok: true, ...diffUnreleasedBuilds(oldBuild, newBuild) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Diff failed.' });
+  }
+});
+
+app.post('/api/catalog/unreleased/sync', (_req, res) => {
+  try {
+    res.json({ ok: true, ...triggerUnreleasedCatalogSync() });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Sync failed.' });
+  }
+});
+
+app.post('/api/catalog/unreleased/sandbox-mode', (req, res) => {
+  try {
+    const raw = typeof req.body?.mode === 'string' ? req.body.mode : 'clean';
+    const mode = raw === 'unreleased_all' ? 'unreleased_all' : 'clean';
+    const state = setUnreleasedSandboxMode(mode);
+    res.json({
+      ok: true,
+      lockerMode: state.lockerMode,
+      isolatedFromCleanAll: true,
+      profileRevision: state.profileRevision,
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to toggle sandbox mode.' });
+  }
+});
+
+app.post('/api/catalog/unreleased/equip', (req, res) => {
+  try {
+    const templateId = typeof req.body?.templateId === 'string' ? req.body.templateId.trim() : '';
+    if (!templateId) {
+      res.status(400).json({ ok: false, error: 'templateId is required.' });
+      return;
+    }
+    const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId.trim() : 'ProjectR_OfflineUser';
+    const variantTag = typeof req.body?.variantTag === 'string' ? req.body.variantTag.trim() : null;
+    res.json(equipUnreleasedSandboxItem({ accountId, templateId, variantTag }));
+  } catch (err) {
+    res.status(404).json({ ok: false, error: err instanceof Error ? err.message : 'Equip failed.' });
+  }
+});
+
+app.get('/api/catalog/unreleased', (req, res) => {
+  try {
+    const parseBool = (val: unknown): boolean | undefined => {
+      if (val === 'true' || val === '1') return true;
+      if (val === 'false' || val === '0') return false;
+      return undefined;
+    };
+    const result = queryUnreleasedCatalog({
+      status: typeof req.query['status'] === 'string' ? req.query['status'] : undefined,
+      category: typeof req.query['category'] === 'string' ? req.query['category'] : undefined,
+      chapterEra: typeof req.query['chapter_era'] === 'string' ? req.query['chapter_era'] : undefined,
+      buildVersion: typeof req.query['build_version'] === 'string' ? req.query['build_version'] : undefined,
+      hasIcon: parseBool(req.query['has_icon']),
+      hasVariants: parseBool(req.query['has_variants']),
+      q: typeof req.query['q'] === 'string' ? req.query['q'] : undefined,
+      page: typeof req.query['page'] === 'string' ? Number(req.query['page']) : 1,
+      limit: typeof req.query['limit'] === 'string' ? Number(req.query['limit']) : 48,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Catalog query failed.' });
+  }
+});
+
+app.get('/api/catalog/unreleased/:template_id', (req, res) => {
+  try {
+    const item = getUnreleasedItemByTemplateId(req.params.template_id);
+    if (!item) {
+      res.status(404).json({ ok: false, error: 'Unreleased template not found.' });
+      return;
+    }
+    res.json({ ok: true, item });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Lookup failed.' });
   }
 });
 

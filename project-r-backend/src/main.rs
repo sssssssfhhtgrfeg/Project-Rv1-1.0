@@ -1,4 +1,7 @@
 mod catalog;
+#[path = "catalog/unreleased_sync.rs"]
+#[allow(dead_code)]
+mod unreleased_sync;
 mod db;
 mod legacy_importer;
 mod lobby_bot;
