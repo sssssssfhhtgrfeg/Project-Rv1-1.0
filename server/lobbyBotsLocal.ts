@@ -1309,6 +1309,30 @@ function partyAction(botId: string, actionRaw: string, target?: string | null, a
   throw badRequest(`Unknown party action '${action}'. Use ready, unready, leave, promote, kick or join.`);
 }
 
+function friendsAction(botId: string, actionRaw: string, target?: string | null) {
+  const data = loadStore();
+  const bot = findBot(botId);
+  const action = String(actionRaw || '').trim().toLowerCase();
+  const targetAcc = (target || '').trim();
+  if (!targetAcc) throw badRequest('Target account is required for friend action.');
+  const list = data.friends[botId] || [];
+  let note: string;
+  if (action === 'add' || action === 'accept') {
+    if (!list.some((f) => f.toLowerCase() === targetAcc.toLowerCase())) {
+      list.push(targetAcc);
+    }
+    data.friends[botId] = list;
+    note = `${bot.displayName} added friend ${targetAcc}.`;
+  } else if (action === 'remove' || action === 'decline') {
+    data.friends[botId] = list.filter((f) => f.toLowerCase() !== targetAcc.toLowerCase());
+    note = `${bot.displayName} removed friend ${targetAcc}.`;
+  } else {
+    throw badRequest(`Unknown friend action '${action}'. Use add or remove.`);
+  }
+  pushActivity(note);
+  return { ok: true, detail: note, snapshot: snapshotJson() };
+}
+
 function onFriendRequest(botId: string, fromAccount: string, fromName?: string | null) {
   const from = fromAccount.trim();
   if (!from || !isSafeToken(from)) throw badRequest('fromAccount is invalid.');
@@ -1707,6 +1731,10 @@ async function localDispatch(method: string, suffix: string, body: unknown): Pro
     const target = fieldOf(payload, ['target', 'targetAccountId', 'target_account_id']);
     const actor = fieldOf(payload, ['actor', 'actorAccountId', 'actor_account_id', 'from']);
     return partyAction(botId, String(payload['action'] ?? ''), target, actor);
+  }
+  if (parts.length === 3 && M === 'POST' && action === 'friends' && parts[2] === 'action') {
+    const target = fieldOf(payload, ['target', 'targetAccountId', 'target_account_id', 'account', 'friend']);
+    return friendsAction(botId, String(payload['action'] ?? ''), target);
   }
   throw notFound('Unknown lobby-bot route.');
 }

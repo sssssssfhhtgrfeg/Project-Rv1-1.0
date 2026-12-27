@@ -274,6 +274,9 @@ export const LobbyBotManagerPanel: React.FC = () => {
   const [lastReply, setLastReply] = useState<string | null>(null);
   const [eventFrom, setEventFrom] = useState('local_player');
   const [kickTarget, setKickTarget] = useState('');
+  const [friendAddInput, setFriendAddInput] = useState('');
+
+
 
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -450,6 +453,22 @@ export const LobbyBotManagerPanel: React.FC = () => {
   const applySnapshotFrom = (data: MutationResponse) => {
     if (data.snapshot) setSnapshot(data.snapshot);
   };
+
+  const handleFriendAction = useCallback(
+    (action: 'add' | 'remove', target: string) => {
+      if (!active) return;
+      void mutate('friends', async () => {
+        const data = await api<MutationResponse>(`/${active.id}/friends/action`, {
+          method: 'POST',
+          body: JSON.stringify({ action, target }),
+        });
+        applySnapshotFrom(data);
+        if (data.detail) flashNotice(data.detail);
+        if (action === 'add') setFriendAddInput('');
+      });
+    },
+    [active, mutate, flashNotice],
+  );
 
   // ------- Spawn / lifecycle -------
 
@@ -1265,7 +1284,7 @@ export const LobbyBotManagerPanel: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 xl:grid-cols-3 gap-2">
                   <div className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/50 p-2.5 space-y-1.5">
                     <div className="text-[10px] uppercase tracking-wider text-[#636366]">
                       Party roster ({partyCount})
@@ -1284,6 +1303,46 @@ export const LobbyBotManagerPanel: React.FC = () => {
                             <span className={member.ready ? 'text-lime-300' : 'text-[#636366]'}>
                               {member.ready ? 'ready' : 'idle'}
                             </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/50 p-2.5 space-y-2">
+                    <div className="text-[10px] uppercase tracking-wider text-[#636366]">
+                      Friends roster ({(active.friends || []).length})
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <input
+                        value={friendAddInput}
+                        onChange={(e) => setFriendAddInput(e.target.value)}
+                        placeholder="friend account/name"
+                        className="flex-1 px-2 py-1 rounded border border-white/[0.08] bg-[#2C2C2E]/60 text-[11px] text-white placeholder:text-zinc-600"
+                      />
+                      <button
+                        type="button"
+                        disabled={!friendAddInput.trim()}
+                        onClick={() => handleFriendAction('add', friendAddInput.trim())}
+                        className="px-2 py-1 rounded border border-[#30D158]/35 bg-[#30D158]/15 hover:bg-[#30D158]/25 text-[#30D158] text-[11px] font-medium"
+                      >
+                        Add
+                      </button>
+                    </div>
+                    {(active.friends || []).length === 0 ? (
+                      <div className="text-[11px] text-[#636366]">No friends added yet.</div>
+                    ) : (
+                      <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
+                        {(active.friends || []).map((friend) => (
+                          <div key={friend} className="flex items-center justify-between gap-2 text-[11px] bg-[#1C1C1E]/60 px-2 py-1 rounded">
+                            <span className="text-[#F5F5F7] truncate">{friend}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleFriendAction('remove', friend)}
+                              className="text-red-300 hover:text-red-200 text-[10px]"
+                            >
+                              Remove
+                            </button>
                           </div>
                         ))}
                       </div>
