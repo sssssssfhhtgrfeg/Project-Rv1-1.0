@@ -17,11 +17,13 @@ import {
 } from './stwCrossEraMax.ts';
 import { getVault } from './vaultStore.ts';
 
-test('isPlaceholderIconUrl rejects known PH / placeholder asset tokens', () => {
+test('isPlaceholderIconUrl rejects known PH / EM placeholder asset tokens', () => {
   assert.equal(isPlaceholderIconUrl('https://fortnite-api.com/images/T_Placeholder_Item.png'), true);
   assert.equal(isPlaceholderIconUrl('T_Icon_PH_Test.png'), true);
   assert.equal(isPlaceholderIconUrl('https://example.com/missing_icon.png'), true);
   assert.equal(isPlaceholderIconUrl('WID_Assault_Auto_PH_01'), true);
+  assert.equal(isPlaceholderIconUrl('AthenaEmoji:Emoji_100APlus'), true);
+  assert.equal(isPlaceholderIconUrl('https://fortnite-api.com/images/cosmetics/br/emoji_gg/icon.png'), true);
   assert.equal(isPlaceholderIconUrl('https://fortnite-api.com/images/cosmetics/br/cid_028_athena_commando_f/icon.png'), false);
 });
 
@@ -57,19 +59,24 @@ test('isPinkPlaceholderIconBuffer detects synthetic hot-pink PH placeholder and 
   assert.equal(await isPinkPlaceholderIconBuffer(shadedBuf), false);
 });
 
-test('STW catalog hygiene: zero TBD, PH, dev, NPC, unreleased, or duplicate canonical keys', () => {
+test('STW catalog hygiene: zero TBD, PH, dev, NPC, unreleased, T6/Honey, or duplicate canonical keys and real icons', () => {
   const raw = getVerifiedReleasedStwCatalog();
   const filtered = filterAndDedupeStwCatalog(raw, 99_999_999, true);
-  assert.ok(filtered.length > 0);
+  assert.ok(filtered.length > 1000, `Expected full released STW catalog (>1000 items), got ${filtered.length}`);
   const seenKeys = new Set<string>();
-  const forbidden = ['tbd', 'placeholder', 'dev_', 'test_', 'npc_', 'boss_', 'husk_', 'mistmonster_', 't_icon_ph', '_ph_', 'missing_icon'];
+  const seenArchetypes = new Set<string>();
+  const forbidden = ['tbd', 'placeholder', 'dev_', 'test_', 'npc_', 'boss_', 'husk_', 'mistmonster_', 't_icon_ph', '_ph_', 'missing_icon', '_t06'];
   for (const item of filtered) {
     assert.equal(item.retailReleased, true);
     assert.ok(item.displayName.trim().length > 0);
+    assert.notEqual(item.displayName.trim().toLowerCase(), 'honey');
+    assert.ok(item.iconUrl && item.iconUrl.toLowerCase().includes('.png'), `Missing PNG iconUrl for ${item.schematicTemplateId}: ${item.iconUrl}`);
     const haystack = `${item.schematicTemplateId} ${item.assetPath} ${item.displayName}`.toLowerCase();
     for (const bad of forbidden) {
       assert.equal(haystack.includes(bad), false, `Forbidden token "${bad}" leaked in ${item.schematicTemplateId}`);
     }
+    assert.equal(seenArchetypes.has(item.baseArchetypeId), false, `Duplicate STW archetype detected (expected 1 of each): ${item.baseArchetypeId}`);
+    seenArchetypes.add(item.baseArchetypeId);
     const key = `${item.itemType}:${item.baseArchetypeId}:${item.tier}:${item.evolutionPath}:${item.rarity}`;
     assert.equal(seenKeys.has(key), false, `Duplicate canonical key detected: ${key}`);
     seenKeys.add(key);

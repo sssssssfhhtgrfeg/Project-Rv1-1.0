@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import type express from 'express';
+import { evaluatePurgeCandidate } from './releasePurge.ts';
 
 export interface DataminedAssetEntry {
   id: string;
@@ -189,8 +190,30 @@ function loadCurrentDiff(hw: ReturnType<typeof getHardwareProfile>): NewSeasonDi
           total_indexed: typeof parsed.total_indexed === 'number' ? parsed.total_indexed : 0,
           locked_containers_count:
             typeof parsed.locked_containers_count === 'number' ? parsed.locked_containers_count : 0,
-          added_cosmetics: parsed.added_cosmetics,
-          added_weapons: parsed.added_weapons,
+          added_cosmetics: parsed.added_cosmetics.filter(
+            (c) =>
+              !c.is_encrypted &&
+              !evaluatePurgeCandidate({
+                id: c.id,
+                templateId: c.id,
+                name: c.name,
+                assetPath: c.class_path,
+                isEncrypted: c.is_encrypted,
+                categoryHint: 'br',
+              }).purged,
+          ),
+          added_weapons: parsed.added_weapons.filter(
+            (w) =>
+              !w.is_encrypted &&
+              !evaluatePurgeCandidate({
+                id: w.id,
+                templateId: w.id,
+                name: w.name,
+                assetPath: w.class_path,
+                isEncrypted: w.is_encrypted,
+                categoryHint: 'stw',
+              }).purged,
+          ),
           added_events: Array.isArray(parsed.added_events) ? parsed.added_events : [],
         };
       }

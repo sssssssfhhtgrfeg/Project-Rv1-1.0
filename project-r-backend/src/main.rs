@@ -1,8 +1,12 @@
 mod catalog;
+#[path = "catalog/unreleased_sync.rs"]
+#[allow(dead_code)]
+mod unreleased_sync;
 mod db;
 mod fngg;
 mod legacy_importer;
 mod lobby_bot;
+mod locker_checker;
 mod mcp;
 mod portal_sync;
 mod security;

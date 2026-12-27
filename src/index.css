@@ -1,14 +1,170 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, SFMono-Regular, monospace;
+}
+
+:root {
+  --bg: #0b0b0d;
+  --panel: #1c1c1e;
+  --panel-2: #2c2c2e;
+  --panel-3: #3a3a3c;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --text: #f5f5f7;
+  --muted: #8e8e93;
+  --dim: #636366;
+  --accent: #0a84ff;
+  --accent-2: #64d2ff;
+  --gold: #ffd60a;
+  --green: #30d158;
+  --orange: #ff9f0a;
+  --purple: #bf5af2;
+  --red: #ff453a;
+  color-scheme: dark;
 }
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+  }
   body {
     font-family: var(--font-sans);
-    background-color: #000000;
-    color: #ffffff;
+    background-color: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+  button,
+  a {
+    outline-color: var(--accent);
+  }
+}
+
+.pr-topbar {
+  background: rgba(28, 28, 30, 0.8);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.pr-hero-scrim {
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(10, 132, 255, 0.18), transparent 56%),
+    linear-gradient(180deg, rgba(11, 11, 13, 0.5) 0%, rgba(11, 11, 13, 0.18) 38%, rgba(11, 11, 13, 0.96) 100%);
+}
+
+.pr-hero-title {
+  background: linear-gradient(180deg, #ffffff 30%, #a6c4e0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.pr-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.24);
+}
+
+.pr-show-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  transition: transform 200ms cubic-bezier(0.25, 0.1, 0.25, 1), background-color 200ms ease, border-color 200ms ease;
+}
+
+.pr-show-card:hover {
+  transform: translateY(-1px);
+  background: #232326;
+  border-color: var(--line-strong);
+}
+
+.pr-rarity-legendary {
+  background:
+    radial-gradient(circle at 50% 38%, rgba(255, 159, 10, 0.16), transparent 68%),
+    #1c1c1e;
+}
+
+.pr-rarity-epic {
+  background:
+    radial-gradient(circle at 50% 38%, rgba(191, 90, 242, 0.16), transparent 68%),
+    #1c1c1e;
+}
+
+.pr-rarity-rare {
+  background:
+    radial-gradient(circle at 50% 38%, rgba(10, 132, 255, 0.16), transparent 68%),
+    #1c1c1e;
+}
+
+.pr-rarity-dark {
+  background:
+    radial-gradient(circle at 50% 38%, rgba(255, 255, 255, 0.08), transparent 68%),
+    #1c1c1e;
+}
+
+.pr-pedestal {
+  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.09) 0%, rgba(44, 44, 46, 0.35) 60%, rgba(28, 28, 30, 0) 100%);
+}
+
+.pr-drawer {
+  background: rgba(28, 28, 30, 0.96);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.apple-sheet-enter {
+  animation: appleSheetUp 220ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+}
+
+.apple-fade-enter {
+  animation: appleFadeIn 200ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+}
+
+@keyframes appleSheetUp {
+  from {
+    opacity: 0.4;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes appleFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .pr-show-card,
+  .apple-sheet-enter,
+  .apple-fade-enter {
+    transition: none;
+    animation: none;
   }
 }

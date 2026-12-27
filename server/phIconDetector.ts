@@ -1,4 +1,74 @@
+import crypto from 'node:crypto';
 import sharp from 'sharp';
+
+/**
+ * Known Epic Games placeholder Emoticon ("EM") green-diamond asset IDs whose
+ * icon resolves to the exact green diamond "EM" placeholder texture
+ * (sha256: c09bfefae99ec36c75fb5c9e0522a4b820ff23a2aa3cf989b6b43203857619d0).
+ */
+export const EM_PLACEHOLDER_ITEM_IDS = new Set<string>([
+  'emoji_100aplus',
+  'emoji_dealwithit',
+  'emoji_explosion',
+  'emoji_foamfinger',
+  'emoji_gg',
+  'emoji_headshot',
+  'emoji_rekt',
+  'emoji_rock',
+]);
+
+const EM_PLACEHOLDER_SHA256 =
+  'c09bfefae99ec36c75fb5c9e0522a4b820ff23a2aa3cf989b6b43203857619d0';
+
+export function isEmPlaceholderItemId(urlOrId: string | null | undefined): boolean {
+  if (!urlOrId) return false;
+  const s = urlOrId.trim().toLowerCase();
+  if (!s) return false;
+  const afterColon = s.includes(':') ? s.split(':').pop() || s : s;
+  if (EM_PLACEHOLDER_ITEM_IDS.has(afterColon)) return true;
+  for (const id of EM_PLACEHOLDER_ITEM_IDS) {
+    if (s.includes(`/br/${id}/`) || s.includes(`/${id}.png`) || s.endsWith(`/${id}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function hasPhMarker(value: string | null | undefined): boolean {
+  if (!value) return false;
+  const s = String(value).trim();
+  if (!s) return false;
+  return (
+    /\[ph\]/i.test(s) ||
+    /\bph\b/i.test(s) ||
+    /(?:^|[/:_.\-])ph(?:[/:_.\-]|$)/i.test(s) ||
+    /t_icon_ph/i.test(s)
+  );
+}
+
+export function isPhPlaceholderEntry(entry: {
+  id?: string | null;
+  templateId?: string | null;
+  name?: string | null;
+  description?: string | null;
+  iconUrl?: string | null;
+  fallbackIconUrl?: string | null;
+  assetPath?: string | null;
+}): boolean {
+  return (
+    hasPhMarker(entry.id) ||
+    hasPhMarker(entry.templateId) ||
+    hasPhMarker(entry.name) ||
+    hasPhMarker(entry.description) ||
+    hasPhMarker(entry.iconUrl) ||
+    hasPhMarker(entry.fallbackIconUrl) ||
+    hasPhMarker(entry.assetPath) ||
+    isPlaceholderIconUrl(entry.iconUrl) ||
+    isPlaceholderIconUrl(entry.fallbackIconUrl) ||
+    isEmPlaceholderItemId(entry.id) ||
+    isEmPlaceholderItemId(entry.templateId)
+  );
+}
 
 /**
  * URL / asset-path / template-ID check for Epic Games placeholder ("PH") icons.
@@ -18,6 +88,7 @@ export function isPlaceholderIconUrl(urlOrId: string | null | undefined): boolea
     s.includes('tempicon') ||
     s.includes('temp_icon') ||
     s.includes('t_icon_ph') ||
+    isEmPlaceholderItemId(s) ||
     /(^|[/_\-.])ph([/_\-.]|$)/i.test(s)
   );
 }
@@ -152,6 +223,91 @@ export async function isPinkPlaceholderIconBuffer(buf: Buffer): Promise<boolean>
     }
 
     return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Detects Epic Games' green diamond "EM" placeholder emoticon icon either by
+ * exact SHA-256 fingerprint or by its flat lime-green diamond + crisp black
+ * center lettering silhouette.
+ */
+export async function isGreenEmPlaceholderIconBuffer(buf: Buffer): Promise<boolean> {
+  if (!buf || buf.length < 32) return false;
+  const hash = crypto.createHash('sha256').update(buf).digest('hex');
+  if (hash === EM_PLACEHOLDER_SHA256) return true;
+  try {
+    const { data, info } = await sharp(buf, { limitInputPixels: false })
+      .resize(48, 48, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    const w = info.width;
+    const h = info.height;
+    let opaque = 0;
+    let green = 0;
+    let black = 0;
+    let cornerOpaque = 0;
+    let cornerTotal = 0;
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let sumR2 = 0;
+    let sumG2 = 0;
+    let sumB2 = 0;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const a = data[idx + 3];
+        const isCorner = (x < 8 || x >= w - 8) && (y < 8 || y >= h - 8);
+        if (isCorner) {
+          cornerTotal += 1;
+          if (a >= 180) cornerOpaque += 1;
+        }
+        if (a < 180) continue;
+        opaque += 1;
+        if (g >= 160 && g - r >= 40 && g - b >= 30) {
+          green += 1;
+          sumR += r;
+          sumG += g;
+          sumB += b;
+          sumR2 += r * r;
+          sumG2 += g * g;
+          sumB2 += b * b;
+        } else if (r <= 45 && g <= 45 && b <= 45) {
+          black += 1;
+        }
+      }
+    }
+
+    if (opaque < 300 || green < 200) return false;
+    const greenRatio = green / opaque;
+    const blackRatio = black / opaque;
+    const cornerAlphaRatio = cornerTotal > 0 ? cornerOpaque / cornerTotal : 1;
+    const mR = sumR / green;
+    const mG = sumG / green;
+    const mB = sumB / green;
+    const stdDev = Math.sqrt(
+      (Math.max(0, sumR2 / green - mR * mR) +
+        Math.max(0, sumG2 / green - mG * mG) +
+        Math.max(0, sumB2 / green - mB * mB)) /
+        3,
+    );
+
+    return (
+      cornerAlphaRatio <= 0.08 &&
+      greenRatio >= 0.55 &&
+      blackRatio >= 0.14 &&
+      blackRatio <= 0.36 &&
+      greenRatio + blackRatio >= 0.85 &&
+      stdDev <= 18
+    );
   } catch {
     return false;
   }

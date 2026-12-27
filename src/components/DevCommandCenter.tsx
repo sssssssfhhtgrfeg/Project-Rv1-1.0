@@ -227,57 +227,57 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
         href={ONLINE_SITE_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="rounded-lg border border-zinc-800 bg-zinc-950 p-4 hover:border-cyan-500/50 transition-colors flex flex-col gap-1"
+        className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4 hover:border-white/[0.2] hover:bg-[#2C2C2E]/50 transition-colors flex flex-col gap-1"
       >
         <div className="flex items-center justify-between text-sm font-semibold text-white">
-          <span>Multiplayer Site</span>
-          <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
+          <span>Online Site</span>
+          <ExternalLink className="w-3.5 h-3.5 text-[#8E8E93]" />
         </div>
-        <div className="text-[11px] font-mono text-cyan-400 truncate">
+        <div className="text-[11px] font-mono text-[#0A84FF] truncate">
           sssssssfhhtgrfeg.github.io/Project-Rv1-1.0
         </div>
-        <div className="text-xs text-zinc-400 mt-1">Private LAN multiplayer site (host, join, session builder, bots)</div>
+        <div className="text-xs text-[#8E8E93] mt-1">Online Multiplayer portal (squads, parties, shared hubs)</div>
       </a>
       <a
         href="/offline/"
-        className="rounded-lg border border-zinc-800 bg-zinc-950 p-4 hover:border-emerald-500/50 transition-colors flex flex-col gap-1"
+        className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4 hover:border-white/[0.2] hover:bg-[#2C2C2E]/50 transition-colors flex flex-col gap-1"
       >
         <div className="flex items-center justify-between text-sm font-semibold text-white">
           <span>Offline Standalone Site</span>
-          <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
+          <ExternalLink className="w-3.5 h-3.5 text-[#8E8E93]" />
         </div>
         <div className="text-[11px] font-mono text-emerald-400 truncate">
           /offline/ (Single-Player)
         </div>
-        <div className="text-xs text-zinc-400 mt-1">Offline solo companion &amp; local command reference</div>
+        <div className="text-xs text-[#8E8E93] mt-1">Offline solo companion &amp; local command reference</div>
       </a>
       <a
         href={GITHUB_REPO_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="rounded-lg border border-zinc-800 bg-zinc-950 p-4 hover:border-zinc-600 transition-colors flex flex-col gap-1"
+        className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4 hover:border-zinc-600 transition-colors flex flex-col gap-1"
       >
         <div className="flex items-center justify-between text-sm font-semibold text-white">
           <span>GitHub Repository</span>
-          <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
+          <ExternalLink className="w-3.5 h-3.5 text-[#8E8E93]" />
         </div>
-        <div className="text-[11px] font-mono text-zinc-400 truncate">
+        <div className="text-[11px] font-mono text-[#8E8E93] truncate">
           github.com/sssssssfhhtgrfeg/Project-Rv1-1.0
         </div>
-        <div className="text-xs text-zinc-400 mt-1">Source, CI builds &amp; release installers</div>
+        <div className="text-xs text-[#8E8E93] mt-1">Source, CI builds &amp; release installers</div>
       </a>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-black text-white">
-      <header className="sticky top-0 z-20 border-b border-zinc-800 bg-black/90 backdrop-blur-md">
+    <div className="min-h-screen bg-[#0B0B0D] text-[#F5F5F7]">
+      <header className="sticky top-0 z-20 border-b border-white/[0.08] bg-[#1C1C1E]/80 backdrop-blur-[20px]">
         <div className="max-w-6xl mx-auto px-5 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Shield className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="font-semibold text-sm truncate">Project R — Private Dev Console</span>
+            <Shield className="w-4 h-4 text-[#30D158] shrink-0" />
+            <span className="font-semibold text-sm truncate">Project R — Dev Console</span>
             {overview && (
-              <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-[10px] font-mono uppercase text-emerald-300">
+              <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-lg bg-[#30D158]/15 text-[10px] font-semibold text-[#30D158]">
                 {overview.owner.role} Verified
               </span>
             )}
@@ -286,7 +286,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             {status?.connected && status.user ? (
               <>
-                <span className="hidden sm:inline text-xs text-zinc-400 font-mono">
+                <span className="hidden sm:inline text-xs text-[#8E8E93] font-mono">
                   @{status.user.username}
                 </span>
                 <button
@@ -295,7 +295,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                     onRefreshAuth();
                     void loadOverview();
                   }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-zinc-800 bg-zinc-950 hover:bg-zinc-900 text-xs text-zinc-200"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-white/[0.08] bg-[#1C1C1E] hover:bg-[#2C2C2E] text-xs text-[#F5F5F7]"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
                   Refresh
@@ -303,7 +303,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                 <button
                   type="button"
                   onClick={onDisconnect}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-zinc-800 bg-zinc-950 hover:bg-zinc-900 text-xs text-zinc-200"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-white/[0.08] bg-[#1C1C1E] hover:bg-[#2C2C2E] text-xs text-[#F5F5F7]"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Disconnect
@@ -314,7 +314,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                 type="button"
                 onClick={onConnectDiscord}
                 disabled={connecting}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-white hover:bg-zinc-200 disabled:opacity-50 text-xs font-semibold text-black"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 text-xs font-semibold text-black"
               >
                 <Link2 className="w-3.5 h-3.5" />
                 {connecting ? 'Connecting...' : 'Connect Discord'}
@@ -330,13 +330,13 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h1 className="text-lg font-semibold text-white">Combined Hub (Online + Offline)</h1>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-[#8E8E93]">
                 Private workspace combining both sites. Not listed on GitHub or linked from the public Online/Offline sites.
               </p>
             </div>
             <a
               href="/"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-800 bg-zinc-950 hover:bg-zinc-900 text-xs font-medium text-zinc-200"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/[0.08] bg-[#1C1C1E] hover:bg-[#2C2C2E] text-xs font-medium text-[#F5F5F7]"
             >
               Open Full Combined App →
             </a>
@@ -346,13 +346,13 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
 
         {/* Gate 1: Not Connected to Discord */}
         {!status?.connected && (
-          <section className="rounded-xl border border-zinc-800 bg-zinc-950 p-8 text-center space-y-4">
-            <div className="mx-auto w-11 h-11 rounded-full border border-zinc-700 bg-zinc-900 flex items-center justify-center">
-              <Lock className="w-5 h-5 text-zinc-300" />
+          <section className="rounded-xl border border-white/[0.08] bg-[#1C1C1E] p-8 text-center space-y-4">
+            <div className="mx-auto w-11 h-11 rounded-full border border-white/[0.12] bg-[#2C2C2E] flex items-center justify-center">
+              <Lock className="w-5 h-5 text-[#E5E5EA]" />
             </div>
             <div className="space-y-1.5 max-w-md mx-auto">
               <h2 className="text-base font-semibold text-white">Admin &amp; Dev Tools Locked</h2>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-[#8E8E93]">
                 Connect your Discord account to verify ownership and unlock dev commands, shop lockouts, vault controls,
                 calendar overrides, and keyring management.
               </p>
@@ -361,7 +361,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
               type="button"
               onClick={onConnectDiscord}
               disabled={connecting}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-white hover:bg-zinc-200 disabled:opacity-50 text-xs font-semibold text-black"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 text-xs font-semibold text-black"
             >
               <Link2 className="w-4 h-4" />
               {connecting ? 'Connecting Discord...' : 'Connect Discord to Unlock'}
@@ -371,28 +371,28 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
 
         {/* Gate 2: Connected, Not Authorized / Owner Not Configured */}
         {status?.connected && !overview && (
-          <section className="rounded-xl border border-amber-800/60 bg-amber-950/20 p-6 space-y-4">
+          <section className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 p-6 space-y-4">
             <div className="flex items-start gap-3">
-              <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+              <ShieldAlert className="w-5 h-5 text-[#0A84FF] shrink-0 mt-0.5" />
               <div className="space-y-2">
-                <h2 className="text-sm font-semibold text-amber-200">
+                <h2 className="text-sm font-semibold text-[#E5E5EA]">
                   {ownerConfigured ? 'Access Denied — Owner Account Required' : 'One-Time Owner Setup Required'}
                 </h2>
-                <p className="text-xs text-zinc-300">
+                <p className="text-xs text-[#E5E5EA]">
                   {loading
                     ? 'Verifying Discord ownership on the server...'
                     : accessError || 'This account is not listed in DISCORD_OWNER_ID.'}
                 </p>
                 {yourDiscordId && (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <span className="text-xs text-zinc-400">Your verified Discord ID:</span>
-                    <code className="px-2 py-1 rounded bg-black border border-zinc-700 text-xs font-mono text-cyan-300">
+                    <span className="text-xs text-[#8E8E93]">Your verified Discord ID:</span>
+                    <code className="px-2 py-1 rounded bg-[#2C2C2E]/60 border border-white/[0.12] text-xs font-mono text-[#64D2FF]">
                       {yourDiscordId}
                     </code>
                     <button
                       type="button"
                       onClick={() => handleCopyId(yourDiscordId)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-[11px] text-zinc-200"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[11px] text-[#F5F5F7]"
                     >
                       {copiedId ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                       {copiedId ? 'Copied' : 'Copy'}
@@ -400,8 +400,8 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                   </div>
                 )}
                 {!ownerConfigured && (
-                  <p className="text-[11px] text-zinc-400">
-                    Set <code className="text-zinc-200">DISCORD_OWNER_ID=&quot;{yourDiscordId || 'YOUR_ID'}&quot;</code>{' '}
+                  <p className="text-[11px] text-[#8E8E93]">
+                    Set <code className="text-[#F5F5F7]">DISCORD_OWNER_ID=&quot;{yourDiscordId || 'YOUR_ID'}&quot;</code>{' '}
                     in your private server environment (never commit it), then restart or refresh.
                   </p>
                 )}
@@ -416,9 +416,9 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
             {feedback && (
               <div
                 role="status"
-                className={`rounded-lg border px-4 py-3 text-xs font-medium ${
+                className={`rounded-2xl border px-4 py-3 text-xs font-medium ${
                   feedback.ok
-                    ? 'border-emerald-700/60 bg-emerald-950/40 text-emerald-200'
+                    ? 'border-[#30D158]/25 bg-[#30D158]/10 text-[#30D158]'
                     : 'border-red-800/60 bg-red-950/40 text-red-200'
                 }`}
               >
@@ -428,41 +428,41 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
 
             {/* Quick Stats */}
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
-                <div className="text-[11px] text-zinc-400">V-Bucks Balance</div>
+              <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4">
+                <div className="text-[11px] text-[#8E8E93]">V-Bucks Balance</div>
                 <div className="text-xl font-bold font-mono text-white mt-1">
                   {overview.vaultSummary.vbucks.toLocaleString()}
                 </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">
+                <div className="text-[11px] text-[#636366] mt-0.5">
                   Mode: {overview.vaultSummary.progressionMode}
                 </div>
               </div>
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
-                <div className="text-[11px] text-zinc-400">Active Build</div>
-                <div className="text-xl font-bold font-mono text-cyan-300 mt-1">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4">
+                <div className="text-[11px] text-[#8E8E93]">Active Build</div>
+                <div className="text-xl font-bold font-mono text-[#64D2FF] mt-1">
                   {overview.vaultSummary.buildVersion}
                 </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">
+                <div className="text-[11px] text-[#636366] mt-0.5">
                   Device: {overview.vaultSummary.targetDevice}
                 </div>
               </div>
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
-                <div className="text-[11px] text-zinc-400">Locker / Shop</div>
+              <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4">
+                <div className="text-[11px] text-[#8E8E93]">Locker / Shop</div>
                 <div className="text-xl font-bold font-mono text-white mt-1">
                   {overview.vaultSummary.grantedCount} / {overview.vaultSummary.shopOffersCount}
                 </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">
+                <div className="text-[11px] text-[#636366] mt-0.5">
                   {overview.vaultSummary.shopLockoutUntil && overview.vaultSummary.shopLockoutUntil > Date.now()
                     ? 'Shop LOCKED'
                     : 'Shop Open'}
                 </div>
               </div>
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
-                <div className="text-[11px] text-zinc-400">Bot / Keyring</div>
+              <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4">
+                <div className="text-[11px] text-[#8E8E93]">Bot / Keyring</div>
                 <div className="text-xl font-bold font-mono text-emerald-300 mt-1">
                   {overview.gatewayStatus?.connected ? 'Bot Online' : 'Standby'}
                 </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">
+                <div className="text-[11px] text-[#636366] mt-0.5">
                   Main AES: {overview.keyringStatus.mainKeyConfigured ? 'Set' : 'Unset'} ·{' '}
                   {overview.keyringStatus.dynamicKeyCount} dynamic
                 </div>
@@ -470,9 +470,9 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
             </section>
 
             {/* Command Terminal */}
-            <section className="rounded-xl border border-zinc-800 bg-zinc-950 p-5 space-y-4">
+            <section className="rounded-xl border border-white/[0.08] bg-[#1C1C1E] p-5 space-y-4">
               <div className="flex items-center gap-2">
-                <Terminal className="w-4 h-4 text-cyan-400" />
+                <Terminal className="w-4 h-4 text-[#0A84FF]" />
                 <h2 className="text-sm font-semibold text-white">Owner Command Console</h2>
               </div>
 
@@ -489,12 +489,12 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                   value={commandInput}
                   onChange={(e) => setCommandInput(e.target.value)}
                   placeholder="/vbucks 50000  |  /grant CID_...  |  /shop rotate  |  /lockout 0  |  /sync"
-                  className="flex-1 rounded-md border border-zinc-700 bg-black px-3 py-2 text-xs font-mono text-cyan-300 placeholder-zinc-500 focus:border-cyan-500 focus:outline-none"
+                  className="flex-1 rounded-xl border border-white/[0.12] bg-[#2C2C2E]/60 px-3 py-2 text-xs font-mono text-[#64D2FF] placeholder-zinc-500 focus:border-[#0A84FF] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={running || !commandInput.trim()}
-                  className="px-4 py-2 rounded-md bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-xs font-semibold text-black"
+                  className="px-4 py-2 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-50 text-xs font-semibold text-white"
                 >
                   {running ? 'Running...' : 'Execute'}
                 </button>
@@ -505,7 +505,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                   type="button"
                   disabled={running}
                   onClick={() => void runCommand({ command: 'rotate_shop' })}
-                  className="px-2.5 py-1 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-[11px] text-zinc-200"
+                  className="px-2.5 py-1 rounded border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[11px] text-[#F5F5F7]"
                 >
                   Rotate Shop
                 </button>
@@ -521,7 +521,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                       },
                     })
                   }
-                  className="px-2.5 py-1 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-[11px] text-zinc-200"
+                  className="px-2.5 py-1 rounded border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[11px] text-[#F5F5F7]"
                 >
                   Switch to{' '}
                   {overview.vaultSummary.progressionMode === 'unlock_all' ? 'Progression' : 'Unlock All'}
@@ -530,7 +530,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                   type="button"
                   disabled={running}
                   onClick={() => void runCommand({ command: 'sync_athena' })}
-                  className="px-2.5 py-1 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-[11px] text-zinc-200"
+                  className="px-2.5 py-1 rounded border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[11px] text-[#F5F5F7]"
                 >
                   Sync athena_profile.json
                 </button>
@@ -538,7 +538,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                   type="button"
                   disabled={running}
                   onClick={() => void runCommand({ command: 'shop_lockout', args: { minutes: 0 } })}
-                  className="px-2.5 py-1 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-[11px] text-zinc-200"
+                  className="px-2.5 py-1 rounded border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[11px] text-[#F5F5F7]"
                 >
                   Lift Shop Lockout
                 </button>
@@ -548,7 +548,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
             {/* Direct Admin Controls Grid */}
             <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {/* Vault / Build / Shop */}
-              <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-5 space-y-4">
+              <div className="rounded-xl border border-white/[0.08] bg-[#1C1C1E] p-5 space-y-4">
                 <h2 className="text-sm font-semibold text-white">Vault, Build &amp; Shop Controls</h2>
 
                 <div className="flex gap-2">
@@ -559,13 +559,13 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                     value={vbucksDraft}
                     onChange={(e) => setVbucksDraft(e.target.value)}
                     placeholder="V-Bucks"
-                    className="flex-1 rounded-md border border-zinc-700 bg-black px-3 py-1.5 text-xs font-mono text-white"
+                    className="flex-1 rounded-xl border border-white/[0.12] bg-[#2C2C2E]/60 px-3 py-1.5 text-xs font-mono text-white"
                   />
                   <button
                     type="button"
                     disabled={running}
                     onClick={() => void runCommand({ command: 'set_vbucks', args: { amount: Number(vbucksDraft) } })}
-                    className="px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs text-white"
+                    className="px-3 py-1.5 rounded-xl border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-xs text-white"
                   >
                     Set V-Bucks
                   </button>
@@ -577,13 +577,13 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                     value={buildDraft}
                     onChange={(e) => setBuildDraft(e.target.value)}
                     placeholder="44.10 or OT1"
-                    className="flex-1 rounded-md border border-zinc-700 bg-black px-3 py-1.5 text-xs font-mono text-white"
+                    className="flex-1 rounded-xl border border-white/[0.12] bg-[#2C2C2E]/60 px-3 py-1.5 text-xs font-mono text-white"
                   />
                   <button
                     type="button"
                     disabled={running}
                     onClick={() => void runCommand({ command: 'set_build', args: { buildVersion: buildDraft } })}
-                    className="px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs text-white"
+                    className="px-3 py-1.5 rounded-xl border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-xs text-white"
                   >
                     Set Build
                   </button>
@@ -595,13 +595,13 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                     value={grantDraft}
                     onChange={(e) => setGrantDraft(e.target.value)}
                     placeholder="Template ID (e.g. CID_...)"
-                    className="flex-1 rounded-md border border-zinc-700 bg-black px-3 py-1.5 text-xs font-mono text-white"
+                    className="flex-1 rounded-xl border border-white/[0.12] bg-[#2C2C2E]/60 px-3 py-1.5 text-xs font-mono text-white"
                   />
                   <button
                     type="button"
                     disabled={running || !grantDraft.trim()}
                     onClick={() => void runCommand({ command: 'grant_item', args: { templateId: grantDraft } })}
-                    className="px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs text-white disabled:opacity-50"
+                    className="px-3 py-1.5 rounded-xl border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-xs text-white disabled:opacity-50"
                   >
                     Grant
                   </button>
@@ -615,7 +615,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                     value={lockoutDraft}
                     onChange={(e) => setLockoutDraft(e.target.value)}
                     placeholder="Minutes"
-                    className="flex-1 rounded-md border border-zinc-700 bg-black px-3 py-1.5 text-xs font-mono text-white"
+                    className="flex-1 rounded-xl border border-white/[0.12] bg-[#2C2C2E]/60 px-3 py-1.5 text-xs font-mono text-white"
                   />
                   <button
                     type="button"
@@ -623,7 +623,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                     onClick={() =>
                       void runCommand({ command: 'shop_lockout', args: { minutes: Number(lockoutDraft) } })
                     }
-                    className="px-3 py-1.5 rounded-md border border-amber-700/60 bg-amber-950/30 hover:bg-amber-950/50 text-xs text-amber-200"
+                    className="px-3 py-1.5 rounded-xl border border-white/[0.1] bg-[#2C2C2E]/80 hover:bg-[#2C2C2E] text-xs text-[#E5E5EA]"
                   >
                     Lock Shop
                   </button>
@@ -631,14 +631,14 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
               </div>
 
               {/* Timeline & Keyring */}
-              <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-5 space-y-4">
+              <div className="rounded-xl border border-white/[0.08] bg-[#1C1C1E] p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-white">Timeline &amp; AES Key Controls</h2>
                   <button
                     type="button"
                     disabled={running}
                     onClick={() => void runCommand({ command: 'clear_events' })}
-                    className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-red-300"
+                    className="inline-flex items-center gap-1 text-[11px] text-[#8E8E93] hover:text-red-300"
                   >
                     <Trash2 className="w-3 h-3" />
                     Clear Events
@@ -651,7 +651,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                     value={eventNameDraft}
                     onChange={(e) => setEventNameDraft(e.target.value)}
                     placeholder="Event flag name"
-                    className="flex-1 rounded-md border border-zinc-700 bg-black px-3 py-1.5 text-xs font-mono text-white"
+                    className="flex-1 rounded-xl border border-white/[0.12] bg-[#2C2C2E]/60 px-3 py-1.5 text-xs font-mono text-white"
                   />
                   <button
                     type="button"
@@ -662,7 +662,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                         args: { eventName: eventNameDraft, active: true },
                       })
                     }
-                    className="px-3 py-1.5 rounded-md border border-emerald-700/60 bg-emerald-950/30 hover:bg-emerald-950/50 text-xs text-emerald-200 disabled:opacity-50"
+                    className="px-3 py-1.5 rounded-xl bg-[#30D158]/15 hover:bg-[#30D158]/25 text-xs font-medium text-[#30D158] disabled:opacity-50"
                   >
                     On
                   </button>
@@ -675,7 +675,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                         args: { eventName: eventNameDraft, active: false },
                       })
                     }
-                    className="px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs text-zinc-200 disabled:opacity-50"
+                    className="px-3 py-1.5 rounded-xl border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-xs text-[#F5F5F7] disabled:opacity-50"
                   >
                     Off
                   </button>
@@ -687,7 +687,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                     value={playlistDraft}
                     onChange={(e) => setPlaylistDraft(e.target.value)}
                     placeholder="Playlist override (empty clears)"
-                    className="flex-1 rounded-md border border-zinc-700 bg-black px-3 py-1.5 text-xs font-mono text-white"
+                    className="flex-1 rounded-xl border border-white/[0.12] bg-[#2C2C2E]/60 px-3 py-1.5 text-xs font-mono text-white"
                   />
                   <button
                     type="button"
@@ -698,7 +698,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                         args: { playlistId: playlistDraft.trim() || null },
                       })
                     }
-                    className="px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs text-white"
+                    className="px-3 py-1.5 rounded-xl border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-xs text-white"
                   >
                     Apply
                   </button>
@@ -710,7 +710,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                     value={aesDraft}
                     onChange={(e) => setAesDraft(e.target.value)}
                     placeholder="Main AES key (64 hex chars, masked)"
-                    className="flex-1 rounded-md border border-zinc-700 bg-black px-3 py-1.5 text-xs font-mono text-white"
+                    className="flex-1 rounded-xl border border-white/[0.12] bg-[#2C2C2E]/60 px-3 py-1.5 text-xs font-mono text-white"
                   />
                   <button
                     type="button"
@@ -719,7 +719,7 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                       void runCommand({ command: 'reload_aes', args: { mainKey: aesDraft } });
                       setAesDraft('');
                     }}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-cyan-700/60 bg-cyan-950/30 hover:bg-cyan-950/50 text-xs text-cyan-200 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-white/[0.1] bg-[#2C2C2E]/80 hover:bg-[#2C2C2E]/50 text-xs text-[#E5E5EA] disabled:opacity-50"
                   >
                     <KeyRound className="w-3.5 h-3.5" />
                     Update
@@ -730,20 +730,20 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
 
             {/* Command Reference + Env Readiness + Audit Log */}
             <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-5 space-y-3">
+              <div className="rounded-xl border border-white/[0.08] bg-[#1C1C1E] p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-white">Environment Readiness (Booleans Only)</h2>
-                <div className="divide-y divide-zinc-800/70">
+                <div className="divide-y divide-white/[0.07]">
                   {overview.envReadiness.map((item) => (
                     <div key={item.key} className="py-2 flex items-center justify-between text-xs gap-3">
                       <div>
-                        <div className="text-zinc-200">{item.label}</div>
-                        <code className="text-[11px] text-zinc-500">{item.key}</code>
+                        <div className="text-[#F5F5F7]">{item.label}</div>
+                        <code className="text-[11px] text-[#636366]">{item.key}</code>
                       </div>
                       <span
                         className={`px-2 py-0.5 rounded font-mono text-[10px] ${
                           item.configured
-                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-zinc-900 text-zinc-400 border border-zinc-800'
+                            ? 'bg-[#30D158]/15 text-[#30D158]'
+                            : 'bg-[#2C2C2E] text-[#8E8E93] border border-white/[0.08]'
                         }`}
                       >
                         {item.configured ? 'Configured' : 'Unset'}
@@ -753,26 +753,26 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-5 space-y-3">
+              <div className="rounded-xl border border-white/[0.08] bg-[#1C1C1E] p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-white">Owner Action Audit Log</h2>
                 {overview.auditLog.length === 0 ? (
-                  <p className="text-xs text-zinc-500 py-6 text-center">No commands executed yet this session.</p>
+                  <p className="text-xs text-[#636366] py-6 text-center">No commands executed yet this session.</p>
                 ) : (
                   <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                     {overview.auditLog.map((entry) => (
                       <div
                         key={entry.id}
-                        className="rounded-md border border-zinc-800 bg-black p-2.5 text-xs space-y-0.5"
+                        className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 p-2.5 text-xs space-y-0.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <code className={entry.ok ? 'text-emerald-300' : 'text-red-300'}>
                             {entry.command}
                           </code>
-                          <span className="text-[10px] font-mono text-zinc-500">
+                          <span className="text-[10px] font-mono text-[#636366]">
                             {new Date(entry.timestamp).toLocaleTimeString()}
                           </span>
                         </div>
-                        <div className="text-zinc-300">{entry.summary}</div>
+                        <div className="text-[#E5E5EA]">{entry.summary}</div>
                       </div>
                     ))}
                   </div>
@@ -781,22 +781,22 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
             </section>
 
             {/* Full Command List */}
-            <section className="rounded-xl border border-zinc-800 bg-zinc-950 p-5 space-y-3">
+            <section className="rounded-xl border border-white/[0.08] bg-[#1C1C1E] p-5 space-y-3">
               <h2 className="text-sm font-semibold text-white">Available Owner Dev Commands</h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {overview.commands.map((cmd) => (
                   <div
                     key={cmd.id}
-                    className="rounded-md border border-zinc-800 bg-black px-3 py-2 flex items-start justify-between gap-2"
+                    className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 px-3 py-2 flex items-start justify-between gap-2"
                   >
                     <div>
-                      <code className="text-xs text-cyan-300 font-semibold">{cmd.usage}</code>
-                      <div className="text-[11px] text-zinc-400 mt-0.5">{cmd.description}</div>
+                      <code className="text-xs text-[#64D2FF] font-semibold">{cmd.usage}</code>
+                      <div className="text-[11px] text-[#8E8E93] mt-0.5">{cmd.description}</div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setCommandInput(cmd.usage.split(' ')[0] + ' ')}
-                      className="text-[10px] px-2 py-0.5 rounded border border-zinc-700 text-zinc-300 hover:bg-zinc-900 shrink-0"
+                      className="text-[10px] px-2 py-0.5 rounded border border-white/[0.12] text-[#E5E5EA] hover:bg-[#2C2C2E] shrink-0"
                     >
                       Use
                     </button>

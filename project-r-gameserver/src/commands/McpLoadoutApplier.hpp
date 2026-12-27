@@ -29,6 +29,8 @@ struct CosmeticSwapResult {
     std::string resolved_template_id;
     bool applied_native = false;
     bool synced_backend = false;
+    bool sandbox_unreleased_allowed = false;
+    bool used_null_metadata_fallback = false;
     std::string message;
 };
 
@@ -57,7 +59,8 @@ public:
                                         const std::string& cosmetic_query,
                                         const std::string& build_version = "44.10",
                                         const std::string& variant = "",
-                                        uint32_t slot_index = 0);
+                                        uint32_t slot_index = 0,
+                                        bool allow_sandbox_unreleased = false);
 
     PresetOpResult SavePreset(const std::string& account_id, const std::string& preset_name);
     PresetOpResult LoadPreset(const std::string& account_id,
@@ -80,6 +83,9 @@ public:
                                                  const std::string& raw_query);
     static std::string ExtractBareTemplateId(const std::string& template_id);
     static bool IsSafeIdentifier(const std::string& value, size_t max_len = 96);
+    static bool IsSandboxAllowedAsset(const std::string& template_id);
+    static std::string SafeDisplayLabel(const std::string& template_id,
+                                        const std::string& maybe_display_name);
 
 private:
     McpLoadoutApplier();

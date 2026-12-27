@@ -3,6 +3,7 @@ import path from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
 import { getVault } from './vaultStore.ts';
 import { isPinkPlaceholderIconBuffer, isPlaceholderIconUrl } from './phIconDetector.ts';
+import { evaluatePurgeCandidate } from './releasePurge.ts';
 
 export type StwCategoryFilter =
   | 'all'
@@ -244,14 +245,24 @@ function isBlacklistedStwItem(id: string, name: string, assetPath = ''): boolean
   if (
     isPlaceholderIconUrl(id) ||
     isPlaceholderIconUrl(assetPath) ||
-    /(^|[_-])(tbd|test|temp|placeholder|unused|debug|dummy|devtest|deprecated|obsolete)([_-]|$)/i.test(idLow) ||
+    /(^|[_-])(tbd|test|temp|placeholder|unused|debug|dummy|devtest|deprecated|obsolete|scrapped|removed|encrypted|staging|donotship|do_not_ship|do_not_use|internal|cutcontent|unfinished|pickaxe_dev|test_god|tier_?0?6|_t0?6|rainbow_crystal|spectrolite|moonglow|vindertech_mechanical)([_-]|$)/i.test(idLow) ||
+    /(rainbow\s+crystal|spectrolite\s+ore|moonglow\s+crystal|vindertech\s+mechanical|test\s+god\s+gun|debug\s+blaster)/i.test(nameLow) ||
     apLow.includes('/test/') ||
+    apLow.includes('/dev/') ||
+    apLow.includes('/staging/') ||
     apLow.includes('/deprecated/') ||
     apLow.includes('/_unused/')
   ) {
     return true;
   }
-  return false;
+  const decision = evaluatePurgeCandidate({
+    id,
+    templateId: id,
+    name,
+    assetPath,
+    categoryHint: 'stw',
+  });
+  return decision.purged;
 }
 
 function classifySchematicSubType(subTypeRaw: string, categoryRaw: string, name: string): {

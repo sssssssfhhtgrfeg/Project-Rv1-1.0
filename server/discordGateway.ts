@@ -58,6 +58,22 @@ import {
   type StwPerkMode,
   type StwTierMode,
 } from './stwCrossEraMax.ts';
+import {
+  buildFullCheckerReport,
+  listPublicAccounts,
+  setActiveCheckerAccount,
+  updateCheckerPrivacy,
+  type CheckerViewMode,
+} from './lockerCheckerV2.ts';
+import {
+  ALL_28_CATEGORIES,
+  queryLosslessChecker,
+} from './appleChecker.ts';
+import {
+  diffUnreleasedBuilds,
+  grantUnreleasedItemToSandbox,
+  queryUnreleasedCatalog,
+} from './unreleasedCatalog.ts';
 
 const DISCORD_GATEWAY_URL = 'wss://gateway.discord.gg/?v=10&encoding=json';
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
@@ -196,6 +212,9 @@ export function isMutatingAdminCommand(
     return true;
   }
   if (commandName === 'locker' && optStr(options, 'mode')) {
+    return true;
+  }
+  if (commandName === 'unreleased' && options.some((o) => o.name === 'grant')) {
     return true;
   }
   return false;
@@ -1031,6 +1050,192 @@ export function runCommandAgainstVault(
         thumbnail: { url: FORTNITE_PNGS.midas },
         footer,
         ephemeral: true,
+      };
+    }
+
+    case 'check': {
+      const rawView = (optStr(options, 'view') || 'summary').toLowerCase();
+      const viewMode: CheckerViewMode = ['summary', 'full', 'exclusives', 'stw'].includes(rawView)
+        ? (rawView as CheckerViewMode)
+        : 'summary';
+      const report = buildFullCheckerReport({ viewMode });
+      const portalBase = process.env.APP_URL || '';
+      const renderUrl = `${portalBase}/api/checker/render.png?view=${viewMode}`;
+      return {
+        title: `${report.account.displayName} — ${viewMode.toUpperCase()} Check`,
+        description: [
+          `**Account ID:** \`${report.account.accountId}\` · **Level:** \`${report.account.accountLevel}\` · **Crowns:** \`${report.account.crownWins}\``,
+          `**Released Items:** \`${report.totals.allReleasedItems.toLocaleString()}\` · **Tier 1 Exclusives:** \`${report.totals.tier1Exclusives}\` · **Built-ins Excluded:** \`${report.totals.builtInEmotesExcludedFromCount}\``,
+          `**STW:** \`PL ${report.stw.powerLevel}\` · **Cmdr:** \`${report.stw.commanderLevel}\` · **Mythic Leads:** \`${report.stw.survivors.mythicLeads}/8\` · **Founder:** \`${report.account.founderEdition}\``,
+          `**Composite PNG:** \`/api/checker/render.png?view=${viewMode}\`${portalBase ? ` (${renderUrl})` : ''}`,
+        ].join('\n'),
+        color: COLOR_GOLD,
+        footer,
+      };
+    }
+
+    case 'checkall': {
+      const rawScope = (optStr(options, 'scope') || 'all').toLowerCase();
+      const scope = rawScope === 'locker' || rawScope === 'stw' ? rawScope : 'all';
+      const category = (optStr(options, 'category') || 'summary').toLowerCase();
+      const data = queryLosslessChecker({ category, page: 1, pageSize: 25 });
+      const rows = data.summary.filter((r) => (scope === 'all' ? true : r.group === scope));
+      const lines = rows.slice(0, 19).map((r) => `• **${r.shortLabel}:** \`${r.owned.toLocaleString()} / ${r.total.toLocaleString()}\` (${r.percent}%)`);
+      const portalBase = process.env.APP_URL || '';
+      const renderUrl = `${portalBase}/api/checker/${encodeURIComponent(data.account_id)}/render.png?scope=${scope}`;
+      return {
+        title: `${data.display_name} — All Types (${scope.toUpperCase()})`,
+        description: [
+          `**Account Lv.** \`${data.account_level.toLocaleString()}\` · **PL** \`${data.stw_stats.power_level}\` · **CB** \`${data.stw_stats.collection_book_level}\` · **${data.founder_status}**`,
+          `**Total Owned:** \`${data.totals.overall_owned.toLocaleString()} / ${data.totals.overall_total.toLocaleString()}\` (${data.totals.overall_percent}%) · **Categories:** \`${ALL_28_CATEGORIES.length}\``,
+          '',
+          ...lines,
+          '',
+          `**2× Retina PNG:** ${portalBase ? renderUrl : `/api/checker/${encodeURIComponent(data.account_id)}/render.png?scope=${scope}`}`,
+        ].join('\n'),
+        color: COLOR_GOLD,
+        footer,
+      };
+    }
+
+    case 'login': {
+      return {
+        title: 'Encrypted Device Auth Login',
+        description: 'Open the **Checker** tab in the Project R Web Portal to store multi-account Epic Device Auth credentials locally with **AES-256-GCM encryption at rest**, or run `/accounts` to switch saved profiles.',
+        color: COLOR_GREEN,
+        footer,
+        ephemeral: true,
+      };
+    }
+
+    case 'accounts': {
+      const switchId = optStr(options, 'switch');
+      if (switchId) {
+        try {
+          const updated = setActiveCheckerAccount(switchId);
+          return {
+            title: 'Active Checker Account Switched',
+            description: `Active account is now \`${updated.activeAccountId}\` (${updated.accounts.length} saved).`,
+            color: COLOR_GREEN,
+            footer,
+            ephemeral: true,
+          };
+        } catch (err) {
+          return {
+            title: 'Account Switch Failed',
+            description: err instanceof Error ? err.message : 'Account not found.',
+            color: COLOR_RED,
+            footer,
+            ephemeral: true,
+          };
+        }
+      }
+      const listed = listPublicAccounts();
+      return {
+        title: `Saved Checker Accounts (${listed.accounts.length})`,
+        description: listed.accounts
+          .map((a) => `${a.accountId === listed.activeAccountId ? '• **ACTIVE**' : '•'} **${a.displayName}** (\`${a.accountId}\`) · ${a.platform} · ${a.hasEncryptedAuth ? 'AES-256-GCM' : 'Local'}`)
+          .join('\n'),
+        color: COLOR_GOLD,
+        footer,
+        ephemeral: true,
+      };
+    }
+
+    case 'privacy': {
+      const hideName = optBool(options, 'hide_name');
+      const hideId = optBool(options, 'hide_id');
+      const hideVbucks = optBool(options, 'hide_vbucks');
+      const updated = updateCheckerPrivacy({
+        ...(hideName !== undefined ? { hideName } : {}),
+        ...(hideId !== undefined ? { hideAccountId: hideId } : {}),
+        ...(hideVbucks !== undefined ? { hideVbucks } : {}),
+      });
+      return {
+        title: 'Checker Privacy Settings Updated',
+        description: `**Hide Name:** \`${updated.hideName}\` · **Hide Account ID:** \`${updated.hideAccountId}\` · **Hide V-Bucks:** \`${updated.hideVbucks}\``,
+        color: COLOR_GREEN,
+        footer,
+        ephemeral: true,
+      };
+    }
+
+    case 'unreleased': {
+      const sub = options[0];
+      const subName = sub?.name || 'search';
+      const subOpts = sub?.options || options;
+
+      if (subName === 'grant') {
+        const user = (optStr(subOpts, 'user') || 'ProjectR_OfflineUser').trim();
+        const templateId = (optStr(subOpts, 'template_id') || '').trim();
+        if (!templateId) {
+          return {
+            title: 'Missing Template ID',
+            description: 'Provide a `template_id` or `all` to grant into the isolated Sandbox locker.',
+            color: COLOR_RED,
+            footer,
+            ephemeral: true,
+          };
+        }
+        try {
+          const res = grantUnreleasedItemToSandbox(user, templateId);
+          return {
+            title: `Sandbox Grant — ${user}`,
+            description: [
+              `**Granted:** \`${res.grantedCount.toLocaleString()}\` unreleased item(s) (**CleanAll unaffected**)`,
+              `**Locker Mode:** \`${res.lockerMode}\` · **XMPP Revision:** \`#${res.xmppEvent.profileRevision}\``,
+              `**Sample:** ${res.grantedSample.slice(0, 6).map((id) => `\`${id}\``).join(', ')}`,
+            ].join('\n'),
+            color: COLOR_GREEN,
+            footer,
+            ephemeral: true,
+          };
+        } catch (err) {
+          return {
+            title: 'Sandbox Grant Failed',
+            description: err instanceof Error ? err.message : 'Item not found in unreleased archive.',
+            color: COLOR_RED,
+            footer,
+            ephemeral: true,
+          };
+        }
+      }
+
+      if (subName === 'diff') {
+        const oldBuild = (optStr(subOpts, 'old_build') || '28.00').trim();
+        const newBuild = (optStr(subOpts, 'new_build') || '44.10').trim();
+        const diff = diffUnreleasedBuilds(oldBuild, newBuild);
+        const addedLines = diff.added
+          .slice(0, 10)
+          .map((it) => `• **${it.name}** (\`${it.templateId}\`) — ${it.releaseStatus}`);
+        return {
+          title: `Unreleased Diff: ${diff.oldBuild} → ${diff.newBuild}`,
+          description: [
+            `**Added:** \`${diff.addedCount.toLocaleString()}\` · **Removed:** \`${diff.removedCount.toLocaleString()}\` · **Retained:** \`${diff.retainedCount.toLocaleString()}\``,
+            '',
+            ...(addedLines.length > 0 ? addedLines : ['_No new unreleased entries matched that range._']),
+          ].join('\n'),
+          color: COLOR_GOLD,
+          footer,
+        };
+      }
+
+      const q = (optStr(subOpts, 'query') || '').trim();
+      const status = optStr(subOpts, 'status');
+      const category = optStr(subOpts, 'category');
+      const result = queryUnreleasedCatalog({ q, status, category, page: 1, limit: 12 });
+      const rows = result.items.map(
+        (it) => `• **${it.name}** (\`${it.templateId}\`) — \`${it.releaseStatus}\` · ${it.chapterEraLabel}`,
+      );
+      return {
+        title: `Unreleased Archive Search (${result.total.toLocaleString()} matches)`,
+        description: [
+          `**Query:** \`${q || 'all'}\`${status ? ` · **Status:** \`${status}\`` : ''}${category ? ` · **Category:** \`${category}\`` : ''}`,
+          '',
+          ...(rows.length > 0 ? rows : ['_No matching unreleased, TBD, or scrapped items._']),
+        ].join('\n'),
+        color: COLOR_GOLD,
+        footer,
       };
     }
 

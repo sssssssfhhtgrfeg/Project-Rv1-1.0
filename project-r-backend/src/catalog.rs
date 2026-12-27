@@ -16,31 +16,7 @@ pub struct CatalogEntrySeed {
 
 pub fn preseeded_cosmetic_catalog() -> Vec<CatalogEntrySeed> {
     vec![
-        // 2011–2017 Alpha / Online Test (OT1–OT11) / Beta / Founder exclusives
-        CatalogEntrySeed {
-            template_id: "AthenaCharacter:CID_001_Athena_Commando_F_Default",
-            era: "Alpha_OT1",
-            variants: vec![],
-            extra_attributes: json!({ "era": "2011_2017_OT1", "favorite": false }),
-        },
-        CatalogEntrySeed {
-            template_id: "AthenaCharacter:CID_Alpha_OT3_Recon_Specialist",
-            era: "Alpha_OT3",
-            variants: vec![],
-            extra_attributes: json!({ "era": "OT3", "lego_style": "Juno_OT3_Recon" }),
-        },
-        CatalogEntrySeed {
-            template_id: "AthenaCharacter:CID_Alpha_OT6_Outlander_Prototype",
-            era: "Alpha_OT6",
-            variants: vec![],
-            extra_attributes: json!({ "era": "OT6", "lego_style": "Juno_OT6_Outlander" }),
-        },
-        CatalogEntrySeed {
-            template_id: "AthenaCharacter:CID_Alpha_OT11_Constructor_Vanguard",
-            era: "Alpha_OT11",
-            variants: vec![],
-            extra_attributes: json!({ "era": "OT11", "lego_style": "Juno_OT11_Constructor" }),
-        },
+        // 2017 Founder & Retail Season 1+ released exclusives (Cert OT prototype/default meshes purged)
         CatalogEntrySeed {
             template_id: "AthenaGlider:Glider_Founder_Umbrella",
             era: "Founder_2017",

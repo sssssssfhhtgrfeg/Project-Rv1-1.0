@@ -24,6 +24,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { isCosmeticOwned } from '../lib/templateId';
+import { AppleSegmentedControl } from './AppleUiPrimitives';
 
 interface DataminedAssetEntry {
   id: string;
@@ -305,20 +306,18 @@ export const DataminerStudioPanel: React.FC<Props> = ({
 
   return (
     <div className="space-y-6">
-      {/* Top Banner & Release Badge */}
-      <div className="relative overflow-hidden rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-slate-900 via-indigo-950/40 to-slate-900 p-6 shadow-xl backdrop-blur-md">
+      {/* Top Header */}
+      <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-5 sm:p-6">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-cyan-300">
-              <Sparkles className="h-3.5 w-3.5 animate-pulse text-cyan-400" />
-              Project R V3.0.0 Dataminer & Showcase Suite
-            </div>
-            <h2 className="mt-2 text-2xl font-bold tracking-tight text-white md:text-3xl">
-              New-Season Dataminer & Runtime Showcase Studio
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8E8E93]">
+              Asset Explorer
+            </p>
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-[#F5F5F7]">
+              Dataminer Studio
             </h2>
-            <p className="mt-1 max-w-3xl text-sm text-slate-300">
-              Real-time Unreal Engine container indexing (OT1 to v44.10+), dynamic AES key hot-reloading,
-              automated diff generator, calendar event simulator, and C++20 reflection showcase spawner.
+            <p className="mt-1 max-w-2xl text-sm text-[#8E8E93]">
+              Browse new-season asset diffs, manage AES keys, toggle calendar events, and inspect local scan settings.
             </p>
           </div>
 
@@ -326,77 +325,43 @@ export const DataminerStudioPanel: React.FC<Props> = ({
             <button
               onClick={() => void refreshAll()}
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700 hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#2C2C2E] px-3.5 py-2 text-xs font-medium text-[#F5F5F7] transition hover:bg-[#3A3A3C]"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-cyan-400' : ''}`} />
-              Refresh Dataminer State
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#0A84FF]' : 'text-[#8E8E93]'}`} />
+              Refresh
             </button>
             <a
               href="/api/dataminer/diff?format=markdown"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-600/30 px-3.5 py-2 text-xs font-medium text-indigo-200 transition hover:bg-indigo-600/50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#2C2C2E] px-3.5 py-2 text-xs font-medium text-[#F5F5F7] transition hover:bg-[#3A3A3C]"
             >
-              <FileText className="h-4 w-4 text-indigo-300" />
-              Export Markdown
+              <FileText className="h-3.5 w-3.5 text-[#8E8E93]" />
+              Markdown
             </a>
             <a
               href="/api/dataminer/diff?format=csv"
               download="projectr_season_diff.csv"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-600/30 px-3.5 py-2 text-xs font-medium text-emerald-200 transition hover:bg-emerald-600/50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0A84FF] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#2E96FF]"
             >
-              <Download className="h-4 w-4 text-emerald-300" />
+              <Download className="h-3.5 w-3.5" />
               Export CSV
             </a>
           </div>
         </div>
 
-        {/* Sub-navigation tabs */}
-        <div className="mt-6 flex flex-wrap gap-2 border-t border-slate-800 pt-4">
-          <button
-            onClick={() => setActiveTab('diff')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition ${
-              activeTab === 'diff'
-                ? 'bg-cyan-500 text-slate-950 shadow-lg shadow-cyan-500/20'
-                : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            <Database className="h-4 w-4" />
-            New-Season Asset Diff ({diff ? allAssets.length : '...'})
-          </button>
-          <button
-            onClick={() => setActiveTab('keys')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition ${
-              activeTab === 'keys'
-                ? 'bg-cyan-500 text-slate-950 shadow-lg shadow-cyan-500/20'
-                : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            <Key className="h-4 w-4" />
-            Dynamic AES Keyring & Watcher
-          </button>
-          <button
-            onClick={() => setActiveTab('events')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition ${
-              activeTab === 'events'
-                ? 'bg-cyan-500 text-slate-950 shadow-lg shadow-cyan-500/20'
-                : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            <Calendar className="h-4 w-4" />
-            Calendar Events & Timeline
-          </button>
-          <button
-            onClick={() => setActiveTab('hardware')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition ${
-              activeTab === 'hardware'
-                ? 'bg-cyan-500 text-slate-950 shadow-lg shadow-cyan-500/20'
-                : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            <Cpu className="h-4 w-4" />
-            Hardware & RHI Telemetry
-          </button>
+        {/* Apple Segmented Control */}
+        <div className="mt-5 max-w-xl">
+          <AppleSegmentedControl
+            options={[
+              { id: 'diff', label: `Assets${diff ? ` (${allAssets.length})` : ''}` },
+              { id: 'keys', label: 'AES Keys' },
+              { id: 'events', label: 'Events' },
+              { id: 'hardware', label: 'Hardware' },
+            ]}
+            value={activeTab}
+            onChange={(v) => setActiveTab(v as 'diff' | 'keys' | 'events' | 'hardware')}
+          />
         </div>
       </div>
 
@@ -404,59 +369,59 @@ export const DataminerStudioPanel: React.FC<Props> = ({
       {activeTab === 'diff' && (
         <div className="space-y-4">
           {commitMessage && (
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/60 p-4 text-xs font-medium text-emerald-200">
-              <Check className="h-4 w-4 text-emerald-400" />
+            <div className="flex items-center gap-2 rounded-2xl border border-[#30D158]/25 bg-[#30D158]/10 p-3.5 text-xs font-medium text-[#30D158]">
+              <Check className="h-4 w-4 shrink-0" />
               {commitMessage}
             </div>
           )}
 
           {/* Diff Metric Cards */}
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 backdrop-blur-sm">
-              <span className="text-xs font-medium text-slate-400">Total New Discovered</span>
-              <p className="mt-1 text-2xl font-bold text-white">{allAssets.length}</p>
-              <span className="text-[11px] text-cyan-400">Compared against baseline</span>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4">
+              <span className="text-xs font-medium text-[#8E8E93]">New Discovered</span>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-[#F5F5F7]">{allAssets.length}</p>
+              <span className="text-[11px] text-[#8E8E93]">Since baseline</span>
             </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 backdrop-blur-sm">
-              <span className="text-xs font-medium text-slate-400">Discovered Cosmetics</span>
-              <p className="mt-1 text-2xl font-bold text-indigo-400">{diff?.added_cosmetics.length || 0}</p>
-              <span className="text-[11px] text-slate-400">Outfits, pickaxes, emotes</span>
+            <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4">
+              <span className="text-xs font-medium text-[#8E8E93]">Cosmetics</span>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-[#F5F5F7]">{diff?.added_cosmetics.length || 0}</p>
+              <span className="text-[11px] text-[#8E8E93]">Outfits, pickaxes, emotes</span>
             </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 backdrop-blur-sm">
-              <span className="text-xs font-medium text-slate-400">Discovered Weapons</span>
-              <p className="mt-1 text-2xl font-bold text-amber-400">{diff?.added_weapons.length || 0}</p>
-              <span className="text-[11px] text-slate-400">Guns, items & abilities</span>
+            <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4">
+              <span className="text-xs font-medium text-[#8E8E93]">Weapons</span>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-[#0A84FF]">{diff?.added_weapons.length || 0}</p>
+              <span className="text-[11px] text-[#8E8E93]">Items & abilities</span>
             </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 backdrop-blur-sm">
-              <span className="text-xs font-medium text-slate-400">Encrypted Containers</span>
-              <p className="mt-1 text-2xl font-bold text-rose-400">{diff?.locked_containers_count || 0}</p>
-              <span className="text-[11px] text-rose-300">Requires Dynamic AES Key</span>
+            <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-4">
+              <span className="text-xs font-medium text-[#8E8E93]">Encrypted</span>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-[#FF453A]">{diff?.locked_containers_count || 0}</p>
+              <span className="text-[11px] text-[#8E8E93]">Needs AES key</span>
             </div>
           </div>
 
           {/* Controls: Search, Filters & Commit Baseline */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative flex-1 max-w-md">
-              <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8E93]" />
               <input
                 type="text"
-                placeholder="Search new assets by name, ID, or container..."
+                placeholder="Search assets by name, ID, or container..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-xl border border-slate-700/80 bg-slate-900/80 py-2.5 pl-10 pr-4 text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                className="w-full rounded-xl border border-white/[0.08] bg-[#1C1C1E] py-2 pl-10 pr-4 text-xs text-[#F5F5F7] placeholder:text-[#636366] focus:border-[#0A84FF] focus:outline-none"
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-xl border border-slate-700/80 bg-slate-900/80 p-1">
+              <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#1C1C1E] p-1">
                 {(['all', 'cosmetics', 'weapons', 'encrypted'] as const).map((filter) => (
                   <button
                     key={filter}
                     onClick={() => setDiffFilter(filter)}
                     className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize transition ${
                       diffFilter === filter
-                        ? 'bg-cyan-500 text-slate-950 font-semibold'
-                        : 'text-slate-400 hover:text-white'
+                        ? 'bg-[#2C2C2E] text-[#F5F5F7]'
+                        : 'text-[#8E8E93] hover:text-[#F5F5F7]'
                     }`}
                   >
                     {filter}
@@ -466,21 +431,21 @@ export const DataminerStudioPanel: React.FC<Props> = ({
 
               <button
                 onClick={() => void handleCommitBaseline()}
-                title="Saves discovered assets into asset_baseline.json so future scans show zero until next patch"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-600/20 px-3.5 py-2 text-xs font-medium text-emerald-300 transition hover:bg-emerald-600/30"
+                title="Saves discovered assets into the baseline so future scans show only new additions"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#30D158]/15 px-3.5 py-2 text-xs font-medium text-[#30D158] transition hover:bg-[#30D158]/25"
               >
-                <Check className="h-4 w-4" />
+                <Check className="h-3.5 w-3.5" />
                 Commit Baseline
               </button>
             </div>
           </div>
 
           {/* Asset Table / Cards */}
-          <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/40 backdrop-blur-md">
+          <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#1C1C1E] backdrop-blur-md">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400">
+                  <tr className="border-b border-white/[0.08] bg-[#2C2C2E]/60 text-[#8E8E93]">
                     <th className="py-3.5 pl-4 pr-2 font-medium">Asset Name & ID</th>
                     <th className="px-3 py-3.5 font-medium">Category</th>
                     <th className="px-3 py-3.5 font-medium">Rarity</th>
@@ -489,10 +454,10 @@ export const DataminerStudioPanel: React.FC<Props> = ({
                     <th className="py-3.5 pl-2 pr-4 text-right font-medium">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-white/[0.07]">
                   {filteredAssets.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-slate-400">
+                      <td colSpan={6} className="py-12 text-center text-[#8E8E93]">
                         {allAssets.length === 0
                           ? 'No scanned assets yet. Run the local .pak/.utoc scanner on your Fortnite files to populate real discoveries.'
                           : 'No assets found matching the selected filter.'}
@@ -500,21 +465,21 @@ export const DataminerStudioPanel: React.FC<Props> = ({
                     </tr>
                   ) : (
                     filteredAssets.map((asset) => (
-                      <tr key={asset.id} className="transition hover:bg-slate-800/30">
+                      <tr key={asset.id} className="transition hover:bg-[#2C2C2E]/40">
                         <td className="py-3.5 pl-4 pr-2">
                           <div className="font-semibold text-white">{asset.name}</div>
-                          <code className="text-[11px] text-cyan-400">{asset.id}</code>
+                          <code className="text-[11px] text-[#0A84FF]">{asset.id}</code>
                         </td>
                         <td className="px-3 py-3.5">
-                          <span className="inline-block rounded-md bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-300">
+                          <span className="inline-block rounded-xl bg-[#2C2C2E] px-2 py-1 text-[11px] font-medium text-[#E5E5EA]">
                             {asset.category}
                           </span>
                         </td>
                         <td className="px-3 py-3.5">
                           <span
-                            className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                            className={`inline-block rounded-xl px-2 py-0.5 text-[11px] font-bold ${
                               asset.rarity === 'Mythic'
-                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                ? 'bg-[#2C2C2E] text-[#F5F5F7] border border-white/[0.08]'
                                 : asset.rarity === 'Legendary'
                                   ? 'bg-orange-500/20 text-orange-300 border border-orange-500/30'
                                   : asset.rarity === 'Epic'
@@ -526,7 +491,7 @@ export const DataminerStudioPanel: React.FC<Props> = ({
                           </span>
                         </td>
                         <td className="px-3 py-3.5">
-                          <div className="text-[11px] text-slate-300">{asset.container_name}</div>
+                          <div className="text-[11px] text-[#E5E5EA]">{asset.container_name}</div>
                           <div className="mt-0.5">
                             {asset.is_encrypted ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-400">
@@ -545,22 +510,22 @@ export const DataminerStudioPanel: React.FC<Props> = ({
                           {asset.in_game_command ? (
                             <button
                               onClick={() => copyToClipboard(asset.in_game_command!, asset.id)}
-                              className="group inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-[11px] font-mono text-cyan-300 transition hover:border-cyan-500"
+                              className="group inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#2C2C2E] px-2.5 py-1 text-[11px] font-mono text-[#F5F5F7] transition hover:bg-[#3A3A3C]"
                             >
                               <span>{asset.in_game_command}</span>
                               {copiedId === asset.id ? (
-                                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                                <Check className="h-3.5 w-3.5 text-[#30D158]" />
                               ) : (
                                 <Copy className="h-3.5 w-3.5 opacity-60 group-hover:opacity-100" />
                               )}
                             </button>
                           ) : (
-                            <span className="text-slate-500">—</span>
+                            <span className="text-[#636366]">—</span>
                           )}
                         </td>
                         <td className="py-3.5 pl-2 pr-4 text-right">
                           {asset.category === 'Weapon' ? (
-                            <span className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-800/60 px-2.5 py-1 text-[11px] font-medium text-slate-400">
+                            <span className="inline-flex items-center rounded-xl bg-[#2C2C2E] px-2.5 py-1 text-[11px] font-medium text-[#8E8E93]">
                               In-Game Only
                             </span>
                           ) : isCosmeticOwned(ownedTemplateIds, asset.id, unlockAllActive) ||
@@ -568,7 +533,7 @@ export const DataminerStudioPanel: React.FC<Props> = ({
                             <button
                               type="button"
                               disabled
-                              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/20 px-2.5 py-1 text-xs font-medium text-emerald-300"
+                              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-xl bg-[#30D158]/15 px-2.5 py-1 text-xs font-medium text-[#30D158]"
                             >
                               <Check className="h-3.5 w-3.5" />
                               Owned
@@ -577,10 +542,10 @@ export const DataminerStudioPanel: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => void grantAsset(asset)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-300 transition hover:bg-cyan-500/20"
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0A84FF] px-2.5 py-1 text-xs font-medium text-white transition hover:bg-[#2E96FF]"
                             >
                               <Plus className="h-3.5 w-3.5" />
-                              Grant to Vault
+                              Grant
                             </button>
                           )}
                         </td>
@@ -598,21 +563,20 @@ export const DataminerStudioPanel: React.FC<Props> = ({
       {activeTab === 'keys' && (
         <div className="space-y-6">
           {keyringMessage && (
-            <div className="flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-950/60 p-4 text-xs font-medium text-cyan-200">
-              <Check className="h-4 w-4 text-cyan-400" />
+            <div className="flex items-center gap-2 rounded-2xl border border-[#0A84FF]/25 bg-[#0A84FF]/10 p-3.5 text-xs font-medium text-[#F5F5F7]">
+              <Check className="h-4 w-4 text-[#0A84FF]" />
               {keyringMessage}
             </div>
           )}
 
           {/* Main Season AES Key Card */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">
-            <h3 className="flex items-center gap-2 text-base font-bold text-white">
-              <Key className="h-5 w-5 text-cyan-400" />
-              Season Master AES Key (32-Byte Hex)
+          <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-5 sm:p-6">
+            <h3 className="flex items-center gap-2 text-base font-semibold text-[#F5F5F7]">
+              <Key className="h-4 w-4 text-[#0A84FF]" />
+              Season Master AES Key
             </h3>
-            <p className="mt-1 text-xs text-slate-300">
-              Decodes core game `.pak` files and primary IoStore `.utoc` containers. When updated, hot-reloads
-              `FPakPlatformFile` dynamic hooks without restarting the server or client.
+            <p className="mt-1 text-xs text-[#8E8E93]">
+              32-byte hex key used to decrypt core game containers and hot-reload hooks without restarting.
             </p>
 
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -621,79 +585,79 @@ export const DataminerStudioPanel: React.FC<Props> = ({
                 value={mainKeyInput}
                 onChange={(e) => setMainKeyInput(e.target.value)}
                 placeholder="0x0000000000000000000000000000000000000000000000000000000000000000"
-                className="flex-1 rounded-xl border border-slate-700 bg-slate-950/80 px-4 py-2.5 font-mono text-xs text-cyan-300 placeholder-slate-600 focus:border-cyan-500 focus:outline-none"
+                className="flex-1 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/70 px-3.5 py-2.5 font-mono text-xs text-[#F5F5F7] placeholder:text-[#636366] focus:border-[#0A84FF] focus:outline-none"
               />
               <button
                 onClick={() => void handleUpdateMainKey()}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-500 px-5 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-cyan-400"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0A84FF] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#2E96FF]"
               >
-                <RefreshCw className="h-4 w-4" />
+                <RefreshCw className="h-3.5 w-3.5" />
                 Hot-Reload Key
               </button>
             </div>
-            <div className="mt-2 text-[11px] text-slate-500">
-              Last Keyring Update: {keyring?.updated_at || 'Never'}
+            <div className="mt-2 text-[11px] text-[#636366]">
+              Last updated: {keyring?.updated_at || 'Never'}
             </div>
           </div>
 
           {/* Dynamic Per-Pak GUID Keys */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">
-            <h3 className="flex items-center gap-2 text-base font-bold text-white">
-              <Database className="h-5 w-5 text-indigo-400" />
-              Dynamic Per-Pak AES Keys (IoStore Containers)
+          <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-6 backdrop-blur-md">
+            <h3 className="flex items-center gap-2 text-base font-semibold text-[#F5F5F7]">
+              <Database className="h-4 w-4 text-[#0A84FF]" />
+              Dynamic Container Keys
             </h3>
-            <p className="mt-1 text-xs text-slate-300">
-              Special encrypted `.pak` chunks (e.g. `pakchunk10`, event containers) require dedicated 32-byte GUID keys.
+            <p className="mt-1 text-xs text-[#8E8E93]">
+              Encrypted chunks and event containers require dedicated 32-byte GUID keys.
             </p>
 
             {/* Add Dynamic Key Form */}
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-5">
               <input
                 type="text"
-                placeholder="Pak GUID (e.g. A1B2C3D4...)"
+                placeholder="Pak GUID"
                 value={newGuidInput}
                 onChange={(e) => setNewGuidInput(e.target.value)}
-                className="col-span-2 rounded-xl border border-slate-700 bg-slate-950/80 px-3.5 py-2 font-mono text-xs text-white placeholder-slate-600 focus:border-cyan-500 focus:outline-none"
+                className="col-span-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/70 px-3.5 py-2 font-mono text-xs text-[#F5F5F7] placeholder:text-[#636366] focus:border-[#0A84FF] focus:outline-none"
               />
               <input
                 type="text"
-                placeholder="32-Byte Hex Key (64 chars)"
+                placeholder="32-Byte Hex Key"
                 value={newDynamicKeyInput}
                 onChange={(e) => setNewDynamicKeyInput(e.target.value)}
-                className="col-span-2 rounded-xl border border-slate-700 bg-slate-950/80 px-3.5 py-2 font-mono text-xs text-cyan-300 placeholder-slate-600 focus:border-cyan-500 focus:outline-none"
+                className="col-span-2 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/70 px-3.5 py-2 font-mono text-xs text-[#F5F5F7] placeholder:text-[#636366] focus:border-[#0A84FF] focus:outline-none"
               />
               <button
                 onClick={() => void handleAddDynamicKey()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-600/30 px-4 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-600/50"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2C2C2E] px-4 py-2 text-xs font-semibold text-[#F5F5F7] transition hover:bg-[#3A3A3C]"
               >
-                <Plus className="h-4 w-4" />
-                Register Key
+                <Plus className="h-3.5 w-3.5" />
+                Add Key
               </button>
             </div>
 
             {/* Dynamic Keys List */}
-            <div className="mt-4 overflow-hidden rounded-xl border border-slate-800">
+            <div className="mt-4 overflow-hidden rounded-xl border border-white/[0.08]">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-800 bg-slate-950/80 text-slate-400">
+                  <tr className="border-b border-white/[0.08] bg-[#2C2C2E]/50 text-[#8E8E93]">
                     <th className="py-2.5 pl-4 pr-2 font-medium">Pak GUID</th>
-                    <th className="px-3 py-2.5 font-medium">AES Key (32 Bytes Hex)</th>
+                    <th className="px-3 py-2.5 font-medium">AES Key</th>
                     <th className="py-2.5 pl-2 pr-4 text-right font-medium">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/40">
+                <tbody className="divide-y divide-white/[0.07]">
                   {keyring && Object.keys(keyring.dynamic_keys).length > 0 ? (
                     Object.entries(keyring.dynamic_keys).map(([guid, key]) => (
-                      <tr key={guid} className="hover:bg-slate-800/20">
-                        <td className="py-2.5 pl-4 pr-2 font-mono text-indigo-300">{guid}</td>
-                        <td className="px-3 py-2.5 font-mono text-slate-400">{key}</td>
+                      <tr key={guid} className="hover:bg-[#2C2C2E]/30">
+                        <td className="py-2.5 pl-4 pr-2 font-mono text-[#F5F5F7]">{guid}</td>
+                        <td className="px-3 py-2.5 font-mono text-[#8E8E93]">{key}</td>
                         <td className="py-2.5 pl-2 pr-4 text-right">
                           <button
                             onClick={() => copyToClipboard(key, guid)}
-                            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-300 hover:text-white"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#2C2C2E] px-2.5 py-1 text-[11px] text-[#E5E5EA] hover:bg-[#3A3A3C]"
                           >
                             {copiedId === guid ? (
-                              <Check className="h-3 w-3 text-emerald-400" />
+                              <Check className="h-3 w-3 text-[#30D158]" />
                             ) : (
                               <Copy className="h-3 w-3" />
                             )}
@@ -704,7 +668,7 @@ export const DataminerStudioPanel: React.FC<Props> = ({
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={3} className="py-4 text-center text-slate-500">
+                      <td colSpan={3} className="py-5 text-center text-[#8E8E93]">
                         No dynamic Pak keys registered yet.
                       </td>
                     </tr>
@@ -714,17 +678,16 @@ export const DataminerStudioPanel: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Cross-Platform Python Watcher Guide */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">
-            <h3 className="flex items-center gap-2 text-base font-bold text-white">
-              <Play className="h-5 w-5 text-emerald-400" />
-              Automated Patch Watcher Daemon (`scripts/watch_new_season.py`)
+          {/* Patch Watcher Guide */}
+          <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-5 sm:p-6">
+            <h3 className="flex items-center gap-2 text-base font-semibold text-[#F5F5F7]">
+              <Play className="h-4 w-4 text-[#30D158]" />
+              Patch Watcher
             </h3>
-            <p className="mt-1 text-xs text-slate-300">
-              Run this lightweight cross-platform daemon in the background to monitor Epic Games downloads,
-              detect file stabilization, and auto-push keys from `config/aes_drop.json` into the live server:
+            <p className="mt-1 text-xs text-[#8E8E93]">
+              Monitor local downloads and automatically push new keys to the server:
             </p>
-            <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-emerald-400">
+            <div className="mt-3 rounded-xl border border-white/[0.07] bg-[#0B0B0D] p-3 font-mono text-xs text-[#E5E5EA]">
               python3 scripts/watch_new_season.py --paks-dir "/path/to/Fortnite/Content/Paks" --backend-url "http://127.0.0.1:3000"
             </div>
           </div>
@@ -735,41 +698,41 @@ export const DataminerStudioPanel: React.FC<Props> = ({
       {activeTab === 'events' && (
         <div className="space-y-6">
           {eventTriggerMessage && (
-            <div className="flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-950/60 p-4 text-xs font-medium text-indigo-200">
-              <Check className="h-4 w-4 text-indigo-400" />
+            <div className="flex items-center gap-2 rounded-2xl border border-[#0A84FF]/25 bg-[#0A84FF]/10 p-3.5 text-xs font-medium text-[#F5F5F7]">
+              <Check className="h-4 w-4 text-[#0A84FF]" />
               {eventTriggerMessage}
             </div>
           )}
 
           {/* Event Cards Grid */}
           {Object.keys(events).length === 0 ? (
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-10 text-center text-xs text-slate-400">
-              No discovered calendar or event flags yet. Events will appear here after scanning real game files or adding a timeline override.
+            <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-10 text-center text-xs text-[#8E8E93]">
+              No calendar or event flags discovered yet. Events appear after scanning game files or adding a timeline override.
             </div>
           ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {Object.entries(events).map(([eventName, ev]) => (
               <div
                 key={eventName}
                 className={`relative rounded-2xl border p-5 transition ${
                   ev.active
-                    ? 'border-indigo-500/60 bg-gradient-to-br from-indigo-950/40 to-slate-900 shadow-lg shadow-indigo-500/10'
-                    : 'border-slate-800 bg-slate-900/50'
+                    ? 'border-[#0A84FF]/40 bg-[#1C1C1E]'
+                    : 'border-white/[0.08] bg-[#1C1C1E]'
                 }`}
               >
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between gap-2">
                   <div>
                     <span
-                      className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                        ev.active ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-400'
+                      className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-semibold ${
+                        ev.active ? 'bg-[#0A84FF]/20 text-[#0A84FF]' : 'bg-[#2C2C2E] text-[#8E8E93]'
                       }`}
                     >
-                      {ev.active ? 'Active on Timeline' : 'Inactive'}
+                      {ev.active ? 'Active' : 'Inactive'}
                     </span>
-                    <h4 className="mt-2 text-base font-bold text-white">
+                    <h4 className="mt-2 text-base font-semibold text-[#F5F5F7]">
                       {eventName.replace(/^Event_/, '').replace(/_/g, ' ')}
                     </h4>
-                    <code className="text-[11px] text-cyan-400">{eventName}</code>
+                    <code className="text-[11px] text-[#8E8E93]">{eventName}</code>
                   </div>
 
                   <button
@@ -785,12 +748,12 @@ export const DataminerStudioPanel: React.FC<Props> = ({
                   </button>
                 </div>
 
-                <div className="mt-4 border-t border-slate-800/80 pt-3 text-[11px] text-slate-400">
+                <div className="mt-4 border-t border-white/[0.08]/80 pt-3 text-[11px] text-[#8E8E93]">
                   <div className="flex items-center justify-between">
                     <span>In-Game Command:</span>
                     <button
                       onClick={() => copyToClipboard(`!event ${eventName} 1`, eventName)}
-                      className="font-mono text-cyan-300 hover:underline"
+                      className="font-mono text-[#64D2FF] hover:underline"
                     >
                       !event {eventName} 1
                     </button>
@@ -802,50 +765,50 @@ export const DataminerStudioPanel: React.FC<Props> = ({
           )}
 
           {/* In-Game Reflection Commands Reference */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-6 backdrop-blur-md">
             <h3 className="flex items-center gap-2 text-base font-bold text-white">
-              <Flame className="h-5 w-5 text-amber-400" />
+              <Flame className="h-5 w-5 text-[#0A84FF]" />
               In-Game C++20 Showcase Reflection Commands
             </h3>
-            <p className="mt-1 text-xs text-slate-300">
+            <p className="mt-1 text-xs text-[#E5E5EA]">
               Type these commands into the Unreal Console (`~`) or in-game chat to trigger dynamic showcase actions
               without season hardcoding:
             </p>
 
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
-                <code className="font-bold text-cyan-300">!give &lt;Weapon_ID&gt; [count]</code>
-                <p className="mt-1 text-xs text-slate-400">
+              <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0D] p-3">
+                <code className="font-bold text-[#64D2FF]">!give &lt;Weapon_ID&gt; [count]</code>
+                <p className="mt-1 text-xs text-[#8E8E93]">
                   Dynamically adds weapon or ability definition into player inventory or spawns at feet.
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
-                <code className="font-bold text-cyan-300">!skin &lt;CID_CharacterID&gt;</code>
-                <p className="mt-1 text-xs text-slate-400">
+              <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0D] p-3">
+                <code className="font-bold text-[#64D2FF]">!skin &lt;CID_CharacterID&gt;</code>
+                <p className="mt-1 text-xs text-[#8E8E93]">
                   Instantly morphs active player pawn character mesh and cosmetic materials.
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
-                <code className="font-bold text-cyan-300">!emote &lt;EID_DanceID&gt;</code>
-                <p className="mt-1 text-xs text-slate-400">
+              <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0D] p-3">
+                <code className="font-bold text-[#64D2FF]">!emote &lt;EID_DanceID&gt;</code>
+                <p className="mt-1 text-xs text-[#8E8E93]">
                   Plays dance animation montage on player pawn with audio sync.
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
-                <code className="font-bold text-cyan-300">!freeze</code>
-                <p className="mt-1 text-xs text-slate-400">
+              <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0D] p-3">
+                <code className="font-bold text-[#64D2FF]">!freeze</code>
+                <p className="mt-1 text-xs text-[#8E8E93]">
                   Toggles world simulation dilation (0.0001 freeze vs 1.0 normal).
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
-                <code className="font-bold text-cyan-300">!freecam</code>
-                <p className="mt-1 text-xs text-slate-400">
+              <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0D] p-3">
+                <code className="font-bold text-[#64D2FF]">!freecam</code>
+                <p className="mt-1 text-xs text-[#8E8E93]">
                   Detaches player camera for free-flight spectator showcase recording.
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950 p-3">
-                <code className="font-bold text-cyan-300">!god</code>
-                <p className="mt-1 text-xs text-slate-400">
+              <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0D] p-3">
+                <code className="font-bold text-[#64D2FF]">!god</code>
+                <p className="mt-1 text-xs text-[#8E8E93]">
                   Enables infinite health, infinite shields, and infinite ammunition.
                 </p>
               </div>
@@ -858,29 +821,29 @@ export const DataminerStudioPanel: React.FC<Props> = ({
       {activeTab === 'hardware' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 backdrop-blur-md">
-              <span className="text-xs font-medium text-slate-400">Detected System Architecture</span>
+            <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-5 backdrop-blur-md">
+              <span className="text-xs font-medium text-[#8E8E93]">Detected System Architecture</span>
               <p className="mt-1 text-xl font-bold text-white">{telemetry?.platform || 'Unknown'}</p>
-              <span className="text-[11px] text-cyan-400">{telemetry?.cpu_cores || 4} Available CPU Cores</span>
+              <span className="text-[11px] text-[#0A84FF]">{telemetry?.cpu_cores || 4} Available CPU Cores</span>
             </div>
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 backdrop-blur-md">
-              <span className="text-xs font-medium text-slate-400">Hardware Capability Tier</span>
+            <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-5 backdrop-blur-md">
+              <span className="text-xs font-medium text-[#8E8E93]">Hardware Capability Tier</span>
               <p className="mt-1 text-xl font-bold text-emerald-400">{telemetry?.tier || 'Mid-Range'}</p>
-              <span className="text-[11px] text-slate-400">RAM Ceiling: {telemetry?.buffer_limit_mb || 256} MB</span>
+              <span className="text-[11px] text-[#8E8E93]">RAM Ceiling: {telemetry?.buffer_limit_mb || 256} MB</span>
             </div>
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 backdrop-blur-md">
-              <span className="text-xs font-medium text-slate-400">Container Scanning Strategy</span>
-              <p className="mt-1 text-base font-bold text-indigo-300">{telemetry?.scan_strategy || 'Streaming'}</p>
-              <span className="text-[11px] text-slate-400">Safe on low-spec laptops & cloud VPS</span>
+            <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-5 backdrop-blur-md">
+              <span className="text-xs font-medium text-[#8E8E93]">Container Scanning Strategy</span>
+              <p className="mt-1 text-base font-semibold text-[#F5F5F7]">{telemetry?.scan_strategy || 'Streaming'}</p>
+              <span className="text-[11px] text-[#8E8E93]">Safe on low-spec laptops &amp; cloud VPS</span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#1C1C1E] p-6 backdrop-blur-md">
             <h3 className="flex items-center gap-2 text-base font-bold text-white">
-              <Sliders className="h-5 w-5 text-cyan-400" />
+              <Sliders className="h-5 w-5 text-[#0A84FF]" />
               Graphics RHI & Client Hook Compatibility
             </h3>
-            <p className="mt-1 text-xs text-slate-300">
+            <p className="mt-1 text-xs text-[#E5E5EA]">
               `ProjectR_Hook.dll` automatically detects the active graphics swapchain and injects the `F8` showcase
               trainer without crashing Intel iGPUs, NVIDIA RTX, AMD Radeon, or Apple Metal (DXVK / D3DMetal):
             </p>
@@ -889,7 +852,7 @@ export const DataminerStudioPanel: React.FC<Props> = ({
               {telemetry?.graphics_apis_supported.map((api) => (
                 <div
                   key={api}
-                  className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 p-3 text-xs"
+                  className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-[#0B0B0D] p-3 text-xs"
                 >
                   <span className="font-semibold text-white">{api}</span>
                   <span className="inline-flex items-center gap-1 font-medium text-emerald-400">
@@ -900,12 +863,12 @@ export const DataminerStudioPanel: React.FC<Props> = ({
               ))}
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-slate-400">
+            <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-[#8E8E93]">
               <div>
-                Hotkey Shortcut: <kbd className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-white">F8</kbd> or <kbd className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-white">Insert</kbd>
+                Hotkey Shortcut: <kbd className="rounded border border-white/[0.1] bg-[#2C2C2E] px-2 py-0.5 text-white">F8</kbd> or <kbd className="rounded border border-white/[0.1] bg-[#2C2C2E] px-2 py-0.5 text-white">Insert</kbd>
               </div>
               <div>
-                Universal Console Unlock: <kbd className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-white">~</kbd> (Tilde)
+                Universal Console Unlock: <kbd className="rounded border border-white/[0.1] bg-[#2C2C2E] px-2 py-0.5 text-white">~</kbd> (Tilde)
               </div>
             </div>
           </div>

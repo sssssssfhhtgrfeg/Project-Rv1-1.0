@@ -26,15 +26,21 @@ import {
   applyCuratedPreset,
   applyUnlockAllMax,
   buyVaultShopOffer,
+  createCustomPreset,
+  deleteCustomPreset,
   equipVaultItem,
   getVault,
   grantVaultItem,
   isPrivateLanIpv4,
   isSupportedBuildVersion,
   normalizeDeviceId,
+  normalizeSyncScope,
   revokeVaultItem,
   rotateVaultShop,
   setVaultSpriteProgress,
+  toggleVaultArchive,
+  toggleVaultFavorite,
+  updateCustomPreset,
   updateVault,
   type EquippedLoadout,
   type SpriteMasteryStatus,
@@ -61,6 +67,26 @@ import {
   type StwSortMode,
   type StwTheme,
 } from './server/stwLockerChecker.ts';
+import {
+  diffUnreleasedBuilds,
+  equipUnreleasedSandboxItem,
+  getUnreleasedItemByTemplateId,
+  getUnreleasedSummary,
+  queryUnreleasedCatalog,
+  setUnreleasedSandboxMode,
+  triggerUnreleasedCatalogSync,
+} from './server/unreleasedCatalog.ts';
+import {
+  buildFullCheckerReport,
+  deleteCheckerAccount,
+  listPublicAccounts,
+  renderCheckerCompositePng,
+  saveDeviceAuthAccount,
+  setActiveCheckerAccount,
+  updateCheckerPrivacy,
+  type CheckerViewMode,
+} from './server/lockerCheckerV2.ts';
+import { purgeCachedCosmeticsMetadataIndex } from './server/releasePurge.ts';
 import {
   STW_EVOLUTION_PATH,
   applyStwSandboxMax,
@@ -89,6 +115,16 @@ import { setupDataminerRoutes } from './server/dataminerRoutes.ts';
 import { isOwnerDiscordUser, setupDevRoutes } from './server/devConsole.ts';
 import { registerLobbyBotRoutes } from './server/lobbyBotsProxy.ts';
 import { registerLocalLobbyBotsWs } from './server/lobbyBotsLocal.ts';
+import {
+  getLocalBackendStatus,
+  startLocalBackendRuntime,
+  stopLocalBackendRuntime,
+} from './server/localBackendRuntime.ts';
+import {
+  queryLosslessChecker,
+  renderAppleCheckerPng,
+  type OwnershipFilter,
+} from './server/appleChecker.ts';
 
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
@@ -635,7 +671,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'sites',
-    description: 'Static Multiplayer Site, Offline Site, and GitHub release links',
+    description: 'Static Online Site, Offline Standalone Site, and GitHub release links',
     type: 1,
     category: 'Launcher',
     example: '/sites',
@@ -1202,6 +1238,55 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
       },
     ],
   },
+  {
+    name: 'unreleased',
+    description: 'Search, diff, or sandbox-grant unreleased, TBD, NPC/boss, and scrapped cosmetics',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/unreleased search query:NPC status:DEV_NPC_BOSS_ONLY',
+    options: [
+      {
+        name: 'search',
+        description: 'Search unreleased, TBD, NPC/boss, or scrapped archive entries',
+        type: 1,
+        options: [
+          { name: 'query', description: 'Search name, templateId, or season', type: 3, required: true },
+          {
+            name: 'status',
+            description: 'Release status bucket filter',
+            type: 3,
+            required: false,
+            choices: [
+              { name: 'Encrypted Pak', value: 'UNRELEASED_ENCRYPTED' },
+              { name: 'Decrypted Leak', value: 'UNRELEASED_DECRYPTED' },
+              { name: 'TBD & Test', value: 'TBD_PLACEHOLDER' },
+              { name: 'NPC / Boss / Cine', value: 'DEV_NPC_BOSS_ONLY' },
+              { name: 'Scrapped', value: 'SCRAPPED_REMOVED' },
+            ],
+          },
+          { name: 'category', description: 'Cosmetic category (Outfits, Emotes, Pickaxes, etc.)', type: 3, required: false },
+        ],
+      },
+      {
+        name: 'grant',
+        description: 'Grant one unreleased item or all sandbox items to an account (isolated from CleanAll)',
+        type: 1,
+        options: [
+          { name: 'user', description: 'Target account ID or display name', type: 3, required: true },
+          { name: 'template_id', description: 'Template ID or "all"', type: 3, required: true },
+        ],
+      },
+      {
+        name: 'diff',
+        description: 'Compare unreleased archive entries between two build versions',
+        type: 1,
+        options: [
+          { name: 'old_build', description: 'Starting build version (e.g. 28.00)', type: 3, required: true },
+          { name: 'new_build', description: 'Target build version (e.g. 44.10)', type: 3, required: true },
+        ],
+      },
+    ],
+  },
 ];
 
 function readProjectRTomlClientId(): string {
@@ -1270,12 +1355,13 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.method === 'GET' && req.path.startsWith('/api/downloads/')) return true;
   if (req.method === 'GET' && req.path.startsWith('/auth/callback')) return true;
   if (req.path.startsWith('/api/vault')) return true;
-  if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
+  if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/checker') || req.path.startsWith('/api/catalog/unreleased') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
   if (req.path.startsWith('/api/projectr')) return true;
   if (req.path.startsWith('/api/project/')) return true;
   if (req.path.startsWith('/api/voice/')) return true;
   if (req.path.startsWith('/api/dataminer')) return true;
   if (req.path.startsWith('/api/lobby-bots')) return true;
+  if (req.path.startsWith('/api/backend')) return true;
   if (req.method === 'GET' && req.path.startsWith('/api/assets/png/')) return true;
   if (req.path.startsWith('/api/admin/aes')) return true;
   return PUBLIC_API_PATHS.has(req.path);
@@ -1516,8 +1602,11 @@ app.get('/api/project/accounts/:accountId/fngg-link', async (req, res) => {
 });
 
 app.get('/api/vault/presets', (_req, res) => {
+  const vault = getVault();
   res.json({
     presets: Object.values(CURATED_PRESETS),
+    customPresets: vault.customPresets || [],
+    activePresetId: vault.activePresetId || null,
   });
 });
 
@@ -1536,11 +1625,188 @@ app.post('/api/vault/preset/load', (req, res) => {
     return;
   }
   void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend(result.vault);
   res.json({
     ok: true,
     preset: result.preset,
     vault: enrichVaultWithIcons(result.vault),
     ...buildSpritePayload(result.vault),
+  });
+});
+
+app.post('/api/vault/cosmetic/favorite', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (
+    !hasExactJsonKeys(req.body, ['templateId', 'favorite', 'scope']) ||
+    typeof req.body.templateId !== 'string'
+  ) {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const scope = normalizeSyncScope(req.body.scope);
+  const favorite = typeof req.body.favorite === 'boolean' ? req.body.favorite : undefined;
+  const result = toggleVaultFavorite(req.body.templateId, {
+    favorite,
+    scope,
+    actor: 'Web Portal',
+  });
+  if (!result.ok) {
+    res.status(400).json({ error: result.error || 'Failed to update favorite state.' });
+    return;
+  }
+  void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend({ ...result.vault, syncScope: scope });
+  res.json({
+    ok: true,
+    templateId: result.templateId,
+    isFavorite: result.isFavorite,
+    scope: result.scope,
+    vault: enrichVaultWithIcons(result.vault),
+  });
+});
+
+app.post('/api/vault/cosmetic/archive', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (
+    !hasExactJsonKeys(req.body, ['templateId', 'archived', 'scope']) ||
+    typeof req.body.templateId !== 'string'
+  ) {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const scope = normalizeSyncScope(req.body.scope);
+  const archived = typeof req.body.archived === 'boolean' ? req.body.archived : undefined;
+  const result = toggleVaultArchive(req.body.templateId, {
+    archived,
+    scope,
+    actor: 'Web Portal',
+  });
+  if (!result.ok) {
+    res.status(400).json({ error: result.error || 'Failed to update archive state.' });
+    return;
+  }
+  void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend({ ...result.vault, syncScope: scope });
+  res.json({
+    ok: true,
+    templateId: result.templateId,
+    isArchived: result.isArchived,
+    scope: result.scope,
+    vault: enrichVaultWithIcons(result.vault),
+  });
+});
+
+app.post('/api/vault/presets/create', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (
+    !hasExactJsonKeys(req.body, ['name', 'scope', 'loadout', 'emotes', 'isFavorite']) ||
+    typeof req.body.name !== 'string'
+  ) {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const result = createCustomPreset(
+    {
+      name: req.body.name,
+      scope: normalizeSyncScope(req.body.scope),
+      loadout:
+        req.body.loadout && typeof req.body.loadout === 'object'
+          ? (req.body.loadout as Partial<EquippedLoadout>)
+          : undefined,
+      emotes: Array.isArray(req.body.emotes) ? req.body.emotes.map(String) : undefined,
+      isFavorite: Boolean(req.body.isFavorite),
+    },
+    'Web Portal',
+  );
+  if (!result.ok || !result.preset) {
+    res.status(400).json({ error: result.error || 'Failed to create preset.' });
+    return;
+  }
+  void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend(result.vault);
+  res.json({
+    ok: true,
+    preset: result.preset,
+    vault: enrichVaultWithIcons(result.vault),
+  });
+});
+
+app.post('/api/vault/presets/update', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (
+    !hasExactJsonKeys(req.body, [
+      'id',
+      'name',
+      'scope',
+      'isFavorite',
+      'isArchived',
+      'useCurrentLoadout',
+      'loadout',
+    ]) ||
+    typeof req.body.id !== 'string'
+  ) {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const result = updateCustomPreset(
+    {
+      id: req.body.id,
+      name: typeof req.body.name === 'string' ? req.body.name : undefined,
+      scope: req.body.scope !== undefined ? normalizeSyncScope(req.body.scope) : undefined,
+      isFavorite: typeof req.body.isFavorite === 'boolean' ? req.body.isFavorite : undefined,
+      isArchived: typeof req.body.isArchived === 'boolean' ? req.body.isArchived : undefined,
+      useCurrentLoadout: typeof req.body.useCurrentLoadout === 'boolean' ? req.body.useCurrentLoadout : undefined,
+      loadout:
+        req.body.loadout && typeof req.body.loadout === 'object'
+          ? (req.body.loadout as Partial<EquippedLoadout>)
+          : undefined,
+    },
+    'Web Portal',
+  );
+  if (!result.ok || !result.preset) {
+    res.status(400).json({ error: result.error || 'Failed to update preset.' });
+    return;
+  }
+  void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend(result.vault);
+  res.json({
+    ok: true,
+    preset: result.preset,
+    vault: enrichVaultWithIcons(result.vault),
+  });
+});
+
+app.post('/api/vault/presets/delete', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (!hasExactJsonKeys(req.body, ['id']) || typeof req.body.id !== 'string') {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const result = deleteCustomPreset(req.body.id, 'Web Portal');
+  if (!result.ok) {
+    res.status(400).json({ error: result.error || 'Failed to delete preset.' });
+    return;
+  }
+  void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend(result.vault);
+  res.json({
+    ok: true,
+    vault: enrichVaultWithIcons(result.vault),
   });
 });
 
@@ -1632,6 +1898,14 @@ function forwardPortalSyncToBackend(v: {
   classicEmoteWheel?: boolean;
   victoryCrowns?: number;
   rankedRank?: string;
+  syncScope?: string;
+  favoriteTemplateIds?: string[];
+  archivedTemplateIds?: string[];
+  offlineFavoriteTemplateIds?: string[];
+  onlineFavoriteTemplateIds?: string[];
+  offlineArchivedTemplateIds?: string[];
+  onlineArchivedTemplateIds?: string[];
+  customPresets?: unknown[];
 }): void {
   const adminAddr = (process.env.PROJECTR_ADMIN_ADDR || '127.0.0.1:3553').trim();
   const secret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
@@ -1642,6 +1916,14 @@ function forwardPortalSyncToBackend(v: {
     classicEmoteWheel: v.classicEmoteWheel === true,
     victoryCrowns: typeof v.victoryCrowns === 'number' ? Math.max(0, Math.min(99999, Math.trunc(v.victoryCrowns))) : 99,
     rankedRank: typeof v.rankedRank === 'string' && v.rankedRank.trim() ? v.rankedRank.trim().slice(0, 32) : 'Unreal #1',
+    syncScope: v.syncScope || 'both',
+    favoriteTemplateIds: v.favoriteTemplateIds,
+    archivedTemplateIds: v.archivedTemplateIds,
+    offlineFavoriteTemplateIds: v.offlineFavoriteTemplateIds,
+    onlineFavoriteTemplateIds: v.onlineFavoriteTemplateIds,
+    offlineArchivedTemplateIds: v.offlineArchivedTemplateIds,
+    onlineArchivedTemplateIds: v.onlineArchivedTemplateIds,
+    customPresets: v.customPresets,
   };
   void fetch(`http://${adminAddr}/api/projectr/portal/sync`, {
     method: 'POST',
@@ -1698,8 +1980,54 @@ app.post('/api/vault/mode', (req, res) => {
       v.progressionMode = 'progression';
     }
   }, 'Web Portal');
+  let stwCounts: Record<string, unknown> | undefined;
+  if (mode === 'unlock_all') {
+    const snapshot = applyStwCrossEraMaxToVault({
+      accountId: vault.accountId,
+      tierMode: vault.stwTierMode || 'auto_era_max',
+      perkMode: vault.stwPerkMode || 'standard_godroll',
+      includeFounders: true,
+      fillBackpack: true,
+      fillStorage: true,
+      buildVersion: vault.buildVersion || '44.10',
+    });
+    stwCounts = snapshot.counts;
+  }
+  const latest = getVault();
   void syncVaultAthenaFile().catch(() => {});
-  res.json({ ok: true, vault: enrichVaultWithIcons(vault), ...buildSpritePayload(vault) });
+  res.json({
+    ok: true,
+    vault: enrichVaultWithIcons(latest),
+    ...buildSpritePayload(latest),
+    ...(stwCounts ? { stwCounts } : {}),
+  });
+});
+
+app.post('/api/vault/unlock-all-stw', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const updated = updateVault((v) => {
+    applyUnlockAllMax(v);
+  }, 'Unlock All + STW');
+  const snapshot = applyStwCrossEraMaxToVault({
+    accountId: updated.accountId,
+    tierMode: 'auto_era_max',
+    perkMode: 'standard_godroll',
+    includeFounders: true,
+    fillBackpack: true,
+    fillStorage: true,
+    buildVersion: updated.buildVersion || '44.10',
+  });
+  const latest = getVault();
+  void syncVaultAthenaFile().catch(() => {});
+  res.json({
+    ok: true,
+    vault: enrichVaultWithIcons(latest),
+    ...buildSpritePayload(latest),
+    stwCounts: snapshot.counts,
+  });
 });
 
 app.get('/api/vault/athena', async (req, res) => {
@@ -1957,12 +2285,321 @@ app.post('/api/vault/sprites', (req, res) => {
   res.json({ ok: true, vault: enrichVaultWithIcons(vault), ...spriteData });
 });
 
+app.get('/api/checker/profile', (req, res) => {
+  try {
+    const rawView = typeof req.query['view'] === 'string' ? req.query['view'] : 'summary';
+    const viewMode: CheckerViewMode = ['summary', 'full', 'exclusives', 'stw'].includes(rawView)
+      ? (rawView as CheckerViewMode)
+      : 'summary';
+    const accountId = typeof req.query['accountId'] === 'string' ? req.query['accountId'] : undefined;
+    const search = typeof req.query['search'] === 'string' ? req.query['search'] : undefined;
+    const category = typeof req.query['category'] === 'string' ? req.query['category'] : undefined;
+    const tier = typeof req.query['tier'] === 'string' ? Number(req.query['tier']) : undefined;
+    const limit = typeof req.query['limit'] === 'string' ? Number(req.query['limit']) : 180;
+    const privacyParam = typeof req.query['privacy'] === 'string' ? req.query['privacy'] : undefined;
+    const privacyOverride =
+      privacyParam === '1' || privacyParam === 'true'
+        ? { hideName: true, hideAccountId: true, hideVbucks: true }
+        : privacyParam === '0' || privacyParam === 'false'
+          ? { hideName: false, hideAccountId: false, hideVbucks: false }
+          : undefined;
+    const report = buildFullCheckerReport({ viewMode, accountId, privacyOverride, search, category, tier, limit });
+    res.json({ ok: true, report });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Checker failed.' });
+  }
+});
+
+app.get('/api/checker/render.png', async (req, res) => {
+  try {
+    const rawView = typeof req.query['view'] === 'string' ? req.query['view'] : 'summary';
+    const viewMode: CheckerViewMode = ['summary', 'full', 'exclusives', 'stw'].includes(rawView)
+      ? (rawView as CheckerViewMode)
+      : 'summary';
+    const accountId = typeof req.query['accountId'] === 'string' ? req.query['accountId'] : undefined;
+    const privacyParam = typeof req.query['privacy'] === 'string' ? req.query['privacy'] : undefined;
+    const privacyOverride =
+      privacyParam === '1' || privacyParam === 'true'
+        ? { hideName: true, hideAccountId: true, hideVbucks: true }
+        : privacyParam === '0' || privacyParam === 'false'
+          ? { hideName: false, hideAccountId: false, hideVbucks: false }
+          : undefined;
+    const { buffer } = await renderCheckerCompositePng({ viewMode, accountId, privacyOverride });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', `inline; filename="projectr_checker_${viewMode}.png"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'PNG render failed.' });
+  }
+});
+
+app.get('/api/checker/accounts', (_req, res) => {
+  res.json({ ok: true, ...listPublicAccounts() });
+});
+
+app.post('/api/checker/accounts', (req, res) => {
+  try {
+    const body = (req.body || {}) as {
+      label?: string;
+      accountId?: string;
+      displayName?: string;
+      deviceId?: string;
+      secret?: string;
+      platform?: 'PC' | 'PlayStation' | 'Xbox' | 'Switch' | 'Mobile';
+    };
+    const result = saveDeviceAuthAccount({
+      label: body.label || body.displayName || 'Saved Account',
+      accountId: body.accountId || '',
+      displayName: body.displayName || body.accountId || '',
+      deviceId: body.deviceId,
+      secret: body.secret,
+      platform: body.platform,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Could not save account.' });
+  }
+});
+
+app.post('/api/checker/accounts/active', (req, res) => {
+  try {
+    const body = (req.body || {}) as { accountId?: string };
+    res.json({ ok: true, ...setActiveCheckerAccount(body.accountId || '') });
+  } catch (err) {
+    res.status(404).json({ ok: false, error: err instanceof Error ? err.message : 'Account not found.' });
+  }
+});
+
+app.delete('/api/checker/accounts/:id', (req, res) => {
+  try {
+    res.json({ ok: true, ...deleteCheckerAccount(req.params.id) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Could not remove account.' });
+  }
+});
+
+app.post('/api/checker/privacy', (req, res) => {
+  const body = (req.body || {}) as { hideName?: boolean; hideAccountId?: boolean; hideVbucks?: boolean };
+  res.json({ ok: true, privacy: updateCheckerPrivacy(body) });
+});
+
+app.get('/api/checker/purge-audit', (_req, res) => {
+  const audit = purgeCachedCosmeticsMetadataIndex();
+  res.json({ ok: true, updated: audit.updated, purgedCount: audit.purgedIds.length, report: audit.report });
+});
+
+app.get('/api/checker/:accountId/render.png', async (req, res) => {
+  try {
+    const rawScope = typeof req.query['scope'] === 'string' ? req.query['scope'] : 'all';
+    const scope: 'all' | 'locker' | 'stw' = rawScope === 'locker' || rawScope === 'stw' ? rawScope : 'all';
+    const category = typeof req.query['category'] === 'string' ? req.query['category'] : undefined;
+    const rawOwn = typeof req.query['ownership'] === 'string' ? req.query['ownership'] : 'all';
+    const ownership: OwnershipFilter = [
+      'all',
+      'owned',
+      'slotted',
+      'missing',
+      'exclusives',
+      'favorites',
+      'archived',
+    ].includes(rawOwn)
+      ? (rawOwn as OwnershipFilter)
+      : 'all';
+    const page = typeof req.query['page'] === 'string' ? Number(req.query['page']) : 1;
+    const theme: 'dark' | 'light' = req.query['theme'] === 'light' ? 'light' : 'dark';
+    const { buffer } = await renderAppleCheckerPng({
+      accountId: req.params.accountId,
+      scope,
+      category,
+      ownership,
+      page: Number.isFinite(page) ? page : 1,
+      theme,
+    });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', `inline; filename="projectr_check_${scope}.png"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Render failed.' });
+  }
+});
+
+app.get('/api/checker/:accountId/export', (req, res) => {
+  try {
+    const format = req.query['format'] === 'csv' ? 'csv' : 'json';
+    const data = queryLosslessChecker({
+      accountId: req.params.accountId,
+      category: typeof req.query['category'] === 'string' ? req.query['category'] : 'all',
+      ownership: typeof req.query['ownership'] === 'string' && ['all', 'owned', 'slotted', 'missing', 'exclusives'].includes(req.query['ownership'])
+        ? (req.query['ownership'] as OwnershipFilter)
+        : 'all',
+      page: 1,
+      pageSize: 200,
+    });
+    if (format === 'csv') {
+      const escCsv = (v: string | number | boolean | null) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [
+        'name,category,group,ownership_state,rarity,power_level,season_introduced,template_id',
+        ...data.items.map((it) =>
+          [
+            escCsv(it.name),
+            escCsv(it.category),
+            escCsv(it.group),
+            escCsv(it.ownership_state),
+            escCsv(it.rarity),
+            escCsv(it.power_level ?? ''),
+            escCsv(it.season_introduced),
+            escCsv(it.template_id),
+          ].join(','),
+        ),
+      ];
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="projectr_locker_${req.params.accountId}.csv"`);
+      res.send(lines.join('\n'));
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="projectr_locker_${req.params.accountId}.json"`);
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Export failed.' });
+  }
+});
+
+app.get('/api/checker/:accountId', (req, res) => {
+  try {
+    const rawOwn = typeof req.query['ownership'] === 'string' ? req.query['ownership'] : 'all';
+    const ownership: OwnershipFilter = ['all', 'owned', 'slotted', 'missing', 'exclusives'].includes(rawOwn)
+      ? (rawOwn as OwnershipFilter)
+      : 'all';
+    const page = typeof req.query['page'] === 'string' ? Number(req.query['page']) : 1;
+    const pageSize = typeof req.query['page_size'] === 'string' ? Number(req.query['page_size']) : 60;
+    const data = queryLosslessChecker({
+      accountId: req.params.accountId,
+      category: typeof req.query['category'] === 'string' ? req.query['category'] : 'summary',
+      ownership,
+      rarity: typeof req.query['rarity'] === 'string' ? req.query['rarity'] : undefined,
+      search: typeof req.query['search'] === 'string' ? req.query['search'] : undefined,
+      sort: typeof req.query['sort'] === 'string' ? req.query['sort'] : undefined,
+      page: Number.isFinite(page) ? page : 1,
+      pageSize: Number.isFinite(pageSize) ? pageSize : 60,
+    });
+    res.json({ ok: true, ...data });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Checker query failed.' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Unreleased, TBD, Scrapped & Dev-Only Catalog Archive (Isolated Sandbox)
+// ---------------------------------------------------------------------------
+
+app.get('/api/catalog/unreleased/summary', (req, res) => {
+  try {
+    const accountId = typeof req.query['account_id'] === 'string' ? req.query['account_id'].trim() : 'ProjectR_OfflineUser';
+    res.json({ ok: true, ...getUnreleasedSummary(accountId) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to load summary.' });
+  }
+});
+
+app.get('/api/catalog/unreleased/diff', (req, res) => {
+  try {
+    const oldBuild = typeof req.query['old_build'] === 'string' ? req.query['old_build'] : '28.00';
+    const newBuild = typeof req.query['new_build'] === 'string' ? req.query['new_build'] : '44.10';
+    res.json({ ok: true, ...diffUnreleasedBuilds(oldBuild, newBuild) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Diff failed.' });
+  }
+});
+
+app.post('/api/catalog/unreleased/sync', (_req, res) => {
+  try {
+    res.json({ ok: true, ...triggerUnreleasedCatalogSync() });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Sync failed.' });
+  }
+});
+
+app.post('/api/catalog/unreleased/sandbox-mode', (req, res) => {
+  try {
+    const raw = typeof req.body?.mode === 'string' ? req.body.mode : 'clean';
+    const mode = raw === 'unreleased_all' ? 'unreleased_all' : 'clean';
+    const state = setUnreleasedSandboxMode(mode);
+    res.json({
+      ok: true,
+      lockerMode: state.lockerMode,
+      isolatedFromCleanAll: true,
+      profileRevision: state.profileRevision,
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to toggle sandbox mode.' });
+  }
+});
+
+app.post('/api/catalog/unreleased/equip', (req, res) => {
+  try {
+    const templateId = typeof req.body?.templateId === 'string' ? req.body.templateId.trim() : '';
+    if (!templateId) {
+      res.status(400).json({ ok: false, error: 'templateId is required.' });
+      return;
+    }
+    const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId.trim() : 'ProjectR_OfflineUser';
+    const variantTag = typeof req.body?.variantTag === 'string' ? req.body.variantTag.trim() : null;
+    res.json(equipUnreleasedSandboxItem({ accountId, templateId, variantTag }));
+  } catch (err) {
+    res.status(404).json({ ok: false, error: err instanceof Error ? err.message : 'Equip failed.' });
+  }
+});
+
+app.get('/api/catalog/unreleased', (req, res) => {
+  try {
+    const parseBool = (val: unknown): boolean | undefined => {
+      if (val === 'true' || val === '1') return true;
+      if (val === 'false' || val === '0') return false;
+      return undefined;
+    };
+    const result = queryUnreleasedCatalog({
+      status: typeof req.query['status'] === 'string' ? req.query['status'] : undefined,
+      category: typeof req.query['category'] === 'string' ? req.query['category'] : undefined,
+      chapterEra: typeof req.query['chapter_era'] === 'string' ? req.query['chapter_era'] : undefined,
+      buildVersion: typeof req.query['build_version'] === 'string' ? req.query['build_version'] : undefined,
+      hasIcon: parseBool(req.query['has_icon']),
+      hasVariants: parseBool(req.query['has_variants']),
+      q: typeof req.query['q'] === 'string' ? req.query['q'] : undefined,
+      page: typeof req.query['page'] === 'string' ? Number(req.query['page']) : 1,
+      limit: typeof req.query['limit'] === 'string' ? Number(req.query['limit']) : 48,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Catalog query failed.' });
+  }
+});
+
+app.get('/api/catalog/unreleased/:template_id', (req, res) => {
+  try {
+    const item = getUnreleasedItemByTemplateId(req.params.template_id);
+    if (!item) {
+      res.status(404).json({ ok: false, error: 'Unreleased template not found.' });
+      return;
+    }
+    res.json({ ok: true, item });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Lookup failed.' });
+  }
+});
+
 app.get('/api/locker/catalog', async (req, res) => {
   try {
     const rawCat = typeof req.query['category'] === 'string' ? req.query['category'] : 'all';
     const rawSeason = typeof req.query['season'] === 'string' ? req.query['season'] : 'all';
     const rawSearch = typeof req.query['search'] === 'string' ? req.query['search'] : '';
     const exclusivesOnly = req.query['exclusivesOnly'] === 'true' || req.query['exclusivesOnly'] === '1';
+    const favoritesOnly = req.query['favoritesOnly'] === 'true' || req.query['favoritesOnly'] === '1';
+    const rawArchiveMode = typeof req.query['archivedMode'] === 'string' ? req.query['archivedMode'] : 'all';
+    const archivedMode: 'all' | 'exclude' | 'only' =
+      rawArchiveMode === 'exclude' || rawArchiveMode === 'only' ? rawArchiveMode : 'all';
     const rawSort = typeof req.query['sort'] === 'string' ? req.query['sort'] : 'rarity';
     const page = Number(req.query['page'] || 1);
     const limit = Number(req.query['limit'] || 48);
@@ -2003,6 +2640,8 @@ app.get('/api/locker/catalog', async (req, res) => {
       season: rawSeason,
       search: rawSearch,
       exclusivesOnly,
+      favoritesOnly,
+      archivedMode,
       sort: allowedSorts.has(rawSort as LockerSortMode) ? (rawSort as LockerSortMode) : 'rarity',
       page,
       limit,
@@ -2430,7 +3069,7 @@ app.get('/api/projectr/stw/status', (_req, res) => {
   });
 });
 
-app.post('/api/projectr/stw/max-inventory', (req, res) => {
+const handleApplyStwMaxInventory = (req: express.Request, res: express.Response) => {
   try {
     const body = (req.body || {}) as Record<string, unknown>;
     const v = getVault();
@@ -2471,11 +3110,14 @@ app.post('/api/projectr/stw/max-inventory', (req, res) => {
       fillBackpack,
       fillStorage,
     });
+    const latest = getVault();
 
     res.json({
       ok: true,
       sandboxLocked: true,
       onlineProgressionBlocked: true,
+      vault: enrichVaultWithIcons(latest),
+      ...buildSpritePayload(latest),
       accountId: snapshot.accountId,
       buildVersion: snapshot.buildVersion,
       clientCl: snapshot.clientCl,
@@ -2492,7 +3134,10 @@ app.post('/api/projectr/stw/max-inventory', (req, res) => {
   } catch (err) {
     res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to apply STW max inventory.' });
   }
-});
+};
+
+app.post('/api/projectr/stw/max-inventory', handleApplyStwMaxInventory);
+app.post('/api/stw/max-inventory/apply', handleApplyStwMaxInventory);
 
 app.post('/api/projectr/stw/reset-inventory', (_req, res) => {
   try {
@@ -3200,6 +3845,43 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/backend/status', (_req, res) => {
+  res.json({
+    ok: true,
+    ...getLocalBackendStatus(),
+    lobbyBotsApi: '/api/lobby-bots',
+    wsPath: '/ws/lobby-bots',
+  });
+});
+
+app.post('/api/backend/start', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const status = await startLocalBackendRuntime();
+  res.json({
+    ok: status.running,
+    ...status,
+    lobbyBotsApi: '/api/lobby-bots',
+    wsPath: '/ws/lobby-bots',
+  });
+});
+
+app.post('/api/backend/stop', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const status = await stopLocalBackendRuntime();
+  res.json({
+    ok: true,
+    ...status,
+    lobbyBotsApi: '/api/lobby-bots',
+    wsPath: '/ws/lobby-bots',
+  });
+});
+
 localVoiceRelay.registerHttpRoutes(app);
 registerLobbyBotRoutes(app);
 setupDevRoutes(app);
@@ -3288,6 +3970,15 @@ export class ErrorOverlay extends HTMLElement {}
   const httpServer = app.listen(port, bindHost, () => {
     console.log(`Project R Discord Portal listening on http://${bindHost}:${port}`);
     void syncVaultAthenaFile().catch(() => {});
+    void startLocalBackendRuntime()
+      .then((status) => {
+        console.log(
+          `Project R local backend ON (HTTP :${status.ports.http}, XMPP :${status.ports.xmpp}, Admin/Bots :${status.ports.admin})`,
+        );
+      })
+      .catch((err) => {
+        console.warn('Could not auto-start local backend:', err instanceof Error ? err.message : err);
+      });
 
     const clientId = (process.env['DISCORD_CLIENT_ID'] || '').trim();
     const botToken = (process.env['DISCORD_BOT_TOKEN'] || '').trim();

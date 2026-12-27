@@ -12,6 +12,7 @@ import {
   type PortalVaultState,
   type ShopCatalogOffer,
 } from './vaultStore.ts';
+import { evaluateBundleIntegrity, evaluatePurgeCandidate } from './releasePurge.ts';
 
 interface LiveShopBrItem {
   id?: string;
@@ -94,6 +95,22 @@ async function fetchLiveShopPool(forceRefresh = false): Promise<{ date: string; 
     for (const entry of entries) {
       const items = entry.brItems;
       if (!Array.isArray(items) || items.length === 0) continue;
+      const childChecks = items.map((it) => ({
+        id: it.id || '',
+        templateId: `${it.type?.backendValue || 'AthenaCharacter'}:${it.id || ''}`,
+        name: it.name || '',
+        description: it.description || '',
+        backendType: it.type?.backendValue || 'AthenaCharacter',
+        iconUrl: it.images?.icon || it.images?.smallIcon || it.images?.featured || null,
+        hasShopHistory: true,
+        requireIcon: true,
+        categoryHint: 'br' as const,
+      }));
+      if (entry.bundle?.name) {
+        if (!evaluateBundleIntegrity(childChecks).ok) continue;
+      } else if (evaluatePurgeCandidate(childChecks[0]).purged) {
+        continue;
+      }
       const first = items[0];
       if (!first?.id || !first?.name) continue;
       const backendType = first.type?.backendValue || 'AthenaCharacter';
