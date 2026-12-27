@@ -50,7 +50,9 @@ pub const CURRENCY_MTX_PURCHASED: &str = "Currency:MtxPurchased";
 pub const CURRENCY_MTX_GIVEAWAY: &str = "Currency:MtxGiveaway";
 pub const CURRENCY_MTX_COMPLIMENTARY: &str = "Currency:MtxComplimentary";
 
-/// `athena` cosmetic template prefixes that Fortnite.gg can import.
+/// Cosmetic template prefixes stored in `athena` that Fortnite.gg can import.
+/// Every `athena` item is looked up in the Fortnite.gg map regardless of prefix;
+/// this list is used for `common_core` grant filtering and documentation.
 pub const ATHENA_EXPORT_PREFIXES: &[&str] = &[
     "AthenaCharacter",
     "AthenaBackpack",
@@ -65,10 +67,27 @@ pub const ATHENA_EXPORT_PREFIXES: &[&str] = &[
     "AthenaSpray",
     "AthenaToy",
     "AthenaShoes",
+    "AthenaPetCarrier",
+    "CosmeticShoes",
+    "CosmeticCompanion",
+    "BannerToken",
+    "JunoOutfitStyle",
+    "JunoBuildingProp",
+    "JunoBuildingSet",
+    "BeanOutfit",
+    "VehicleCosmetics_Skin",
+    "VehicleCosmetics_Wheel",
+    "VehicleCosmetics_Body",
+    "VehicleCosmetics_Booster",
+    "VehicleCosmetics_DriftTrail",
+    "SparksSong",
+    "SparksGuitar",
+    "SparksBass",
+    "SparksDrum",
+    "SparksKeyboard",
+    "SparksMic",
+    "SparksAura",
 ];
-
-/// Project R stores Kicks (shoes) under `CosmeticShoes`. Export them too.
-const EXTRA_COSMETIC_PREFIXES: &[&str] = &["CosmeticShoes"];
 
 /// `common_core` packs, banners and Founder tokens that may map to Fortnite.gg ids.
 const COMMON_CORE_TOKEN_PREFIXES: &[&str] = &[
@@ -693,12 +712,8 @@ pub fn decode_fngg_payload(encoded: &str) -> Result<DecodedFnggPayload, String> 
     Ok(decoded)
 }
 
-fn is_athena_export_prefix(prefix: &str) -> bool {
-    ATHENA_EXPORT_PREFIXES.contains(&prefix) || EXTRA_COSMETIC_PREFIXES.contains(&prefix)
-}
-
 fn is_common_core_export_candidate(template_id: &str, prefix: &str) -> bool {
-    if is_athena_export_prefix(prefix) || COMMON_CORE_TOKEN_PREFIXES.contains(&prefix) {
+    if ATHENA_EXPORT_PREFIXES.contains(&prefix) || COMMON_CORE_TOKEN_PREFIXES.contains(&prefix) {
         return true;
     }
     template_id.to_ascii_lowercase().contains("founder")
@@ -727,6 +742,15 @@ fn lookup_fngg_numeric_id(map: &FnggItemMap, template_id: &str) -> Option<u64> {
 
     if let Some(id) = parse(&bare) {
         return Some(id);
+    }
+    // LEGO outfit styles (`JunoOutfitStyle:JIDO_...`) use Fortnite.gg keys
+    // without the `jido_` / `jid_` prefix (for example `character_accentwall`).
+    for prefix in ["jido_", "jid_"] {
+        if let Some(stripped) = bare.strip_prefix(prefix) {
+            if let Some(id) = parse(stripped) {
+                return Some(id);
+            }
+        }
     }
     let alias = resolve_legacy_alias(&bare);
     if alias != bare {
@@ -817,10 +841,13 @@ pub fn build_fngg_link(vault: &AccountVault, map: &FnggItemMap) -> Result<FnggLo
 
     if let Some(athena) = vault.profiles.get(McpProfileId::Athena.as_str()) {
         for item in athena.items.values() {
+            // Export every owned `athena` cosmetic that Fortnite.gg knows:
+            // outfits, LEGO styles/builds, racing, festival, banners, companions, ...
             let Some((prefix, _)) = item.template_id.split_once(':') else {
                 continue;
             };
-            if !is_athena_export_prefix(prefix) {
+            // The locker container is not a cosmetic item.
+            if prefix == "CosmeticLocker" {
                 continue;
             }
             total_owned += 1;
@@ -1063,6 +1090,42 @@ mod tests {
         .unwrap();
         assert!(decoded.item_ids.contains(&899));
         assert!(decoded.item_ids.contains(&4032));
+    }
+
+    #[test]
+    fn fngg_export_covers_vehicle_festival_lego_banner_and_companion_cosmetics() {
+        let mut vault = progression_vault();
+        add_athena_item(&mut vault, "VehicleCosmetics_Skin:ID_Skin_Octane");
+        add_athena_item(&mut vault, "SparksSong:SID_Flake");
+        add_athena_item(&mut vault, "JunoOutfitStyle:JIDO_Character_AccentWall");
+        add_athena_item(&mut vault, "BannerToken:BRS12_BrazilToucan");
+        add_athena_item(&mut vault, "CosmeticCompanion:Companion_Louis");
+        add_athena_item(&mut vault, "BeanOutfit:Bean_60sHippieA");
+        add_athena_item(&mut vault, "AthenaCharacter:CID_999_Custom_Unmapped");
+
+        let map: FnggItemMap = [
+            ("id_skin_octane", "5001"),
+            ("sid_flake", "5002"),
+            ("character_accentwall", "5003"),
+            ("brs12_braziltoucan", "5004"),
+            ("companion_louis", "5005"),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect();
+
+        let export = build_fngg_link(&vault, &map).unwrap();
+        assert_eq!(export.exported_count, 5);
+        assert_eq!(export.unmapped_count, 2);
+        assert_eq!(export.total_owned, 7);
+        let decoded = decode_fngg_payload(
+            export
+                .url
+                .strip_prefix(FORTNITE_GG_LOCKER_URL_PREFIX)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded.item_ids, vec![5001, 5002, 5003, 5004, 5005]);
     }
 
     #[test]

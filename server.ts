@@ -1576,18 +1576,23 @@ app.get('/api/vault', (_req, res) => {
   });
 });
 
+type PortalFnggLinkResult =
+  | { ok: true; body: { url: string; [key: string]: unknown } }
+  | { ok: false; status: number; error: string };
+
 /**
- * Fortnite.gg locker export proxy. The Rust backend builds the shareable
+ * Fortnite.gg locker export resolver. The Rust backend builds the shareable
  * `https://fortnite.gg/my-locker?items=...` URL (raw DEFLATE + Base64URL)
- * with the Founder milestone timestamps and account metadata.
+ * with the Founder milestone timestamps and account metadata. When the backend
+ * is down or lacks the route, the portal's built-in exporter builds the link.
  */
-app.get('/api/project/accounts/:accountId/fngg-link', async (req, res) => {
+async function resolvePortalFnggLink(requestedAccountId: string): Promise<PortalFnggLinkResult> {
   // Flush the current portal locker (Unlock All, presets, grants) to
   // ProjectR_Data/athena.json so the backend export uses fresh items.
   await syncVaultAthenaFile().catch(() => {});
-  const requestedAccountId = String(req.params.accountId || '').trim();
   const safeAccountId =
     requestedAccountId.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 64) || 'ProjectR_OfflineUser';
+  const accountId = requestedAccountId || safeAccountId;
   // The web portal vault uses ProjectR_Offline_Account; the backend stores the local profile as ProjectR_OfflineUser.
   const backendAccountId =
     safeAccountId === 'ProjectR_Offline_Account' ? 'ProjectR_OfflineUser' : safeAccountId;
@@ -1602,21 +1607,20 @@ app.get('/api/project/accounts/:accountId/fngg-link', async (req, res) => {
       { headers, signal: AbortSignal.timeout(20000) },
     );
     const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-    if (resp.ok) {
-      res.json({ ...body, accountId: requestedAccountId || safeAccountId });
-      return;
+    if (resp.ok && typeof body.url === 'string' && body.url) {
+      return { ok: true, body: { ...body, url: body.url, accountId } };
     }
     // 404/503: backend is missing, or an older/portal runtime does not have this route yet.
     // Fall through to the portal's built-in exporter so the button always works.
     if (resp.status !== 404 && resp.status !== 503) {
-      res.status(resp.status).json({
+      return {
         ok: false,
+        status: resp.ok ? 502 : resp.status,
         error:
           typeof body.error === 'string'
             ? body.error
             : `Backend returned HTTP ${resp.status}.`,
-      });
-      return;
+      };
     }
     backendFailure = typeof body.error === 'string' ? body.error : `Backend returned HTTP ${resp.status}.`;
   } catch {
@@ -1625,16 +1629,38 @@ app.get('/api/project/accounts/:accountId/fngg-link', async (req, res) => {
 
   const fallback = await buildFnggLinkForAccount(backendAccountId);
   if (fallback.status === 200) {
-    res.json({ ...fallback.body, accountId: requestedAccountId || safeAccountId });
-    return;
+    return { ok: true, body: { ...fallback.body, accountId } };
   }
-  res.status(fallback.status === 404 ? 404 : 503).json({
+  return {
     ok: false,
+    status: fallback.status === 404 ? 404 : 503,
     error:
       fallback.status === 404
         ? String(fallback.body.error || 'Account not found.')
         : `Could not build the Fortnite.gg link (${backendFailure || 'backend unavailable'}).`,
-  });
+  };
+}
+
+app.get('/api/project/accounts/:accountId/fngg-link', async (req, res) => {
+  const result = await resolvePortalFnggLink(String(req.params.accountId || '').trim());
+  if (result.ok) {
+    res.json(result.body);
+    return;
+  }
+  res.status(result.status).json({ ok: false, error: result.error });
+});
+
+/**
+ * Same export, but opened directly in a new tab (for example from the static
+ * dev site): redirects the browser to the shareable Fortnite.gg link.
+ */
+app.get('/api/project/accounts/:accountId/fngg-link/redirect', async (req, res) => {
+  const result = await resolvePortalFnggLink(String(req.params.accountId || '').trim());
+  if (result.ok) {
+    res.redirect(302, result.body.url);
+    return;
+  }
+  res.status(result.status).json({ ok: false, error: result.error });
 });
 
 app.get('/api/vault/presets', (_req, res) => {

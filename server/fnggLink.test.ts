@@ -6,6 +6,7 @@ import {
   decodeFnggPayload,
   encodeFnggPayload,
   FORTNITE_GG_LOCKER_URL_PREFIX,
+  lookupFnggItemId,
 } from './fnggLink.ts';
 
 test('fngg payload uses raw DEFLATE + Base64URL and round-trips metadata', () => {
@@ -41,4 +42,20 @@ test('built-in fngg exporter builds a Fortnite.gg link for the local portal lock
 
   const unknown = await buildFnggLinkForAccount('SomeUnknownAccount');
   assert.equal(unknown.status, 404);
+});
+
+test('fngg item lookup covers JIDO LEGO styles and every cosmetic category', () => {
+  const map = new Map<string, string>([
+    ['character_accentwall', '5003'],
+    ['id_skin_octane', '5001'],
+    ['sid_flake', '5002'],
+    ['brs12_braziltoucan', '5004'],
+    ['companion_louis', '5005'],
+  ]);
+  assert.equal(lookupFnggItemId(map, 'JunoOutfitStyle:JIDO_Character_AccentWall'), 5003);
+  assert.equal(lookupFnggItemId(map, 'VehicleCosmetics_Skin:ID_Skin_Octane'), 5001);
+  assert.equal(lookupFnggItemId(map, 'SparksSong:SID_Flake'), 5002);
+  assert.equal(lookupFnggItemId(map, 'BannerToken:BRS12_BrazilToucan'), 5004);
+  assert.equal(lookupFnggItemId(map, 'CosmeticCompanion:Companion_Louis'), 5005);
+  assert.equal(lookupFnggItemId(map, 'BeanOutfit:Bean_60sHippieA'), null);
 });

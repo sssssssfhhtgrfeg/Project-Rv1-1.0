@@ -20,7 +20,11 @@ import { getVault } from './vaultStore.ts';
 export const ATHENA_CREATED_MILESTONE_ISO = '2017-09-12T00:00:00.000Z';
 export const FORTNITE_GG_LOCKER_URL_PREFIX = 'https://fortnite.gg/my-locker?items=';
 
-/** `athena` cosmetic template prefixes that Fortnite.gg can import. */
+/**
+ * `athena` cosmetic template prefixes that Fortnite.gg can import.
+ * Every `athena` item is looked up in the Fortnite.gg map regardless of prefix;
+ * this list is used for `grantedItems` filtering and documentation.
+ */
 export const ATHENA_EXPORT_PREFIXES: readonly string[] = [
   'AthenaCharacter',
   'AthenaBackpack',
@@ -35,7 +39,26 @@ export const ATHENA_EXPORT_PREFIXES: readonly string[] = [
   'AthenaSpray',
   'AthenaToy',
   'AthenaShoes',
+  'AthenaPetCarrier',
   'CosmeticShoes',
+  'CosmeticCompanion',
+  'BannerToken',
+  'JunoOutfitStyle',
+  'JunoBuildingProp',
+  'JunoBuildingSet',
+  'BeanOutfit',
+  'VehicleCosmetics_Skin',
+  'VehicleCosmetics_Wheel',
+  'VehicleCosmetics_Body',
+  'VehicleCosmetics_Booster',
+  'VehicleCosmetics_DriftTrail',
+  'SparksSong',
+  'SparksGuitar',
+  'SparksBass',
+  'SparksDrum',
+  'SparksKeyboard',
+  'SparksMic',
+  'SparksAura',
 ];
 
 const COMMON_CORE_TOKEN_PREFIXES: readonly string[] = [
@@ -99,11 +122,19 @@ function parseNumericId(raw: string | undefined): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-function lookupNumericId(map: Map<string, string>, templateId: string): number | null {
+export function lookupFnggItemId(map: Map<string, string>, templateId: string): number | null {
   const bare = (templateId.split(':').pop() || '').trim().toLowerCase();
   if (!bare) return null;
   const direct = parseNumericId(map.get(bare));
   if (direct !== null) return direct;
+  // LEGO outfit styles (`JunoOutfitStyle:JIDO_...`) use Fortnite.gg keys
+  // without the `jido_` / `jid_` prefix (for example `character_accentwall`).
+  for (const prefix of ['jido_', 'jid_']) {
+    if (bare.startsWith(prefix)) {
+      const stripped = parseNumericId(map.get(bare.slice(prefix.length)));
+      if (stripped !== null) return stripped;
+    }
+  }
   const alias = EXTRA_FNGG_ALIASES[bare];
   if (alias) return parseNumericId(map.get(alias));
   return null;
@@ -165,20 +196,25 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
   let unmapped = 0;
   let totalOwned = 0;
 
-  const consider = (templateId: string, allowCommonCore: boolean) => {
+  const consider = (templateId: string, fromGrantedItems: boolean) => {
     const prefix = templateId.split(':')[0] || '';
-    const isAthena = ATHENA_EXPORT_PREFIXES.includes(prefix);
-    if (!isAthena) {
-      if (!allowCommonCore) return;
-      const isCommonCore =
-        COMMON_CORE_TOKEN_PREFIXES.includes(prefix) || templateId.toLowerCase().includes('founder');
-      if (!isCommonCore) return;
+    if (!prefix || !templateId.includes(':')) return;
+    // The locker container is not a cosmetic item.
+    if (prefix === 'CosmeticLocker') return;
+    // `athena` holds every cosmetic category (outfits, LEGO styles/builds,
+    // racing, festival, banners, companions, kicks, ...). Export all of them.
+    if (fromGrantedItems) {
+      const isExtra =
+        ATHENA_EXPORT_PREFIXES.includes(prefix) ||
+        COMMON_CORE_TOKEN_PREFIXES.includes(prefix) ||
+        templateId.toLowerCase().includes('founder');
+      if (!isExtra) return;
     }
     const key = templateId.toLowerCase();
     if (seenTemplates.has(key)) return;
     seenTemplates.add(key);
     totalOwned += 1;
-    const numericId = lookupNumericId(map, templateId);
+    const numericId = lookupFnggItemId(map, templateId);
     if (numericId !== null) exportedIds.add(numericId);
     else unmapped += 1;
   };
