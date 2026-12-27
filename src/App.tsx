@@ -709,6 +709,7 @@ export default function App() {
   const [stwMissions, setStwMissions] = useState<StwMission[]>([]);
   const [gatewayStatus, setGatewayStatus] = useState<BotGatewayStatus | null>(null);
   const [vaultBusy, setVaultBusy] = useState(false);
+  const [fnggExportBusy, setFnggExportBusy] = useState(false);
   const [vbucksInput, setVbucksInput] = useState('13500');
   const [winsInput, setWinsInput] = useState('42');
   const [elimsInput, setElimsInput] = useState('618');
@@ -773,6 +774,37 @@ export default function App() {
       // Non-blocking initial vault fetch
     }
   }, [syncVaultForm]);
+
+  const handleExportToFortniteGg = useCallback(async () => {
+    if (fnggExportBusy) return;
+    const accountId = (vault?.accountId || 'ProjectR_OfflineUser').trim();
+    setFnggExportBusy(true);
+    setErrorMsg(null);
+    try {
+      const resp = await fetch(`/api/project/accounts/${encodeURIComponent(accountId)}/fngg-link`);
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        error?: string;
+        url?: string;
+        exportedCount?: number;
+        unmappedCount?: number;
+      };
+      if (!resp.ok || !data.url) {
+        throw new Error(data.error || `Could not build the Fortnite.gg link (HTTP ${resp.status}).`);
+      }
+      if (!data.url.startsWith('https://fortnite.gg/')) {
+        throw new Error('The backend returned an unexpected Fortnite.gg link.');
+      }
+      window.open(data.url, '_blank', 'noopener,noreferrer');
+      setNoticeMsg(
+        `Opened Fortnite.gg with ${data.exportedCount ?? 0} exported items (${data.unmappedCount ?? 0} custom/unmapped).`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not export to Fortnite.gg.');
+    } finally {
+      setFnggExportBusy(false);
+    }
+  }, [fnggExportBusy, vault?.accountId]);
 
   const loadLockerCatalog = useCallback(async () => {
     setLockerCatalogLoading(true);
@@ -2020,6 +2052,17 @@ export default function App() {
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     Sync with Bot
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={fnggExportBusy}
+                    onClick={() => void handleExportToFortniteGg()}
+                    title="Open a shareable Fortnite.gg locker link with your Founder milestone stats"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-emerald-500/50 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-50 text-xs font-medium text-emerald-200"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    {fnggExportBusy ? 'Building Link…' : 'Export to Fortnite.gg'}
                   </button>
                 </div>
               </div>

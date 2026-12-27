@@ -431,19 +431,33 @@ pub fn verified_released_stw_catalog() -> Vec<StwCatalogEntry> {
         "Founder's Blazing Masamune", "legendary", true, true, false, CL_EARLY_ACCESS, GODROLL_MELEE);
 
     // Additional Deluxe/Llama Founder weapons (Ore canonical)
-    for (arch, sid, wid, name) in [
-        ("pistol_lawbringer", "Schematic:SID_Pistol_HandCannon_Founders_R_Ore_T04", "Weapon:WID_Pistol_HandCannon_Founders_R_Ore_T04", "Founder's Lawbringer"),
-        ("sniper_wasp", "Schematic:SID_Sniper_BoltAction_Founders_R_Ore_T04", "Weapon:WID_Sniper_BoltAction_Founders_R_Ore_T04", "Founder's Wasp"),
-        ("pistol_vendetta", "Schematic:SID_Pistol_Auto_Founders_R_Ore_T04", "Weapon:WID_Pistol_Auto_Founders_R_Ore_T04", "Founder's Vendetta"),
-        ("sniper_exterminator", "Schematic:SID_Sniper_Auto_Founders_R_Ore_T04", "Weapon:WID_Sniper_Auto_Founders_R_Ore_T04", "Founder's Exterminator"),
-        ("assault_raptor", "Schematic:SID_Assault_SemiAuto_Founders_R_Ore_T04", "Weapon:WID_Assault_SemiAuto_Founders_R_Ore_T04", "Founder's Raptor"),
-        ("shotgun_bearcat", "Schematic:SID_Shotgun_Auto_Founders_R_Ore_T04", "Weapon:WID_Shotgun_Auto_Founders_R_Ore_T04", "Founder's Bearcat"),
-        ("sniper_oneshot", "Schematic:SID_Sniper_NoScope_Founders_R_Ore_T04", "Weapon:WID_Sniper_NoScope_Founders_R_Ore_T04", "Founder's One Shot"),
-        ("pistol_judge", "Schematic:SID_Pistol_Revolver_Founders_R_Ore_T04", "Weapon:WID_Pistol_Revolver_Founders_R_Ore_T04", "Founder's Judge"),
-        ("pistol_viper", "Schematic:SID_Pistol_Auto_Fast_Founders_R_Ore_T04", "Weapon:WID_Pistol_Auto_Fast_Founders_R_Ore_T04", "Founder's Viper"),
-    ] {
-        ranged_single!(list, arch, sid, wid, name, "epic", false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED);
-    }
+    ranged_single!(list, "pistol_lawbringer",
+        "Schematic:SID_Pistol_HandCannon_Founders_R_Ore_T04", "Weapon:WID_Pistol_HandCannon_Founders_R_Ore_T04",
+        "Founder's Lawbringer", "epic", false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED);
+    ranged_single!(list, "sniper_wasp",
+        "Schematic:SID_Sniper_BoltAction_Founders_R_Ore_T04", "Weapon:WID_Sniper_BoltAction_Founders_R_Ore_T04",
+        "Founder's Wasp", "epic", false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED);
+    ranged_single!(list, "pistol_vendetta",
+        "Schematic:SID_Pistol_Auto_Founders_R_Ore_T04", "Weapon:WID_Pistol_Auto_Founders_R_Ore_T04",
+        "Founder's Vendetta", "epic", false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED);
+    ranged_single!(list, "sniper_exterminator",
+        "Schematic:SID_Sniper_Auto_Founders_R_Ore_T04", "Weapon:WID_Sniper_Auto_Founders_R_Ore_T04",
+        "Founder's Exterminator", "epic", false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED);
+    ranged_single!(list, "assault_raptor",
+        "Schematic:SID_Assault_SemiAuto_Founders_R_Ore_T04", "Weapon:WID_Assault_SemiAuto_Founders_R_Ore_T04",
+        "Founder's Raptor", "epic", false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED);
+    ranged_single!(list, "shotgun_bearcat",
+        "Schematic:SID_Shotgun_Auto_Founders_R_Ore_T04", "Weapon:WID_Shotgun_Auto_Founders_R_Ore_T04",
+        "Founder's Bearcat", "epic", false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED);
+    ranged_single!(list, "sniper_oneshot",
+        "Schematic:SID_Sniper_NoScope_Founders_R_Ore_T04", "Weapon:WID_Sniper_NoScope_Founders_R_Ore_T04",
+        "Founder's One Shot", "epic", false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED);
+    ranged_single!(list, "pistol_judge",
+        "Schematic:SID_Pistol_Revolver_Founders_R_Ore_T04", "Weapon:WID_Pistol_Revolver_Founders_R_Ore_T04",
+        "Founder's Judge", "epic", false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED);
+    ranged_single!(list, "pistol_viper",
+        "Schematic:SID_Pistol_Auto_Fast_Founders_R_Ore_T04", "Weapon:WID_Pistol_Auto_Fast_Founders_R_Ore_T04",
+        "Founder's Viper", "epic", false, true, false, CL_EARLY_ACCESS, GODROLL_RANGED);
 
     // --- 2. Mythic Storm King Weapons (5 Mythics) ---
     ranged_pair!(list, "msk_scourge",

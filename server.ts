@@ -427,6 +427,21 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
     ],
   },
   {
+    name: 'fngg',
+    description: 'Export your Project R locker to a shareable Fortnite.gg link with Founder stats',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/fngg user:ProjectRUser',
+    options: [
+      {
+        name: 'user',
+        description: 'Optional: player display name or account ID',
+        type: 3,
+        required: false,
+      },
+    ],
+  },
+  {
     name: 'grant',
     description: 'Grant a Fortnite cosmetic ID to your locker (shows real Fortnite PNG)',
     type: 1,
@@ -1257,6 +1272,7 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.path.startsWith('/api/vault')) return true;
   if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
   if (req.path.startsWith('/api/projectr')) return true;
+  if (req.path.startsWith('/api/project/')) return true;
   if (req.path.startsWith('/api/voice/')) return true;
   if (req.path.startsWith('/api/dataminer')) return true;
   if (req.path.startsWith('/api/lobby-bots')) return true;
@@ -1453,6 +1469,50 @@ app.get('/api/vault', (_req, res) => {
     cacheStats: getCosmeticCacheStats(),
     ...spriteData,
   });
+});
+
+/**
+ * Fortnite.gg locker export proxy. The Rust backend builds the shareable
+ * `https://fortnite.gg/my-locker?items=...` URL (raw DEFLATE + Base64URL)
+ * with the Founder milestone timestamps and account metadata.
+ */
+app.get('/api/project/accounts/:accountId/fngg-link', async (req, res) => {
+  // Flush the current portal locker (Unlock All, presets, grants) to
+  // ProjectR_Data/athena.json so the backend export uses fresh items.
+  await syncVaultAthenaFile().catch(() => {});
+  const requestedAccountId = String(req.params.accountId || '').trim();
+  const safeAccountId =
+    requestedAccountId.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 64) || 'ProjectR_OfflineUser';
+  // The web portal vault uses ProjectR_Offline_Account; the backend stores the local profile as ProjectR_OfflineUser.
+  const backendAccountId =
+    safeAccountId === 'ProjectR_Offline_Account' ? 'ProjectR_OfflineUser' : safeAccountId;
+  const adminAddr = (process.env.PROJECTR_ADMIN_ADDR || '127.0.0.1:3553').trim();
+  const secret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
+  const headers: Record<string, string> = {};
+  if (secret) headers['X-ProjectR-Admin-Secret'] = secret;
+  try {
+    const resp = await fetch(
+      `http://${adminAddr}/api/project/accounts/${encodeURIComponent(backendAccountId)}/fngg-link`,
+      { headers, signal: AbortSignal.timeout(20000) },
+    );
+    const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!resp.ok) {
+      res.status(resp.status).json({
+        ok: false,
+        error:
+          typeof body.error === 'string'
+            ? body.error
+            : `Backend returned HTTP ${resp.status}.`,
+      });
+      return;
+    }
+    res.json({ ...body, accountId: requestedAccountId || safeAccountId });
+  } catch {
+    res.status(503).json({
+      ok: false,
+      error: 'Project R backend is not running. Start ProjectR-Backend and try again.',
+    });
+  }
 });
 
 app.get('/api/vault/presets', (_req, res) => {

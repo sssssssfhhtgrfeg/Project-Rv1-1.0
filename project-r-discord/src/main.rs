@@ -21,6 +21,9 @@ use tokio_tungstenite::tungstenite::Message;
 const DISCORD_API_BASE: &str = "https://discord.com/api/v10";
 const DISCORD_GATEWAY_URL: &str = "wss://gateway.discord.gg/?v=10&encoding=json";
 const COLOR_RED: u32 = 0xDC2626;
+const COLOR_GOLD: u32 = 0xF59E0B;
+const COLOR_GREEN: u32 = 0x16A34A;
+const COLOR_BLUE: u32 = 0x3B82F6;
 
 #[derive(Clone)]
 struct BotRuntimeState {
@@ -738,6 +741,17 @@ fn slash_command_definitions() -> Value {
                     }]
                 }
             ]
+        },
+        {
+            "name": "fngg",
+            "description": "Export your Project R locker to a shareable Fortnite.gg link with Founder stats",
+            "type": 1,
+            "options": [{
+                "name": "user",
+                "description": "Optional: player display name or account ID",
+                "type": 3,
+                "required": false
+            }]
         }
     ])
 }
@@ -994,6 +1008,7 @@ struct SlashCommandReply {
     description: String,
     color: u32,
     thumbnail_png: Option<String>,
+    link_button: Option<(String, String)>,
 }
 
 impl SlashCommandReply {
@@ -1003,6 +1018,7 @@ impl SlashCommandReply {
             description: description.into(),
             color,
             thumbnail_png: None,
+            link_button: None,
         }
     }
 
@@ -1018,7 +1034,17 @@ impl SlashCommandReply {
             description: description.into(),
             color,
             thumbnail_png: verified,
+            link_button: None,
         }
+    }
+
+    /// Attach an interactive link button. Only Fortnite.gg URLs are allowed.
+    fn with_link_button(mut self, label: impl Into<String>, url: impl Into<String>) -> Self {
+        let url = url.into();
+        if url.starts_with("https://fortnite.gg/") && url.len() <= 2048 {
+            self.link_button = Some((label.into(), url));
+        }
+        self
     }
 }
 
@@ -2211,6 +2237,93 @@ async fn execute_slash_command(
                 }
             }
         }
+        "fngg" => {
+            let portal_vault = load_or_init_portal_vault(cfg);
+            let portal_name = portal_vault["displayName"]
+                .as_str()
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let portal_account_id = portal_vault["accountId"]
+                .as_str()
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let requested = opt_str(options, "user").map(str::trim).filter(|s| !s.is_empty());
+            let target_account = match requested {
+                None => "ProjectR_OfflineUser".to_string(),
+                Some(raw)
+                    if raw.eq_ignore_ascii_case(&portal_name) || raw == portal_account_id =>
+                {
+                    "ProjectR_OfflineUser".to_string()
+                }
+                Some(raw) => raw
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+                    .take(64)
+                    .collect::<String>(),
+            };
+            let target_account = if target_account.is_empty() {
+                "ProjectR_OfflineUser".to_string()
+            } else {
+                target_account
+            };
+            let url = format!(
+                "{http_base}/api/project/accounts/{target_account}/fngg-link"
+            );
+            match client.get(&url).send().await {
+                Ok(r) if r.status().is_success() => {
+                    let body: Value = r.json().await.unwrap_or_default();
+                    let link = body["url"].as_str().unwrap_or("").trim().to_string();
+                    if !link.starts_with("https://fortnite.gg/") {
+                        SlashCommandReply::simple(
+                            "Fortnite.gg Export Failed",
+                            "The backend did not return a valid Fortnite.gg locker link.",
+                            COLOR_RED,
+                        )
+                    } else {
+                        let display_name = body["displayName"]
+                            .as_str()
+                            .unwrap_or("ProjectRPlayer");
+                        let created = body["created"]
+                            .as_str()
+                            .unwrap_or("2017-09-12T00:00:00.000Z");
+                        let first_played = if created.starts_with("2017-09-12") {
+                            "Sep 12, 2017".to_string()
+                        } else {
+                            created.split('T').next().unwrap_or("Sep 12, 2017").to_string()
+                        };
+                        let account_level = body["accountLevel"].as_u64().unwrap_or(1);
+                        let book_level = body["bookLevel"].as_u64().unwrap_or(account_level);
+                        let vbucks = body["vbucks"].as_i64().unwrap_or(0);
+                        let wins = body["lifetimeWins"].as_u64().unwrap_or(0);
+                        let exported = body["exportedCount"].as_u64().unwrap_or(0);
+                        let unmapped = body["unmappedCount"].as_u64().unwrap_or(0);
+                        SlashCommandReply::simple(
+                            format!("{display_name} — Fortnite.gg Locker Export"),
+                            format!(
+                                "**First Played:** `{first_played}`\n**Account Level:** `{account_level}` | **Book Level:** `{book_level}`\n**V-Bucks:** `{vbucks}` | **Lifetime Wins:** `{wins}`\n**Exported Items:** `{exported}` | **Custom / Unmapped:** `{unmapped}`"
+                            ),
+                            COLOR_GOLD,
+                        )
+                        .with_link_button("Open in Fortnite.gg", link)
+                    }
+                }
+                Ok(r) => SlashCommandReply::simple(
+                    "Fortnite.gg Export Failed",
+                    format!(
+                        "Backend returned HTTP `{}` for `/api/project/accounts/{target_account}/fngg-link`.",
+                        r.status()
+                    ),
+                    COLOR_RED,
+                ),
+                Err(_) => SlashCommandReply::simple(
+                    "Backend Offline",
+                    "Start `ProjectR-Backend` to build a Fortnite.gg locker link.",
+                    COLOR_GOLD,
+                ),
+            }
+        }
         other => SlashCommandReply::simple(
             "Unknown Command",
             format!("Unrecognized command `{other}`."),
@@ -3065,13 +3178,26 @@ async fn run_discord_gateway_loop(
                                     embed["thumbnail"] = json!({ "url": png_url });
                                 }
 
+                                let mut data = json!({
+                                    "embeds": [embed]
+                                });
+                                if let Some((label, url)) = reply.link_button {
+                                    data["components"] = json!([{
+                                        "type": 1,
+                                        "components": [{
+                                            "type": 2,
+                                            "style": 5,
+                                            "label": label,
+                                            "url": url
+                                        }]
+                                    }]);
+                                }
+
                                 let _ = rest_client
                                     .post(&cb_url)
                                     .json(&json!({
                                         "type": 4,
-                                        "data": {
-                                            "embeds": [embed]
-                                        }
+                                        "data": data
                                     }))
                                     .send()
                                     .await;

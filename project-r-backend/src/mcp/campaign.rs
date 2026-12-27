@@ -893,6 +893,9 @@ mod tests {
             .items
             .contains_key("HomebaseBannerIcon:FoundersBannerUltimate"));
 
+        let camp_keys: HashSet<String> = camp.items.keys().cloned().collect();
+        assert_eq!(camp_keys.len(), camp.items.len());
+
         // Re-granting produces zero duplicate inserts
         let first_camp_count = first["grantedCampaign"].as_array().unwrap().len();
         assert!(first_camp_count >= 25);
@@ -900,9 +903,6 @@ mod tests {
             .expect("second idempotent call should succeed");
         assert_eq!(second["grantedCampaign"].as_array().unwrap().len(), 0);
         assert_eq!(second["grantedAthena"].as_array().unwrap().len(), 0);
-
-        let camp_keys: HashSet<&String> = camp.items.keys().collect();
-        assert_eq!(camp_keys.len(), camp.items.len());
     }
 
     #[test]

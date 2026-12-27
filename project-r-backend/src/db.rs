@@ -135,6 +135,15 @@ impl VaultStore {
             config: config.clone(),
         });
 
+        // Idempotent startup migration: pin Founder milestone profile timestamps
+        // (athena 2017-09-12, common_core 2017-07-25) on every existing account.
+        let backfilled = store.backfill_founder_milestones()?;
+        if backfilled > 0 {
+            tracing::info!(
+                "[ProjectR-Backend] Backfilled Founder milestone timestamps on {backfilled} account(s)"
+            );
+        }
+
         // Pre-warm default offline account if missing.
         let _ = store.get_or_create_account("ProjectR_OfflineUser", "ProjectRUser")?;
 
@@ -166,6 +175,65 @@ impl VaultStore {
         }
 
         Ok(store)
+    }
+
+    /// Startup backfill: rewrite stored account vaults so every profile carries
+    /// the earliest Founder milestone timestamps and milestone stats. Safe to
+    /// run on each start (only changed vaults are written).
+    fn backfill_founder_milestones(&self) -> Result<usize, String> {
+        let mut changed_vaults: Vec<AccountVault> = Vec::new();
+        {
+            let read_txn = self
+                .db
+                .begin_read()
+                .map_err(|e| format!("redb begin_read failed: {e}"))?;
+            let table = read_txn
+                .open_table(ACCOUNTS_TABLE)
+                .map_err(|e| format!("redb open_table(accounts) failed: {e}"))?;
+            for entry in table
+                .iter()
+                .map_err(|e| format!("redb accounts iter failed: {e}"))?
+            {
+                let (_, raw) = entry.map_err(|e| format!("redb entry failed: {e}"))?;
+                if let Ok(mut vault) = serde_json::from_str::<AccountVault>(raw.value()) {
+                    if crate::fngg::normalize_account_milestones(&mut vault) {
+                        changed_vaults.push(vault);
+                    }
+                }
+            }
+        }
+        if changed_vaults.is_empty() {
+            return Ok(0);
+        }
+
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|_| "VaultStore write lock poisoned".to_string())?;
+        let write_txn = self
+            .db
+            .begin_write()
+            .map_err(|e| format!("redb begin_write failed: {e}"))?;
+        {
+            let mut table = write_txn
+                .open_table(ACCOUNTS_TABLE)
+                .map_err(|e| format!("redb open_table(accounts) failed: {e}"))?;
+            for vault in &changed_vaults {
+                let json = serde_json::to_string(vault)
+                    .map_err(|e| format!("Failed to serialize vault: {e}"))?;
+                table
+                    .insert(vault.account_id.as_str(), json.as_str())
+                    .map_err(|e| format!("redb insert failed: {e}"))?;
+            }
+        }
+        write_txn
+            .commit()
+            .map_err(|e| format!("redb commit failed: {e}"))?;
+        let count = changed_vaults.len();
+        for vault in changed_vaults {
+            self.cache.insert(vault.account_id.clone(), vault);
+        }
+        Ok(count)
     }
 
     #[allow(dead_code)]
@@ -252,6 +320,10 @@ impl VaultStore {
             .map_err(|e| format!("redb commit failed: {e}"))?;
         self.cache.insert(vault.account_id.clone(), vault.clone());
         Ok(())
+    }
+
+    pub fn get_account(&self, account_id: &str) -> Result<Option<AccountVault>, String> {
+        self.read_account_unlocked(account_id)
     }
 
     pub fn get_or_create_account(

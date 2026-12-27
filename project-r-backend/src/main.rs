@@ -1,5 +1,6 @@
 mod catalog;
 mod db;
+mod fngg;
 mod legacy_importer;
 mod lobby_bot;
 mod mcp;
@@ -69,6 +70,7 @@ struct AppState {
     dataminer: Arc<dataminer::DataminerEngine>,
     asset_resolver: Arc<services::asset_resolver::AssetResolverService>,
     lobby_bots: Arc<lobby_bot::LobbyBotManager>,
+    fngg: Arc<fngg::FnggService>,
 }
 
 fn verify_admin_header(headers: &HeaderMap) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
@@ -620,19 +622,53 @@ fn mcp_profile_response(
             format!("Profile {} not found", profile_id.as_str()),
         );
     };
+    let profile_json = fngg::profile_for_query_response(vault, &profile);
     (
         StatusCode::OK,
         Json(json!({
             "profileRevision": profile.rvn,
             "profileId": profile.profile_id,
             "profileChangesBaseRevision": profile.rvn.saturating_sub(1),
-            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile }],
+            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile_json }],
             "profileCommandRevision": profile.command_revision,
             "serverTime": Utc::now(),
             "notifications": notifications,
             "responseVersion": 1
         })),
     )
+}
+
+/// `GET /api/project/accounts/{accountId}/fngg-link`
+/// Builds a shareable Fortnite.gg locker link with Founder account metadata.
+async fn projectr_account_fngg_link(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = account_id.trim().to_string();
+    if account_id.is_empty() || account_id.len() > 64 {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid accountId.");
+    }
+    let vault = match state.store.get_or_create_account(&account_id, "ProjectRUser") {
+        Ok(v) => v,
+        Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    // The portal locker (Unlock All, presets, STW bundle grants) is written to
+    // ProjectR_Data/athena.json. Merge it for the local account so the export
+    // matches what the player sees in the portal and game. Other accounts keep
+    // their own stored vault only.
+    let export_vault = if account_id == "ProjectR_OfflineUser" || account_id == "ProjectR_Offline_Account" {
+        fngg::merged_vault_with_portal_locker(&vault)
+    } else {
+        vault
+    };
+    let item_map = state.fngg.item_map().await;
+    match fngg::build_fngg_link(&export_vault, &item_map) {
+        Ok(export) => (
+            StatusCode::OK,
+            Json(serde_json::to_value(export).unwrap_or_default()),
+        ),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
 }
 
 async fn mcp_client_command(
@@ -1346,6 +1382,8 @@ async fn mcp_client_command(
                     attrs.insert("season_num".to_string(), json!(client_season));
                 }
             }
+            let mut profile_value = serde_json::to_value(&profile).unwrap_or_default();
+            fngg::apply_query_profile_overrides(&mut profile_value, &vault, parsed_profile);
             let resp = McpResponse {
                 profile_revision: profile.rvn,
                 profile_id: profile.profile_id.clone(),
@@ -1355,7 +1393,7 @@ async fn mcp_client_command(
                     item_id: None,
                     item: None,
                     name: Some("profile".to_string()),
-                    value: Some(serde_json::to_value(&profile).unwrap_or_default()),
+                    value: Some(profile_value),
                 }],
                 profile_command_revision: profile.command_revision,
                 server_time: Utc::now(),
@@ -1461,6 +1499,10 @@ async fn match_reward(
                 if crown_win && req.victory_royale {
                     let cur_crowns = attrs.get("crown_wins").and_then(|v| v.as_u64()).unwrap_or(0);
                     attrs.insert("crown_wins".to_string(), json!(cur_crowns + 1));
+                }
+                if req.victory_royale {
+                    let cur_wins = attrs.get("lifetime_wins").and_then(|v| v.as_u64()).unwrap_or(0);
+                    attrs.insert("lifetime_wins".to_string(), json!(cur_wins + 1));
                 }
             }
         }
@@ -2629,8 +2671,9 @@ async fn dedicated_server_grant_stw_exclusive_bundle(
         || state
             .store
             .get_account(&account_id)
-            .map(|v| v.progression_mode == ProgressionMode::Progression)
-            .unwrap_or(false);
+            .ok()
+            .flatten()
+            .is_some_and(|v| v.progression_mode == ProgressionMode::Progression);
     if existing_online_prog {
         if let Err(err) = verify_admin_header(&headers) {
             return err;
@@ -4939,6 +4982,10 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/fortnite/api/matchmaking/session/:session_id/join", post(matchmaking_session_join))
         .route("/api/projectr/shop/rotate", post(rotate_shop_now))
         .route(
+            "/api/project/accounts/:account_id/fngg-link",
+            get(projectr_account_fngg_link),
+        )
+        .route(
             "/fortnite/api/game/v2/profile/:account_id/client/:operation",
             post(mcp_client_command),
         )
@@ -5069,6 +5116,10 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
             get(get_portal_sync).post(post_portal_sync),
         )
         .route("/api/projectr/shop/rotate", post(rotate_shop_now))
+        .route(
+            "/api/project/accounts/:account_id/fngg-link",
+            get(projectr_account_fngg_link),
+        )
         .route("/api/projectr/match/reward", post(match_reward))
         .route("/api/projectr/gameplay/progress", post(gameplay_progress))
         .route("/api/projectr/stw/outpost", post(stw_outpost_save))
@@ -5185,6 +5236,7 @@ async fn main() {
         dataminer: Arc::new(dataminer::DataminerEngine::new("ProjectR_Data", "config")),
         asset_resolver,
         lobby_bots,
+        fngg: Arc::new(fngg::FnggService::new()),
     });
 
     // Local XMPP party chat / whisper commands -> lobby bot manager.

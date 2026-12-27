@@ -17,6 +17,15 @@ pub fn ensure_common_core_currencies(vault: &mut AccountVault) {
             attributes: json!({ "platform": "Shared" }),
             quantity: vault.vbucks,
         });
+    for template_id in ["Currency:MtxGiveaway", "Currency:MtxComplimentary"] {
+        cc.items
+            .entry(template_id.to_string())
+            .or_insert_with(|| McpItem {
+                template_id: template_id.to_string(),
+                attributes: json!({ "platform": "Shared" }),
+                quantity: 0,
+            });
+    }
     cc.items
         .entry(XRAY_TICKET_TEMPLATE.to_string())
         .or_insert_with(|| McpItem {

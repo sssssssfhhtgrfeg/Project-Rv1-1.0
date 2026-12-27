@@ -91,6 +91,7 @@ Release/
 
 # Local runtime state, vaults, OAuth state & downloaded cosmetic caches
 cache/
+data/cache/
 ProjectR_Data/
 Islands/
 *.redb
