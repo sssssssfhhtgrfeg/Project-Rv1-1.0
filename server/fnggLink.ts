@@ -1,0 +1,237 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { getFortniteGgItemsMap, LEGACY_ID_ALIASES } from './fortniteAssets.ts';
+import { buildVaultAthenaProfile, getCosmeticIndex } from './lockerChecker.ts';
+import { getVault } from './vaultStore.ts';
+
+/**
+ * Built-in Fortnite.gg locker link exporter for the web portal.
+ *
+ * The Rust backend has its own exporter. This module mirrors it so the portal
+ * and its built-in local backend runtime can still build a link when the
+ * ProjectR-Backend binary is not running.
+ *
+ * Payload format (same as the Rust exporter):
+ * `{created},vb={total},al={accountLevel},lw={wins},bl={bookLevel},nm={name},{delta item ids}`
+ * compressed with raw DEFLATE and encoded as URL-safe Base64 without padding.
+ */
+
+export const ATHENA_CREATED_MILESTONE_ISO = '2017-09-12T00:00:00.000Z';
+export const FORTNITE_GG_LOCKER_URL_PREFIX = 'https://fortnite.gg/my-locker?items=';
+
+/** `athena` cosmetic template prefixes that Fortnite.gg can import. */
+export const ATHENA_EXPORT_PREFIXES: readonly string[] = [
+  'AthenaCharacter',
+  'AthenaBackpack',
+  'AthenaPickaxe',
+  'AthenaGlider',
+  'AthenaDance',
+  'AthenaItemWrap',
+  'AthenaSkyDiveContrail',
+  'AthenaLoadingScreen',
+  'AthenaMusicPack',
+  'AthenaEmoji',
+  'AthenaSpray',
+  'AthenaToy',
+  'AthenaShoes',
+  'CosmeticShoes',
+];
+
+const COMMON_CORE_TOKEN_PREFIXES: readonly string[] = [
+  'HomebaseBannerIcon',
+  'HomebaseBannerColor',
+  'CardPack',
+  'Token',
+  'Entitlement',
+];
+
+const EXTRA_FNGG_ALIASES: Record<string, string> = {
+  ...LEGACY_ID_ALIASES,
+  cid_017_athena_commando_m_aerialassault: 'cid_017_athena_commando_m',
+  glider_founder_umbrella: 'founderumbrella',
+  umbrella_founders: 'founderumbrella',
+};
+
+export interface FnggLockerLinkResult {
+  ok: true;
+  accountId: string;
+  displayName: string;
+  url: string;
+  created: string;
+  vbucks: number;
+  accountLevel: number;
+  lifetimeWins: number;
+  bookLevel: number;
+  exportedCount: number;
+  unmappedCount: number;
+  customCount: number;
+  totalOwned: number;
+}
+
+export type FnggLinkOutcome =
+  | { status: 200; body: FnggLockerLinkResult }
+  | { status: 400 | 404 | 500 | 503; body: { ok: false; error: string } };
+
+/** Compress with raw DEFLATE (no zlib header) and encode as URL-safe Base64 without padding. */
+export function encodeFnggPayload(payload: string): string {
+  return zlib.deflateRawSync(Buffer.from(payload, 'utf8')).toString('base64url');
+}
+
+/** Reverse of `encodeFnggPayload`. */
+export function decodeFnggPayload(encoded: string): string {
+  return zlib.inflateRawSync(Buffer.from(encoded.trim(), 'base64url')).toString('utf8');
+}
+
+function sanitizeNameToken(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[^A-Za-z0-9_.-]/g, '_')
+    .slice(0, 32);
+  return cleaned.replace(/^_+|_+$/g, '') ? cleaned : 'ProjectRUser';
+}
+
+function parseNumericId(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const clean = raw.trim();
+  if (!/^\d+$/.test(clean)) return null;
+  const value = Number(clean);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function lookupNumericId(map: Map<string, string>, templateId: string): number | null {
+  const bare = (templateId.split(':').pop() || '').trim().toLowerCase();
+  if (!bare) return null;
+  const direct = parseNumericId(map.get(bare));
+  if (direct !== null) return direct;
+  const alias = EXTRA_FNGG_ALIASES[bare];
+  if (alias) return parseNumericId(map.get(alias));
+  return null;
+}
+
+async function loadItemMap(): Promise<Map<string, string>> {
+  let map = new Map<string, string>();
+  try {
+    map = await getFortniteGgItemsMap(false);
+  } catch {
+    map = new Map();
+  }
+  if (map.size < 100) {
+    // Fallback to the cache written by the Rust backend (same 24h cache file).
+    try {
+      const raw = JSON.parse(
+        fs.readFileSync(path.resolve('data', 'cache', 'fngg_items.json'), 'utf8'),
+      ) as Record<string, unknown>;
+      for (const [key, value] of Object.entries(raw)) {
+        const cleanKey = key.trim().toLowerCase();
+        const numeric = parseNumericId(String(value ?? ''));
+        if (cleanKey && numeric !== null) map.set(cleanKey, String(numeric));
+      }
+    } catch {
+      // Offline with no item cache: the link still carries account metadata.
+    }
+  }
+  return map;
+}
+
+export async function buildFnggLinkForAccount(requestedAccountId: string): Promise<FnggLinkOutcome> {
+  const vault = getVault();
+  const requested = requestedAccountId.trim();
+  const matchesLocal =
+    !requested ||
+    requested === vault.accountId ||
+    requested === 'ProjectR_OfflineUser' ||
+    requested === 'ProjectR_Offline_Account' ||
+    requested.toLowerCase() === vault.displayName.trim().toLowerCase();
+  if (!matchesLocal) {
+    return {
+      status: 404,
+      body: { ok: false, error: `Account ${requested.slice(0, 64)} is not stored on this portal.` },
+    };
+  }
+
+  const index = await getCosmeticIndex(false);
+  const built = buildVaultAthenaProfile(index);
+  const profileChanges = (
+    built.profile as {
+      profileChanges?: Array<{ profile?: { items?: Record<string, { templateId?: string }> } }>;
+    }
+  ).profileChanges;
+  const athenaItems = Object.values(profileChanges?.[0]?.profile?.items || {});
+
+  const map = await loadItemMap();
+  const exportedIds = new Set<number>();
+  const seenTemplates = new Set<string>();
+  let unmapped = 0;
+  let totalOwned = 0;
+
+  const consider = (templateId: string, allowCommonCore: boolean) => {
+    const prefix = templateId.split(':')[0] || '';
+    const isAthena = ATHENA_EXPORT_PREFIXES.includes(prefix);
+    if (!isAthena) {
+      if (!allowCommonCore) return;
+      const isCommonCore =
+        COMMON_CORE_TOKEN_PREFIXES.includes(prefix) || templateId.toLowerCase().includes('founder');
+      if (!isCommonCore) return;
+    }
+    const key = templateId.toLowerCase();
+    if (seenTemplates.has(key)) return;
+    seenTemplates.add(key);
+    totalOwned += 1;
+    const numericId = lookupNumericId(map, templateId);
+    if (numericId !== null) exportedIds.add(numericId);
+    else unmapped += 1;
+  };
+
+  for (const item of athenaItems) {
+    if (typeof item.templateId === 'string' && item.templateId) consider(item.templateId, false);
+  }
+  for (const item of vault.grantedItems) {
+    if (typeof item.templateId === 'string' && item.templateId) consider(item.templateId, true);
+  }
+
+  const unlockAll = vault.progressionMode === 'unlock_all';
+  const bookLevel = Math.max(
+    1,
+    Math.trunc(unlockAll ? Math.max(1000, vault.battlePassLevel) : vault.battlePassLevel),
+  );
+  const accountLevel = bookLevel;
+  const lifetimeWins = Math.max(0, Math.trunc(vault.stats?.wins ?? 0));
+  const vbucks = Math.trunc(vault.vbucks);
+  const created = ATHENA_CREATED_MILESTONE_ISO;
+  const sortedIds = [...exportedIds].sort((a, b) => a - b);
+
+  const tokens: string[] = [
+    created,
+    `vb=${vbucks}`,
+    `al=${accountLevel}`,
+    `lw=${lifetimeWins}`,
+    `bl=${bookLevel}`,
+    `nm=${sanitizeNameToken(vault.displayName)}`,
+  ];
+  let previous = 0;
+  sortedIds.forEach((id, idx) => {
+    tokens.push(String(idx === 0 ? id : id - previous));
+    previous = id;
+  });
+
+  const encoded = encodeFnggPayload(tokens.join(','));
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      accountId: vault.accountId,
+      displayName: vault.displayName,
+      url: `${FORTNITE_GG_LOCKER_URL_PREFIX}${encoded}`,
+      created,
+      vbucks,
+      accountLevel,
+      lifetimeWins,
+      bookLevel,
+      exportedCount: sortedIds.length,
+      unmappedCount: unmapped,
+      customCount: unmapped,
+      totalOwned,
+    },
+  };
+}

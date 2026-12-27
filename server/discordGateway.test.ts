@@ -278,3 +278,55 @@ test('all Discord commands return real official Fortnite PNG thumbnails with zer
   assert.equal(resolveCosmeticPngUrl('AthenaCharacter:CID_563_Athena_Commando_M_8Ball'), FORTNITE_PNGS.eightBall);
   assert.equal(resolveCosmeticPngUrl('AthenaPickaxe:Pickaxe_ID_178_StarWand'), FORTNITE_PNGS.starWand);
 });
+
+test('/fngg returns the Founder embed and an Open in Fortnite.gg link button', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalAdmin = process.env['PROJECTR_ADMIN_ADDR'];
+  const requestedUrls: string[] = [];
+  process.env['PROJECTR_ADMIN_ADDR'] = '127.0.0.1:3553';
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        accountId: 'ProjectR_OfflineUser',
+        displayName: 'ProjectRUser',
+        created: '2017-09-12T00:00:00.000Z',
+        vbucks: 1000000,
+        accountLevel: 1000,
+        lifetimeWins: 0,
+        bookLevel: 1000,
+        exportedCount: 16254,
+        unmappedCount: 78,
+        url: 'https://fortnite.gg/my-locker?items=abc',
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  }) as typeof fetch;
+  try {
+    const { runFnggCommand } = await import('./discordGateway.ts');
+    const reply = await runFnggCommand([], 'tester');
+    assert.match(reply.embed.title, /Fortnite\.gg/);
+    assert.match(reply.embed.description, /First Played:\*\* `Sep 12, 2017`/);
+    assert.match(reply.embed.description, /Exported Items:\*\* `16254`/);
+    assert.match(reply.embed.description, /V-Bucks:\*\* `1000000`/);
+    const row = reply.components?.[0];
+    assert.equal(row?.type, 1);
+    assert.equal(row?.components[0]?.type, 2);
+    assert.equal(row?.components[0]?.style, 5);
+    assert.equal(row?.components[0]?.label, 'Open in Fortnite.gg');
+    assert.equal(row?.components[0]?.url, 'https://fortnite.gg/my-locker?items=abc');
+    assert.equal(
+      requestedUrls[0],
+      'http://127.0.0.1:3553/api/project/accounts/ProjectR_OfflineUser/fngg-link',
+    );
+
+    const named = await runFnggCommand([{ name: 'user', value: 'ProjectRUser' }], 'tester');
+    assert.match(named.embed.title, /Fortnite\.gg/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalAdmin === undefined) delete process.env['PROJECTR_ADMIN_ADDR'];
+    else process.env['PROJECTR_ADMIN_ADDR'] = originalAdmin;
+  }
+});

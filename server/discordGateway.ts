@@ -74,6 +74,7 @@ import {
   grantUnreleasedItemToSandbox,
   queryUnreleasedCatalog,
 } from './unreleasedCatalog.ts';
+import { buildFnggLinkForAccount } from './fnggLink.ts';
 
 const DISCORD_GATEWAY_URL = 'wss://gateway.discord.gg/?v=10&encoding=json';
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
@@ -1250,6 +1251,167 @@ export function runCommandAgainstVault(
   }
 }
 
+export interface DiscordActionRow {
+  type: number;
+  components: Array<{
+    type: number;
+    style?: number;
+    label?: string;
+    url?: string;
+    custom_id?: string;
+  }>;
+}
+
+export interface FnggCommandReply {
+  embed: DiscordEmbedPayload;
+  components?: DiscordActionRow[];
+}
+
+function formatFounderFirstPlayed(created: string): string {
+  if (created.startsWith('2017-09-12')) return 'Sep 12, 2017';
+  const datePart = created.split('T')[0] || '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(datePart) ? datePart : 'Sep 12, 2017';
+}
+
+/// `/fngg [user]`: ask the backend for the shareable Fortnite.gg locker link
+/// and return an embed with the Founder stats plus an "Open in Fortnite.gg" button.
+export async function runFnggCommand(
+  options: InteractionOption[],
+  _invoker: string,
+): Promise<FnggCommandReply> {
+  const COLOR_GOLD = 0xf59e0b;
+  const COLOR_RED = 0xdc2626;
+  const vault = getVault();
+  const requested = (optStr(options, 'user') || '').trim();
+  const localAccountId = 'ProjectR_OfflineUser';
+  let targetAccount = localAccountId;
+  if (requested) {
+    const matchesLocal =
+      requested === vault.accountId ||
+      requested === localAccountId ||
+      requested === 'ProjectR_Offline_Account' ||
+      requested.toLowerCase() === vault.displayName.trim().toLowerCase();
+    targetAccount = matchesLocal
+      ? localAccountId
+      : requested.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 64) || localAccountId;
+  }
+
+  const adminAddr = (process.env['PROJECTR_ADMIN_ADDR'] || '127.0.0.1:3553').trim() || '127.0.0.1:3553';
+  const secret = (process.env['PROJECTR_ADMIN_SECRET'] || '').trim();
+  const headers: Record<string, string> = {};
+  if (secret) headers['X-ProjectR-Admin-Secret'] = secret;
+
+  let body: Record<string, unknown> | null = null;
+  try {
+    const resp = await fetch(
+      `http://${adminAddr}/api/project/accounts/${encodeURIComponent(targetAccount)}/fngg-link`,
+      { headers, signal: AbortSignal.timeout(20000) },
+    );
+    const parsed = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (resp.ok) {
+      body = parsed;
+    } else if (resp.status === 404 || resp.status === 503) {
+      // Backend missing, or the portal's built-in runtime has no route: use the built-in exporter.
+      body = null;
+    } else {
+      const detail = typeof parsed.error === 'string' ? ` (${parsed.error.slice(0, 180)})` : '';
+      return {
+        embed: {
+          title: 'Fortnite.gg Export Failed',
+          description: `Backend returned HTTP \`${resp.status}\` for \`/api/project/accounts/${targetAccount}/fngg-link\`${detail}.`,
+          color: COLOR_RED,
+        },
+      };
+    }
+  } catch {
+    // Backend not reachable: use the built-in exporter.
+    body = null;
+  }
+
+  if (!body) {
+    const fallback = await buildFnggLinkForAccount(targetAccount);
+    if (fallback.status === 200) {
+      body = fallback.body as unknown as Record<string, unknown>;
+    } else if (fallback.status === 404) {
+      return {
+        embed: {
+          title: 'Fortnite.gg Export Failed',
+          description: String(fallback.body.error || 'Account not found.'),
+          color: COLOR_RED,
+        },
+      };
+    } else {
+      return {
+        embed: {
+          title: 'Fortnite.gg Export Failed',
+          description: 'Could not build the Fortnite.gg link. Start `ProjectR-Backend` and try again.',
+          color: COLOR_GOLD,
+        },
+      };
+    }
+  }
+
+  try {
+    const link = typeof body.url === 'string' ? body.url.trim() : '';
+    if (!link.startsWith('https://fortnite.gg/')) {
+      return {
+        embed: {
+          title: 'Fortnite.gg Export Failed',
+          description: 'The backend did not return a valid Fortnite.gg locker link.',
+          color: COLOR_RED,
+        },
+      };
+    }
+    const displayName =
+      typeof body.displayName === 'string' && body.displayName.trim()
+        ? body.displayName.trim()
+        : 'ProjectRPlayer';
+    const created = typeof body.created === 'string' ? body.created : '2017-09-12T00:00:00.000Z';
+    const num = (key: string, fallback = 0) =>
+      typeof body[key] === 'number' ? (body[key] as number) : fallback;
+    const accountLevel = num('accountLevel', 1000);
+    const bookLevel = num('bookLevel', accountLevel);
+    const vbucks = num('vbucks');
+    const wins = num('lifetimeWins');
+    const exported = num('exportedCount');
+    const unmapped = num('unmappedCount');
+    return {
+      embed: {
+        title: `${displayName} — Fortnite.gg Locker Export`,
+        description: [
+          `**First Played:** \`${formatFounderFirstPlayed(created)}\``,
+          `**Account Level:** \`${accountLevel}\` | **Book Level:** \`${bookLevel}\``,
+          `**V-Bucks:** \`${vbucks}\` | **Lifetime Wins:** \`${wins}\``,
+          `**Exported Items:** \`${exported}\` | **Custom / Unmapped:** \`${unmapped}\``,
+        ].join('\n'),
+        color: COLOR_GOLD,
+        footer: { text: 'Project R V3.0.0 • Fortnite.gg Locker Export' },
+      },
+      components: [
+        {
+          type: 1,
+          components: [
+            {
+              type: 2,
+              style: 5,
+              label: 'Open in Fortnite.gg',
+              url: link,
+            },
+          ],
+        },
+      ],
+    };
+  } catch {
+    return {
+      embed: {
+        title: 'Fortnite.gg Export Failed',
+        description: 'Could not build the Fortnite.gg locker link. Try again in a moment.',
+        color: COLOR_GOLD,
+      },
+    };
+  }
+}
+
 export function startDiscordBotGateway(token: string) {
   const trimmed = token.trim();
   if (!trimmed) return;
@@ -1716,6 +1878,50 @@ export function startDiscordBotGateway(token: string) {
                       description: err instanceof Error ? err.message : 'Failed processing /stw-exclusives.',
                       color: 0xdc2626,
                     }],
+                  }),
+                }).catch(() => {});
+              }
+            })();
+            return;
+          }
+
+          if (commandName === 'fngg') {
+            gatewayStatus.handledInteractions += 1;
+            void (async () => {
+              // Defer publicly; building the full Unlock All link can exceed Discord's 3 second window.
+              await fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: 5 }),
+              }).catch(() => {});
+              const patchUrl = `${DISCORD_API_BASE}/webhooks/${applicationId}/${interactionToken}/messages/@original`;
+              try {
+                // Flush the current portal locker (Unlock All, presets, grants) to ProjectR_Data/athena.json first.
+                await syncVaultAthenaFile().catch(() => {});
+                const reply = await runFnggCommand(options, invoker);
+                await fetch(patchUrl, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    embeds: [reply.embed],
+                    ...(reply.components ? { components: reply.components } : {}),
+                  }),
+                }).catch(() => {});
+              } catch (err) {
+                await fetch(patchUrl, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    embeds: [
+                      {
+                        title: 'Fortnite.gg Export Failed',
+                        description: (err instanceof Error
+                          ? err.message
+                          : 'Failed building the Fortnite.gg link.'
+                        ).slice(0, 1800),
+                        color: 0xdc2626,
+                      },
+                    ],
                   }),
                 }).catch(() => {});
               }

@@ -25,6 +25,7 @@ import {
   localLobbyBotApi,
   registerLocalLobbyBotsWs,
 } from './lobbyBotsLocal.ts';
+import { buildFnggLinkForAccount } from './fnggLink.ts';
 
 export interface BackendServicePortStatus {
   name: 'http' | 'xmpp' | 'admin';
@@ -502,6 +503,20 @@ function createAdminServer(port: number): Server {
           }
         }, 'Backend Sync');
         sendJson(res, 200, { ok: true, syncedAt: new Date().toISOString() });
+        return;
+      }
+
+      const fnggMatch =
+        req.method === 'GET' ? pathname.match(/^\/api\/project\/accounts\/([^/]+)\/fngg-link$/) : null;
+      if (fnggMatch) {
+        let accountId = 'ProjectR_OfflineUser';
+        try {
+          accountId = decodeURIComponent(fnggMatch[1] || '') || 'ProjectR_OfflineUser';
+        } catch {
+          accountId = fnggMatch[1] || 'ProjectR_OfflineUser';
+        }
+        const result = await buildFnggLinkForAccount(accountId);
+        sendJson(res, result.status, result.body);
         return;
       }
 

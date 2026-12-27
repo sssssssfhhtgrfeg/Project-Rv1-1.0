@@ -110,6 +110,7 @@ import {
 import { rotateVaultShopLive } from './server/shopSync.ts';
 import { resolveCosmeticPngUrl } from './server/fortniteAssets.ts';
 import { getBotGatewayStatus, startDiscordBotGateway } from './server/discordGateway.ts';
+import { buildFnggLinkForAccount } from './server/fnggLink.ts';
 import { localVoiceRelay } from './server/voiceRelay.ts';
 import { setupDataminerRoutes } from './server/dataminerRoutes.ts';
 import { isOwnerDiscordUser, setupDevRoutes } from './server/devConsole.ts';
@@ -149,6 +150,24 @@ interface DiscordGuildResponse {
 
 function isSnowflake(value: unknown): value is string {
   return typeof value === 'string' && /^\d{17,22}$/.test(value.trim());
+}
+
+// Discord bot tokens start with base64url(application id). Use it when DISCORD_CLIENT_ID is not set.
+function deriveDiscordClientIdFromBotToken(token: string): string {
+  const first = token.split('.')[0] || '';
+  if (!first) return '';
+  try {
+    const decoded = Buffer.from(first, 'base64url').toString('utf8').trim();
+    return isSnowflake(decoded) ? decoded : '';
+  } catch {
+    return '';
+  }
+}
+
+function configuredDiscordClientId(): string {
+  const explicit = (process.env['DISCORD_CLIENT_ID'] || '').trim();
+  if (explicit) return explicit;
+  return deriveDiscordClientIdFromBotToken((process.env['DISCORD_BOT_TOKEN'] || '').trim());
 }
 
 function canManageGuild(guild: DiscordGuildResponse): boolean {
@@ -1428,7 +1447,7 @@ setupDataminerRoutes(app);
 
 // Return public setup metadata (never expose secrets)
 app.get('/api/bot/config', (_req, res) => {
-  const clientId = process.env['DISCORD_CLIENT_ID'] || '';
+  const clientId = configuredDiscordClientId();
   const clientSecret = process.env['DISCORD_CLIENT_SECRET'] || '';
   const botToken = process.env['DISCORD_BOT_TOKEN'] || '';
   res.json({
@@ -1576,13 +1595,20 @@ app.get('/api/project/accounts/:accountId/fngg-link', async (req, res) => {
   const secret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
   const headers: Record<string, string> = {};
   if (secret) headers['X-ProjectR-Admin-Secret'] = secret;
+  let backendFailure = '';
   try {
     const resp = await fetch(
       `http://${adminAddr}/api/project/accounts/${encodeURIComponent(backendAccountId)}/fngg-link`,
       { headers, signal: AbortSignal.timeout(20000) },
     );
     const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!resp.ok) {
+    if (resp.ok) {
+      res.json({ ...body, accountId: requestedAccountId || safeAccountId });
+      return;
+    }
+    // 404/503: backend is missing, or an older/portal runtime does not have this route yet.
+    // Fall through to the portal's built-in exporter so the button always works.
+    if (resp.status !== 404 && resp.status !== 503) {
       res.status(resp.status).json({
         ok: false,
         error:
@@ -1592,13 +1618,23 @@ app.get('/api/project/accounts/:accountId/fngg-link', async (req, res) => {
       });
       return;
     }
-    res.json({ ...body, accountId: requestedAccountId || safeAccountId });
+    backendFailure = typeof body.error === 'string' ? body.error : `Backend returned HTTP ${resp.status}.`;
   } catch {
-    res.status(503).json({
-      ok: false,
-      error: 'Project R backend is not running. Start ProjectR-Backend and try again.',
-    });
+    backendFailure = 'Backend is not reachable.';
   }
+
+  const fallback = await buildFnggLinkForAccount(backendAccountId);
+  if (fallback.status === 200) {
+    res.json({ ...fallback.body, accountId: requestedAccountId || safeAccountId });
+    return;
+  }
+  res.status(fallback.status === 404 ? 404 : 503).json({
+    ok: false,
+    error:
+      fallback.status === 404
+        ? String(fallback.body.error || 'Account not found.')
+        : `Could not build the Fortnite.gg link (${backendFailure || 'backend unavailable'}).`,
+  });
 });
 
 app.get('/api/vault/presets', (_req, res) => {
@@ -3787,7 +3823,7 @@ app.post('/api/bot/register-commands', async (req, res) => {
     return;
   }
 
-  const clientId = (process.env['DISCORD_CLIENT_ID'] || '').trim();
+  const clientId = configuredDiscordClientId();
   const botToken = (process.env['DISCORD_BOT_TOKEN'] || '').trim();
   if (!isSnowflake(clientId)) {
     res.status(400).json({ error: 'DISCORD_CLIENT_ID must be a valid Discord Application Snowflake.' });
@@ -3980,7 +4016,7 @@ export class ErrorOverlay extends HTMLElement {}
         console.warn('Could not auto-start local backend:', err instanceof Error ? err.message : err);
       });
 
-    const clientId = (process.env['DISCORD_CLIENT_ID'] || '').trim();
+    const clientId = configuredDiscordClientId();
     const botToken = (process.env['DISCORD_BOT_TOKEN'] || '').trim();
     if (botToken) {
       startDiscordBotGateway(botToken);
