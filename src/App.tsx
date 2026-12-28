@@ -786,6 +786,7 @@ export default function App() {
         error?: string;
         url?: string;
         exportedCount?: number;
+        bundleCount?: number;
         unmappedCount?: number;
       };
       if (!resp.ok || !data.url) {
@@ -796,7 +797,7 @@ export default function App() {
       }
       window.open(data.url, '_blank', 'noopener,noreferrer');
       setNoticeMsg(
-        `Opened Fortnite.gg with ${data.exportedCount ?? 0} exported items (${data.unmappedCount ?? 0} custom/unmapped).`,
+        `Opened Fortnite.gg with ${data.exportedCount ?? 0} exported items + ${data.bundleCount ?? 0} bundles (${data.unmappedCount ?? 0} custom/unmapped).`,
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not export to Fortnite.gg.');

@@ -85,6 +85,37 @@ export function isExcludedFnggTemplate(templateId: string): boolean {
   return EXCLUDED_FNGG_BARE_IDS.has(bare);
 }
 
+/**
+ * Real cosmetic item keys that happen to contain "pack" (for example
+ * `character_pinetrimpack` = MrSavage outfit, `backpack_zoneolive_pack` =
+ * Legolas' Quiver). They are items, not bundles.
+ */
+const FNGG_ITEM_PACK_PREFIXES: readonly string[] = [
+  'backpack_', 'banner_', 'character_', 'pickaxe_', 'spray_', 'loadingscreen_',
+  'wrap_', 'emoticon_', 'companion_', 'eid_', 'sid_', 'shoes_', 'glider_',
+  'trails_', 'bid_', 'cid_', 'vehicle', 'carskin_', 'wheel_', 'sparks_',
+  'musicpack_', 'lsid_', 'jido_', 'bean_', 'bannertoken_', 'petcarrier_', 'petid_',
+];
+
+/**
+ * Fortnite.gg recognizes bundles/packs as a separate locker category. In its
+ * item map, bundle keys contain "bundle" (`darkminionbundle`, `_bundle`,
+ * `bundle_*`), start with `pack_` or end with `pack` (`galaxypack`,
+ * `*leveluppack`), while LEGO building props (`jbpid_*`) and items listed in
+ * `FNGG_ITEM_PACK_PREFIXES` are normal cosmetics.
+ */
+export function isFortniteGgBundleKey(rawKey: string): boolean {
+  const key = rawKey.trim().toLowerCase();
+  if (!key || key.startsWith('jbpid_')) return false;
+  const looksLikeBundle =
+    key.includes('bundle') || key.startsWith('pack_') || key.endsWith('pack');
+  if (!looksLikeBundle) return false;
+  if (key.endsWith('pack') && FNGG_ITEM_PACK_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+    return false;
+  }
+  return true;
+}
+
 const EXTRA_FNGG_ALIASES: Record<string, string> = {
   ...LEGACY_ID_ALIASES,
   cid_017_athena_commando_m_aerialassault: 'cid_017_athena_commando_m',
@@ -103,6 +134,7 @@ export interface FnggLockerLinkResult {
   lifetimeWins: number;
   bookLevel: number;
   exportedCount: number;
+  bundleCount: number;
   unmappedCount: number;
   customCount: number;
   totalOwned: number;
@@ -243,6 +275,19 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
     if (typeof item.templateId === 'string' && item.templateId) consider(item.templateId, true);
   }
 
+  const itemCount = exportedIds.size;
+
+  // Add every bundle/pack that Fortnite.gg supports (its map keys); `exportedIds`
+  // already holds the owned cosmetics, so an overlapping id is not counted twice.
+  let bundleCount = 0;
+  for (const [key, value] of map) {
+    if (!isFortniteGgBundleKey(key)) continue;
+    const numericId = parseNumericId(value);
+    if (numericId === null || exportedIds.has(numericId)) continue;
+    exportedIds.add(numericId);
+    bundleCount += 1;
+  }
+
   const unlockAll = vault.progressionMode === 'unlock_all';
   const bookLevel = Math.max(
     1,
@@ -281,7 +326,8 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
       accountLevel,
       lifetimeWins,
       bookLevel,
-      exportedCount: sortedIds.length,
+      exportedCount: itemCount,
+      bundleCount,
       unmappedCount: unmapped,
       customCount: unmapped,
       totalOwned,

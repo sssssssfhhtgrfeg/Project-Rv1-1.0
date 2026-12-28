@@ -7,6 +7,7 @@ import {
   encodeFnggPayload,
   FORTNITE_GG_LOCKER_URL_PREFIX,
   isExcludedFnggTemplate,
+  isFortniteGgBundleKey,
   lookupFnggItemId,
 } from './fnggLink.ts';
 
@@ -32,6 +33,7 @@ test('built-in fngg exporter builds a Fortnite.gg link for the local portal lock
   assert.ok(result.body.url.startsWith(FORTNITE_GG_LOCKER_URL_PREFIX));
   assert.equal(result.body.created, ATHENA_CREATED_MILESTONE_ISO);
   assert.ok(result.body.exportedCount > 0);
+  assert.ok(result.body.bundleCount > 0);
   const decoded = decodeFnggPayload(result.body.url.slice(FORTNITE_GG_LOCKER_URL_PREFIX.length));
   const [created, vb, al, lw, bl] = decoded.split(',');
   assert.equal(created, ATHENA_CREATED_MILESTONE_ISO);
@@ -68,4 +70,29 @@ test('fngg export drops the four Ranker umbrella variants and keeps the default 
   assert.equal(isExcludedFnggTemplate('AthenaGlider:Solo_Umbrella'), false);
   assert.equal(isExcludedFnggTemplate('AthenaGlider:DefaultGlider'), false);
   assert.equal(isExcludedFnggTemplate('AthenaGlider:FounderUmbrella'), false);
+});
+
+test('fngg bundle keys cover packs and bundles but not cosmetic items', () => {
+  for (const key of [
+    'darkminionbundle',
+    'bundle_fuzzystripe',
+    'pack_ps_blazinwheelspack',
+    'galaxypack',
+    'galaxyknightleveluppack',
+    'haikuheron_bundle',
+  ]) {
+    assert.equal(isFortniteGgBundleKey(key), true, `${key} should be a bundle`);
+  }
+  for (const key of [
+    'character_pinetrimpack',
+    'pickaxe_surgeraven_pack',
+    'backpack_zoneolive_pack',
+    'spray_sparkspack',
+    'jbpid_vesr_partsbundle_14',
+    'jbpid_htdm_starterpack',
+    'cid_694_athena_commando_m_catburglar',
+    'solo_umbrella',
+  ]) {
+    assert.equal(isFortniteGgBundleKey(key), false, `${key} should not be a bundle`);
+  }
 });

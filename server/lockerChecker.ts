@@ -74,6 +74,14 @@ export interface CosmeticMetadata {
   exclusive: boolean;
   ogReason: string | null;
   isReleased: boolean;
+  /**
+   * Number of days the item appeared in the Item Shop (Fortnite-API
+   * `shopHistory`). `0` means never sold; absent means the section has no
+   * shop tracking (LEGO styles, Fall Guys beans, banner catalog).
+   */
+  shopDays?: number;
+  /** Most recent Item Shop date (ISO string), or null when never sold. */
+  lastShopDate?: string | null;
 }
 
 export type CanonicalCategory =
@@ -181,7 +189,7 @@ const META_CACHE_FILE = path.join(CACHE_DIR, 'metadata_index.json');
 const ATHENA_EXPORT_FILE = path.resolve('ProjectR_Data', 'athena.json');
 const MAX_DISCORD_BYTES = 7.8 * 1024 * 1024;
 const INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const META_SCHEMA_VERSION = 12;
+const META_SCHEMA_VERSION = 13;
 
 export interface ExclusiveStyleRule {
   id: string;
@@ -898,8 +906,10 @@ function reclassifyIndexEntries(index: CompactMetaIndex): void {
     m.exclusive = excl.exclusive;
     m.ogReason = excl.reason;
     applyFortniteGgIconUrls(m);
+    const hasShopHistory = typeof m.shopDays === 'number' && m.shopDays > 0;
     if (
       m.isReleased &&
+      !hasShopHistory &&
       (!m.iconUrl ||
         !m.name?.trim() ||
         isPhPlaceholderEntry(m) ||
@@ -1000,6 +1010,8 @@ interface CompactMetaIndex {
 
 let metaIndexMem: CompactMetaIndex | null = null;
 let metaLoadPromise: Promise<CompactMetaIndex> | null = null;
+/** Older-schema disk cache kept as read-only fallback when a rebuild is offline. */
+let staleMetaCache: CompactMetaIndex | null = null;
 
 function ensureCacheDirs() {
   fs.mkdirSync(ICONS_DIR, { recursive: true });
@@ -1021,6 +1033,8 @@ interface FortniteApiItem {
   introduction?: { chapter?: string; season?: string; text?: string; backendValue?: number };
   variants?: Array<{ options?: unknown[] }>;
   added?: string;
+  /** Item Shop appearance dates (only returned when `responseFlags=4`). */
+  shopHistory?: string[];
 }
 
 interface FortniteApiUnifiedResponse {
@@ -1079,6 +1093,17 @@ function isCosmeticReleased(
   // BR items must have a real name; non-BR styles (lego) may derive names from cosmeticId.
   if (section !== 'lego' && (!name || name === 'tbd' || name === 'null' || name === 'none')) {
     return false;
+  }
+  // Official Item Shop history is authoritative proof of release. It overrides
+  // placeholder descriptions (for example a new shop pickaxe with "TBD") and
+  // default/NPC/duplicate name heuristics ("Blank" vehicle skins, Chapter 6
+  // boss outfits, descriptions such as "No System too encrypted.").
+  const shopDays = Array.isArray(raw.shopHistory) ? raw.shopHistory.length : 0;
+  if (shopDays > 0) {
+    const shopIcon = Boolean(raw.images?.smallIcon || raw.images?.icon || raw.images?.featured);
+    const emoteSubAsset =
+      section === 'br' && isInternalEmoteSubAsset(id, raw.type?.backendValue || '', shopIcon);
+    if (!emoteSubAsset) return true;
   }
   if (desc === 'tbd' || desc === 'placeholder' || desc === 'test') return false;
   if (/\b(unreleased|scrapped|removed|staging|encrypted|placeholder|do not ship|do not use|debug|devonly|dev only)\b/i.test(`${name} ${desc}`)) return false;
@@ -1189,7 +1214,8 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
       if (
         parsed?.itemsById &&
         Object.keys(parsed.itemsById).length > 100 &&
-        typeof sample?.isReleased === 'boolean'
+        typeof sample?.isReleased === 'boolean' &&
+        parsed.schemaVersion === META_SCHEMA_VERSION
       ) {
         reclassifyIndexEntries(parsed);
         parsed.schemaVersion = META_SCHEMA_VERSION;
@@ -1260,6 +1286,14 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
         if (Date.now() - stat.mtimeMs < INDEX_MAX_AGE_MS) {
           return parsed;
         }
+      } else if (
+        parsed?.itemsById &&
+        Object.keys(parsed.itemsById).length > 100 &&
+        typeof sample?.isReleased === 'boolean'
+      ) {
+        // Old schema (no shop fields): keep it as a fallback in case the rebuild
+        // cannot reach fortnite-api.com.
+        staleMetaCache = parsed;
       }
     } catch {
       // Rebuild below
@@ -1279,6 +1313,15 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
     const itemsByName: Record<string, string> = {};
     const sectionCounts = emptySectionCounts();
     const sources: string[] = ['https://fortnite.gg/api/items.json'];
+
+    const shopFieldsFromRaw = (
+      raw: FortniteApiItem,
+    ): Pick<CosmeticMetadata, 'shopDays' | 'lastShopDate'> => {
+      const days = Array.isArray(raw.shopHistory)
+        ? raw.shopHistory.filter((d): d is string => typeof d === 'string' && d.length > 0)
+        : [];
+      return { shopDays: days.length, lastShopDate: days.length ? days[days.length - 1] : null };
+    };
 
     const registerItem = (meta: CosmeticMetadata) => {
       const lowerId = meta.id.toLowerCase();
@@ -1329,6 +1372,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
           exclusive: excl.exclusive,
           ogReason: excl.reason,
           isReleased: isCosmeticReleased(raw, 'br'),
+          ...shopFieldsFromRaw(raw),
         });
         sectionCounts.br += 1;
       }
@@ -1336,16 +1380,17 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
 
     let unifiedOk = false;
     try {
-      const resp = await fetch('https://fortnite-api.com/v2/cosmetics?language=en', {
+      // `responseFlags=4` adds Item Shop history (`shopHistory`) to each item.
+      const resp = await fetch('https://fortnite-api.com/v2/cosmetics?language=en&responseFlags=4', {
         headers: { 'User-Agent': 'ProjectR-LockerChecker/1.0' },
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(45000),
       });
       if (resp.ok) {
         const json = (await resp.json()) as FortniteApiUnifiedResponse;
         const data = json.data || {};
         if (Array.isArray(data.br) && data.br.length > 0) {
           unifiedOk = true;
-          sources.push('https://fortnite-api.com/v2/cosmetics?language=en');
+          sources.push('https://fortnite-api.com/v2/cosmetics?language=en&responseFlags=4');
           ingestBrList(data.br);
 
           for (const raw of data.tracks || []) {
@@ -1370,6 +1415,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               exclusive: false,
               ogReason: null,
               isReleased: isCosmeticReleased(raw, 'tracks'),
+              ...shopFieldsFromRaw(raw),
             });
             sectionCounts.tracks += 1;
           }
@@ -1397,6 +1443,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               exclusive: excl.exclusive,
               ogReason: excl.reason,
               isReleased: isCosmeticReleased(raw, 'instruments'),
+              ...shopFieldsFromRaw(raw),
             });
             sectionCounts.instruments += 1;
           }
@@ -1424,6 +1471,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               exclusive: excl.exclusive,
               ogReason: excl.reason,
               isReleased: isCosmeticReleased(raw, 'cars'),
+              ...shopFieldsFromRaw(raw),
             });
             sectionCounts.cars += 1;
           }
@@ -1475,6 +1523,7 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
               exclusive: false,
               ogReason: null,
               isReleased: isCosmeticReleased(raw, 'legoKits'),
+              ...shopFieldsFromRaw(raw),
             });
             sectionCounts.legoKits += 1;
           }
@@ -1513,14 +1562,14 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
     // Fallback to BR-only endpoint if unified payload failed transiently
     if (!unifiedOk) {
       try {
-        const resp = await fetch('https://fortnite-api.com/v2/cosmetics/br?language=en', {
+        const resp = await fetch('https://fortnite-api.com/v2/cosmetics/br?language=en&responseFlags=4', {
           headers: { 'User-Agent': 'ProjectR-LockerChecker/1.0' },
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(25000),
         });
         if (resp.ok) {
           const json = (await resp.json()) as { data?: FortniteApiItem[] };
           if (Array.isArray(json.data)) {
-            sources.push('https://fortnite-api.com/v2/cosmetics/br?language=en');
+            sources.push('https://fortnite-api.com/v2/cosmetics/br?language=en&responseFlags=4');
             ingestBrList(json.data);
           }
         }
@@ -1602,6 +1651,11 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
       return index;
     }
 
+    if (staleMetaCache) {
+      reclassifyIndexEntries(staleMetaCache);
+      metaIndexMem = staleMetaCache;
+      return staleMetaCache;
+    }
     return metaIndexMem || index;
   })().finally(() => {
     metaLoadPromise = null;

@@ -1374,6 +1374,7 @@ export async function runFnggCommand(
     const vbucks = num('vbucks');
     const wins = num('lifetimeWins');
     const exported = num('exportedCount');
+    const bundles = num('bundleCount');
     const unmapped = num('unmappedCount');
     return {
       embed: {
@@ -1382,7 +1383,7 @@ export async function runFnggCommand(
           `**First Played:** \`${formatFounderFirstPlayed(created)}\``,
           `**Account Level:** \`${accountLevel}\` | **Book Level:** \`${bookLevel}\``,
           `**V-Bucks:** \`${vbucks}\` | **Lifetime Wins:** \`${wins}\``,
-          `**Exported Items:** \`${exported}\` | **Custom / Unmapped:** \`${unmapped}\``,
+          `**Exported Items:** \`${exported}\` | **Bundles:** \`${bundles}\` | **Custom / Unmapped:** \`${unmapped}\``,
         ].join('\n'),
         color: COLOR_GOLD,
         footer: { text: 'Project R V3.0.0 • Fortnite.gg Locker Export' },

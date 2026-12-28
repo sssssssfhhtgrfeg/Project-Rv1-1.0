@@ -731,6 +731,64 @@ fn is_excluded_fngg_template(template_id: &str) -> bool {
     EXCLUDED_FNGG_BARE_IDS.contains(&bare.as_str())
 }
 
+/// Real cosmetic item keys that happen to contain "pack" (for example
+/// `character_pinetrimpack` = MrSavage outfit, `backpack_zoneolive_pack` =
+/// Legolas' Quiver). They are items, not bundles.
+const FNGG_ITEM_PACK_PREFIXES: &[&str] = &[
+    "backpack_",
+    "banner_",
+    "character_",
+    "pickaxe_",
+    "spray_",
+    "loadingscreen_",
+    "wrap_",
+    "emoticon_",
+    "companion_",
+    "eid_",
+    "sid_",
+    "shoes_",
+    "glider_",
+    "trails_",
+    "bid_",
+    "cid_",
+    "vehicle",
+    "carskin_",
+    "wheel_",
+    "sparks_",
+    "musicpack_",
+    "lsid_",
+    "jido_",
+    "bean_",
+    "bannertoken_",
+    "petcarrier_",
+    "petid_",
+];
+
+/// Fortnite.gg recognizes bundles/packs as a separate locker category. In its
+/// item map, bundle keys contain "bundle" (`darkminionbundle`, `_bundle`,
+/// `bundle_*`), start with `pack_` or end with `pack` (`galaxypack`,
+/// `*leveluppack`), while LEGO building props (`jbpid_*`) and items listed in
+/// `FNGG_ITEM_PACK_PREFIXES` are normal cosmetics.
+fn is_fortnite_gg_bundle_key(raw_key: &str) -> bool {
+    let key = raw_key.trim().to_ascii_lowercase();
+    if key.is_empty() || key.starts_with("jbpid_") {
+        return false;
+    }
+    let looks_like_bundle =
+        key.contains("bundle") || key.starts_with("pack_") || key.ends_with("pack");
+    if !looks_like_bundle {
+        return false;
+    }
+    if key.ends_with("pack")
+        && FNGG_ITEM_PACK_PREFIXES
+            .iter()
+            .any(|prefix| key.starts_with(prefix))
+    {
+        return false;
+    }
+    true
+}
+
 fn is_common_core_export_candidate(template_id: &str, prefix: &str) -> bool {
     if ATHENA_EXPORT_PREFIXES.contains(&prefix) || COMMON_CORE_TOKEN_PREFIXES.contains(&prefix) {
         return true;
@@ -820,6 +878,7 @@ pub struct FnggLockerExport {
     pub lifetime_wins: u64,
     pub book_level: u64,
     pub exported_count: usize,
+    pub bundle_count: usize,
     pub unmapped_count: usize,
     pub custom_count: usize,
     pub total_owned: usize,
@@ -906,6 +965,26 @@ pub fn build_fngg_link(vault: &AccountVault, map: &FnggItemMap) -> Result<FnggLo
         }
     }
 
+    let item_count = exported_ids.len();
+
+    // Add every bundle/pack that Fortnite.gg supports (its map keys); ids that
+    // are already owned cosmetics are not counted twice.
+    let mut bundle_count = 0usize;
+    for (key, value) in map {
+        if !is_fortnite_gg_bundle_key(key) {
+            continue;
+        }
+        let Ok(id) = value.trim().parse::<u64>() else {
+            continue;
+        };
+        if id == 0 {
+            continue;
+        }
+        if exported_ids.insert(id) {
+            bundle_count += 1;
+        }
+    }
+
     let stats = founder_account_stats(vault);
     let created = ATHENA_CREATED_MILESTONE_ISO.to_string();
     let mut tokens: Vec<String> = Vec::with_capacity(6 + exported_ids.len());
@@ -937,7 +1016,8 @@ pub fn build_fngg_link(vault: &AccountVault, map: &FnggItemMap) -> Result<FnggLo
         account_level: stats.account_level,
         lifetime_wins: stats.lifetime_wins,
         book_level: stats.book_level,
-        exported_count: exported_ids.len(),
+        exported_count: item_count,
+        bundle_count,
         unmapped_count: unmapped,
         custom_count: unmapped,
         total_owned,
@@ -1187,6 +1267,45 @@ mod tests {
         )
         .unwrap();
         assert_eq!(decoded.item_ids, vec![1333, 1495]);
+    }
+
+    #[test]
+    fn fngg_export_adds_fortnite_gg_bundles_but_not_item_packs() {
+        let mut vault = progression_vault();
+        add_athena_item(&mut vault, "AthenaCharacter:CID_694_Athena_Commando_M_CatBurglar");
+        add_athena_item(&mut vault, "AthenaBackpack:Backpack_PineTrimPack");
+
+        let map: FnggItemMap = [
+            ("cid_694_athena_commando_m_catburglar", "261"),
+            ("backpack_pinetrimpack", "19977"),
+            ("darkminionbundle", "7578"),
+            ("bundle_fuzzystripe", "15225"),
+            ("pack_ps_blazinwheelspack", "20479"),
+            ("galaxypack", "7530"),
+            ("galaxyknightleveluppack", "9203"),
+            ("jbpid_vesr_partsbundle_14", "23666"),
+            ("character_pinetrimpack", "19976"),
+            ("pickaxe_surgeraven_pack", "21028"),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect();
+
+        let export = build_fngg_link(&vault, &map).unwrap();
+        assert_eq!(export.exported_count, 2);
+        assert_eq!(export.bundle_count, 5);
+        assert_eq!(export.total_owned, 2);
+        let decoded = decode_fngg_payload(
+            export
+                .url
+                .strip_prefix(FORTNITE_GG_LOCKER_URL_PREFIX)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            decoded.item_ids,
+            vec![261, 7530, 7578, 9203, 15225, 19977, 20479]
+        );
     }
 
     #[test]
