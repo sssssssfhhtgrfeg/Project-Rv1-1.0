@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
 import {
+  CURATED_PRESETS,
+  canonicalizeTemplateId,
   getVault,
   getVaultArchivedSet,
   getVaultFavoriteSet,
@@ -27,8 +29,8 @@ import {
   type CosmeticVariantChannelLike,
 } from './releasePurge.ts';
 
-export type LockerSource = 'account' | 'fortnite_gg' | 'athena_json';
-export type LockerTheme = 'ak47' | 'fortnite_gg';
+export type LockerSource = 'account' | 'equipped' | 'fortnite_gg' | 'athena_json';
+export type LockerTheme = 'ak47' | 'ak47_square' | 'fortnite_gg';
 export type LockerCategoryFilter =
   | 'all'
   | 'exclusives'
@@ -2096,12 +2098,55 @@ interface McpProfilePayload {
   stats?: { attributes?: Record<string, unknown> };
 }
 
-export function buildVaultAthenaProfile(index: CompactMetaIndex): {
+export interface VaultProfileAccountOverride {
+  accountId?: string;
+  displayName?: string;
+  extraTemplateIds?: string[];
+}
+
+function readActiveLinkedAccountFromDisk(): {
+  accountId: string;
+  displayName: string;
+  epicSyncedTemplateIds: string[];
+} | null {
+  try {
+    const file = path.resolve(process.cwd(), 'ProjectR_Data', 'device_auth_accounts.enc.json');
+    if (!fs.existsSync(file)) return null;
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+      activeAccountId?: string;
+      accounts?: Array<{
+        accountId?: string;
+        displayName?: string;
+        bindToBackend?: boolean;
+        epicSyncedTemplateIds?: string[];
+      }>;
+    };
+    const active = raw.accounts?.find((a) => a.accountId === raw.activeAccountId);
+    if (!active || active.bindToBackend === false) return null;
+    if (!active.accountId) return null;
+    return {
+      accountId: active.accountId,
+      displayName: active.displayName || '',
+      epicSyncedTemplateIds: Array.isArray(active.epicSyncedTemplateIds) ? active.epicSyncedTemplateIds : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function buildVaultAthenaProfile(
+  index: CompactMetaIndex,
+  accountOverride?: VaultProfileAccountOverride,
+): {
   profile: Record<string, unknown>;
   itemCount: number;
   unreleasedExcluded: number;
 } {
   const vault = getVault();
+  const linkedActive = readActiveLinkedAccountFromDisk();
+  const targetAccountId = accountOverride?.accountId || linkedActive?.accountId || vault.accountId;
+  const targetDisplayName = accountOverride?.displayName || linkedActive?.displayName || vault.displayName;
+  const extraTemplateIds = accountOverride?.extraTemplateIds || linkedActive?.epicSyncedTemplateIds || [];
   const isUnlockAll = vault.progressionMode === 'unlock_all';
   const favSet = getVaultFavoriteSet(vault, 'both');
   const archSet = getVaultArchivedSet(vault, 'both');
@@ -2235,13 +2280,26 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
     insertCosmetic(meta);
   }
 
+  for (const tid of extraTemplateIds) {
+    if (!tid || isPhPlaceholderEntry({ id: tid, templateId: tid })) {
+      unreleasedExcluded += 1;
+      continue;
+    }
+    const meta = lookupCosmetic(index, tid);
+    if (!meta.isReleased || isPhPlaceholderEntry(meta) || unreleasedIds.has(meta.id.toLowerCase())) {
+      unreleasedExcluded += 1;
+      continue;
+    }
+    insertCosmetic(meta);
+  }
+
   const now = new Date().toISOString();
   const effectiveLevel = isUnlockAll ? Math.max(1000, vault.battlePassLevel) : vault.battlePassLevel;
   const effectiveXp = isUnlockAll ? Math.max(80_000_000, vault.xp) : vault.xp;
   const seasonNum = Number.parseInt(vault.buildVersion.replace(/^v/i, ''), 10) || 44;
 
   const profile = {
-    displayName: vault.displayName,
+    displayName: targetDisplayName,
     accountLevel: effectiveLevel,
     unreleasedExcluded,
     profileRevision: 1,
@@ -2255,13 +2313,13 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
           updated: now,
           rvn: 1,
           wipeNumber: 1,
-          accountId: vault.accountId,
+          accountId: targetAccountId,
           profileId: 'athena',
           version: vault.buildVersion,
           items,
           stats: {
             attributes: {
-              displayName: vault.displayName,
+              displayName: targetDisplayName,
               season_num: seasonNum,
               accountLevel: effectiveLevel,
               level: effectiveLevel,
@@ -2312,13 +2370,15 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
   return { profile, itemCount: Object.keys(items).length, unreleasedExcluded };
 }
 
-export async function syncVaultAthenaFile(): Promise<{
+export async function syncVaultAthenaFile(
+  accountOverride?: VaultProfileAccountOverride,
+): Promise<{
   filePath: string;
   itemCount: number;
   unreleasedExcluded: number;
 }> {
   const index = await getCosmeticIndex(false);
-  const built = buildVaultAthenaProfile(index);
+  const built = buildVaultAthenaProfile(index, accountOverride);
   try {
     fs.mkdirSync(path.dirname(ATHENA_EXPORT_FILE), { recursive: true });
     fs.writeFileSync(ATHENA_EXPORT_FILE, JSON.stringify(built.profile), 'utf8');
@@ -2502,11 +2562,12 @@ function importFromAccountVault(index: CompactMetaIndex): {
           });
         }
       }
+      const linkedActive = readActiveLinkedAccountFromDisk();
       warnings.push(
         `Unlock All active: owning all ${entries.length.toLocaleString()} released OT1–v44.10 cosmetics (${unreleasedExcluded.toLocaleString()} unreleased excluded).`,
       );
       return {
-        displayName: vault.displayName,
+        displayName: linkedActive?.displayName || vault.displayName,
         accountLevel: Math.max(1000, vault.battlePassLevel),
         entries,
         unreleasedExcluded,
@@ -2515,13 +2576,33 @@ function importFromAccountVault(index: CompactMetaIndex): {
     }
   }
 
+  const linkedActive = readActiveLinkedAccountFromDisk();
   const entries: ResolvedLockerEntry[] = [];
+  const seen = new Set<string>();
   for (const item of vault.grantedItems) {
     const meta = lookupCosmetic(index, item.templateId, item);
     if (!meta.isReleased) {
       unreleasedExcluded += 1;
       continue;
     }
+    const key = meta.id.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push({
+      meta,
+      unlockedStyles: meta.styleCount,
+      isExclusiveHighlight: meta.exclusive,
+    });
+  }
+  for (const tid of linkedActive?.epicSyncedTemplateIds || []) {
+    const meta = lookupCosmetic(index, tid);
+    if (!meta.isReleased) {
+      unreleasedExcluded += 1;
+      continue;
+    }
+    const key = meta.id.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
     entries.push({
       meta,
       unlockedStyles: meta.styleCount,
@@ -2529,7 +2610,7 @@ function importFromAccountVault(index: CompactMetaIndex): {
     });
   }
   return {
-    displayName: vault.displayName,
+    displayName: linkedActive?.displayName || vault.displayName,
     accountLevel: vault.battlePassLevel,
     entries,
     unreleasedExcluded,
@@ -2709,91 +2790,391 @@ function tileChromeSvg(
   y: number,
   size: number,
   hasIcon: boolean,
-  palette: { bgInner: string; bgOuter: string; bar: string },
+  palette: PaletteEntry,
+  theme: LockerTheme,
 ): string {
-  const rx = size >= 84 ? 12 : size >= 56 ? 9 : size >= 40 ? 7 : 5;
-  const strokeColor = entry.isExclusiveHighlight
-    ? 'rgba(245,197,66,0.52)'
-    : 'rgba(255,255,255,0.08)';
-  const strokeWidth = entry.isExclusiveHighlight && size >= 64 ? 1.25 : 0.75;
+  const rx = size >= 96 ? 12 : size >= 56 ? 8 : 4;
+  const barH = Math.max(3, Math.round(size * 0.045));
+  const strokeColor = entry.isExclusiveHighlight ? '#f5c542' : 'rgba(255,255,255,0.16)';
+  const strokeW = entry.isExclusiveHighlight && size >= 64 ? 1.8 : 1;
 
-  if (size < 44) {
-    const monoFs = Math.max(9, Math.round(size * 0.3));
-    const fallbackMonogram = hasIcon
+  if (size < 54) {
+    const mono = hasIcon
       ? ''
-      : `<text x="${x + size / 2}" y="${y + size / 2 + 3}" text-anchor="middle" fill="rgba(245,245,247,0.32)" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="${monoFs}" font-weight="600">${escapeXml(
-          entry.meta.name.slice(0, 2).toUpperCase(),
-        )}</text>`;
-    return `<g>${fallbackMonogram}<circle cx="${x + 5.5}" cy="${y + 5.5}" r="${
-      entry.isExclusiveHighlight ? 2.6 : 2
-    }" fill="${entry.isExclusiveHighlight ? '#F5C542' : palette.bar}" fill-opacity="0.92"/><rect x="${
-      x + 0.5
-    }" y="${y + 0.5}" width="${size - 1}" height="${size - 1}" rx="${rx}" fill="none" stroke="${strokeColor}" stroke-width="${strokeWidth}"/></g>`;
+      : `<text x="${x + size / 2}" y="${y + size / 2 + 3}" text-anchor="middle" fill="#ffffff" fill-opacity="0.35" font-family="Arial, sans-serif" font-size="${Math.max(8, Math.round(size * 0.28))}" font-weight="700">${escapeXml(entry.meta.name.slice(0, 2).toUpperCase())}</text>`;
+    const badge = entry.isExclusiveHighlight
+      ? `<circle cx="${x + 6}" cy="${y + 6}" r="3.2" fill="#f5c542"/>`
+      : '';
+    return `<g>${mono}<rect x="${x}" y="${y}" width="${size}" height="${size}" rx="${rx}" fill="none" stroke="${strokeColor}" stroke-width="${strokeW}"/><rect x="${x + 1}" y="${y + size - barH}" width="${size - 2}" height="${barH}" rx="1.5" fill="${palette.bar}"/>${badge}</g>`;
   }
 
-  const compact = size < 84;
-  const scrimH = compact ? Math.max(16, Math.round(size * 0.25)) : 28;
-  const maxChars = size >= 140 ? 18 : size >= 104 ? 14 : size >= 76 ? 11 : 8;
+  const labelBandH = Math.max(20, Math.round(size * 0.26));
+  const maxChars = size >= 150 ? 19 : size >= 115 ? 16 : size >= 84 ? 13 : 10;
   const nameText = truncateText(entry.meta.name, maxChars);
-  const fontSize = compact
-    ? Math.max(7, Math.min(9.5, size * 0.12))
-    : nameText.length > 15
-      ? 9.5
-      : 10.5;
-  const dotR = compact ? 2.2 : 2.8;
-  const textPadLeft = compact ? 6 : 8;
-  const dotCx = x + textPadLeft + dotR;
-  const dotCy = compact ? y + size - scrimH / 2 + 0.5 : y + size - 13;
-  const textX = dotCx + dotR + (compact ? 3.5 : 5);
-  const textY = compact ? y + size - scrimH / 2 + 3.2 : y + size - 9.5;
+  const nameFs = size >= 150 ? 12.5 : size >= 115 ? 11 : size >= 84 ? 9.5 : 8;
+  const subFs = size >= 150 ? 9.5 : size >= 115 ? 8.5 : 7.5;
+  const seasonTxt =
+    entry.meta.seasonNum > 0
+      ? `S${entry.meta.seasonNum}${entry.unlockedStyles > 0 ? ` · ${entry.unlockedStyles} Styles` : ''}`
+      : palette.label;
 
-  const topRightText =
-    size >= 100
-      ? entry.unlockedStyles > 1
-        ? `${entry.unlockedStyles} styles`
-        : entry.meta.priceVbucks > 0
-          ? `${entry.meta.priceVbucks.toLocaleString()}`
-          : ''
-      : '';
-  const pillW = topRightText ? Math.max(30, topRightText.length * 5.2 + 12) : 0;
+  const badgeLabel = entry.hasPurpleSkull
+    ? 'PURPLE'
+    : entry.hasPinkGhoul
+      ? 'PINK'
+      : entry.isExclusiveHighlight
+        ? 'OG'
+        : '';
+  const badgeColor =
+    entry.hasPurpleSkull ? '#a855f7' : entry.hasPinkGhoul ? '#ec4899' : '#f5c542';
+  const badgeTextFg =
+    entry.hasPurpleSkull || entry.hasPinkGhoul ? '#ffffff' : '#111827';
+  const badgeSvg = badgeLabel && theme === 'ak47'
+    ? `<rect x="${x + 6}" y="${y + 6}" width="${badgeLabel.length * 6.8 + 12}" height="16" rx="8" fill="${badgeColor}"/>
+       <text x="${x + 12}" y="${y + 17}" fill="${badgeTextFg}" font-family="Arial, sans-serif" font-size="9" font-weight="800">${escapeXml(badgeLabel)}</text>`
+    : '';
 
-  const monoFs = Math.max(12, Math.round(size * 0.24));
-  const fallbackMonogram = hasIcon
+  const mono = hasIcon
     ? ''
-    : `<text x="${x + size / 2}" y="${y + size / 2 - 4}" text-anchor="middle" fill="rgba(245,245,247,0.22)" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="${monoFs}" font-weight="600">${escapeXml(
-        entry.meta.name.slice(0, 2).toUpperCase(),
-      )}</text>`;
+    : `<text x="${x + size / 2}" y="${y + size * 0.44}" text-anchor="middle" fill="#ffffff" fill-opacity="0.28" font-family="Arial, sans-serif" font-size="${Math.max(14, Math.round(size * 0.22))}" font-weight="700">${escapeXml(entry.meta.name.slice(0, 2).toUpperCase())}</text>`;
 
-  return `<g>${fallbackMonogram}<rect x="${x + 1}" y="${y + size - scrimH}" width="${
-    size - 2
-  }" height="${scrimH - 1}" rx="${Math.max(4, rx - 2)}" fill="rgba(11,11,13,0.78)"/><circle cx="${dotCx}" cy="${dotCy}" r="${dotR}" fill="${
-    entry.isExclusiveHighlight ? '#F5C542' : palette.bar
-  }"/><text x="${textX}" y="${textY}" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="${fontSize}" font-weight="600">${escapeXml(
-    nameText,
-  )}</text>${
-    entry.isExclusiveHighlight && size >= 64
-      ? `<circle cx="${x + 8}" cy="${y + 8}" r="${
-          compact ? 3 : 3.5
-        }" fill="#F5C542" stroke="rgba(11,11,13,0.7)" stroke-width="1"/>`
-      : ''
-  }${
-    topRightText
-      ? `<rect x="${x + size - pillW - 6}" y="${y + 6}" width="${pillW}" height="15" rx="7.5" fill="rgba(11,11,13,0.76)" stroke="rgba(255,255,255,0.12)" stroke-width="0.75"/><text x="${
-          x + size - pillW / 2 - 6
-        }" y="${y + 16.5}" text-anchor="middle" fill="${
-          entry.unlockedStyles > 1 ? '#0A84FF' : '#E5E5EA'
-        }" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="8" font-weight="600">${escapeXml(
-          topRightText,
-        )}</text>`
-      : ''
-  }<rect x="${x + 0.5}" y="${y + 0.5}" width="${size - 1}" height="${
-    size - 1
-  }" rx="${rx}" fill="none" stroke="${strokeColor}" stroke-width="${strokeWidth}"/></g>`;
+  return `<g>
+    ${mono}
+    <rect x="${x}" y="${y + size - labelBandH}" width="${size}" height="${labelBandH}" fill="rgba(7,10,16,0.82)"/>
+    <text x="${x + 7}" y="${y + size - labelBandH + Math.round(nameFs * 1.15)}" fill="#f8fafc" font-family="Arial, sans-serif" font-size="${nameFs}" font-weight="700">${escapeXml(nameText)}</text>
+    ${size >= 84 ? `<text x="${x + 7}" y="${y + size - barH - 4}" fill="#94a3b8" font-family="Arial, sans-serif" font-size="${subFs}">${escapeXml(truncateText(seasonTxt, maxChars + 2))}</text>` : ''}
+    <rect x="${x}" y="${y + size - barH}" width="${size}" height="${barH}" fill="${palette.bar}"/>
+    <rect x="${x + 0.5}" y="${y + 0.5}" width="${size - 1}" height="${size - 1}" rx="${rx}" fill="none" stroke="${strokeColor}" stroke-width="${strokeW}"/>
+    ${badgeSvg}
+  </g>`;
+}
+
+async function renderAk47SquareCard(
+  req: LockerRenderRequest,
+  index: CompactMetaIndex,
+  startedAt: number,
+): Promise<LockerRenderResult> {
+  const vault = getVault();
+  const linkedActive = readActiveLinkedAccountFromDisk();
+  const displayName = truncateText(
+    (req.displayNameOverride || linkedActive?.displayName || vault.displayName || 'ProjectRPlayer').trim(),
+    28,
+  );
+  const footerText = req.footerText?.trim() || 'Project R · Official Fortnite PNGs';
+
+  const activePreset =
+    (vault.activePresetId && CURATED_PRESETS[vault.activePresetId]) ||
+    (vault.activePresetId &&
+      vault.customPresets?.find((p) => p.id === vault.activePresetId)) ||
+    null;
+
+  const slotConfigs: Array<{ key: string; label: string; tid: string }> = [
+    { key: 'character', label: 'OUTFIT', tid: vault.equipped.character || 'AthenaCharacter:CID_017_Athena_Commando_M' },
+    { key: 'backpack', label: 'BACK BLING', tid: vault.equipped.backpack || 'AthenaBackpack:BID_004_BlackKnight' },
+    { key: 'pickaxe', label: 'PICKAXE', tid: vault.equipped.pickaxe || 'AthenaPickaxe:Pickaxe_Lockjaw' },
+    { key: 'glider', label: 'GLIDER', tid: vault.equipped.glider || 'AthenaGlider:Glider_Warthog' },
+    { key: 'wrap', label: 'WRAP', tid: vault.equipped.wrap || 'AthenaItemWrap:Wrap_201_CatBurglar' },
+    { key: 'shoes', label: 'KICKS', tid: vault.equipped.shoes || 'CosmeticShoes:Shoes_AirJordan1_BlackToe' },
+    { key: 'companion', label: 'SIDEKICK', tid: vault.equipped.companion || 'CosmeticCompanion:Companion_Louis' },
+    { key: 'instrument', label: 'INSTRUMENT', tid: vault.equipped.instrument || 'SparksGuitar:Sparks_AgarBelly_Guitar' },
+  ];
+
+  const primaryEntries: Array<{ slotLabel: string; entry: ResolvedLockerEntry }> = [];
+  for (const s of slotConfigs) {
+    if (!s.tid) continue;
+    const meta = lookupCosmetic(index, canonicalizeTemplateId(s.tid));
+    if (!meta.isReleased || isPhPlaceholderEntry(meta) || isUnreleasedBlacklisted(meta.id, meta.name, '', meta.backendType, meta.rarity)) {
+      continue;
+    }
+    primaryEntries.push({
+      slotLabel: s.label,
+      entry: {
+        meta,
+        unlockedStyles: meta.styleCount,
+        isExclusiveHighlight: meta.exclusive,
+      },
+    });
+  }
+
+  const secondaryTids: Array<{ label: string; tid: string }> = [];
+  if (vault.equipped.emote) {
+    secondaryTids.push({ label: 'EMOTE', tid: vault.equipped.emote });
+  }
+  const presetEmotes = (activePreset && 'emotes' in activePreset && Array.isArray(activePreset.emotes))
+    ? activePreset.emotes
+    : [];
+  for (const em of presetEmotes) {
+    if (secondaryTids.length >= 6) break;
+    if (!em || secondaryTids.some((x) => x.tid.toLowerCase() === em.toLowerCase())) continue;
+    secondaryTids.push({ label: 'WHEEL', tid: em });
+  }
+  if (vault.equipped.vehicle && secondaryTids.length < 7) {
+    secondaryTids.push({ label: 'VEHICLE', tid: vault.equipped.vehicle });
+  }
+  if (vault.equipped.jamTrack && secondaryTids.length < 8) {
+    secondaryTids.push({ label: 'JAM TRACK', tid: vault.equipped.jamTrack });
+  }
+  const spriteDef = CH6_8_SPRITES_ROSTER.find(
+    (sp) => sp.id.toLowerCase() === String(vault.equipped.sprite || '').toLowerCase(),
+  );
+  if (spriteDef && secondaryTids.length < 8) {
+    secondaryTids.push({ label: 'SPRITE', tid: spriteDef.iconTemplateId });
+  }
+
+  const secondaryEntries: Array<{ slotLabel: string; entry: ResolvedLockerEntry }> = [];
+  for (const s of secondaryTids.slice(0, 8)) {
+    const meta = lookupCosmetic(index, canonicalizeTemplateId(s.tid));
+    if (!meta.isReleased || isPhPlaceholderEntry(meta)) continue;
+    secondaryEntries.push({
+      slotLabel: s.label,
+      entry: {
+        meta,
+        unlockedStyles: meta.styleCount,
+        isExclusiveHighlight: meta.exclusive,
+      },
+    });
+  }
+
+  const allShown = [...primaryEntries, ...secondaryEntries].map((x) => x.entry);
+  const iconRes = await fetchIconsWithConcurrency(allShown, 16);
+
+  const SIZE = 1080;
+  const PAD = 32;
+  const GAP = 14;
+  const PRIMARY_COLS = 4;
+  const PRIMARY_W = Math.floor((SIZE - PAD * 2 - GAP * (PRIMARY_COLS - 1)) / PRIMARY_COLS);
+  const PRIMARY_H = 216;
+  const SEC_COLS = Math.max(4, Math.min(8, secondaryEntries.length || 4));
+  const SEC_W = Math.floor((SIZE - PAD * 2 - 10 * (SEC_COLS - 1)) / SEC_COLS);
+  const SEC_H = 146;
+
+  const paletteDefs = Object.entries(RARITY_PALETTE)
+    .map(
+      ([k, p]) => `<radialGradient id="sq_${k}" cx="50%" cy="38%" r="72%">
+        <stop offset="0%" stop-color="${p.bgInner}"/>
+        <stop offset="100%" stop-color="${p.bgOuter}"/>
+      </radialGradient>`,
+    )
+    .join('');
+
+  const primaryBg: string[] = [];
+  const primaryFg: string[] = [];
+  const overlays: OverlayOptions[] = [];
+  const primaryIconDim = PRIMARY_W - 44;
+
+  for (let i = 0; i < Math.min(8, primaryEntries.length); i++) {
+    const { slotLabel, entry } = primaryEntries[i];
+    const col = i % PRIMARY_COLS;
+    const row = Math.floor(i / PRIMARY_COLS);
+    const x = PAD + col * (PRIMARY_W + GAP);
+    const y = 210 + row * (PRIMARY_H + GAP);
+    const gradKey = normalizeRarityKey(entry.meta.rarity, entry.meta.series);
+    const pal = RARITY_PALETTE[gradKey] || RARITY_PALETTE.common;
+    const iconBuf = iconRes.map.get(entry.meta.id.toLowerCase());
+    primaryBg.push(`<rect x="${x}" y="${y}" width="${PRIMARY_W}" height="${PRIMARY_H}" rx="14" fill="url(#sq_${gradKey})"/>`);
+    if (iconBuf) {
+      const resized = await sharp(iconBuf)
+        .resize(primaryIconDim, primaryIconDim, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .png()
+        .toBuffer();
+      overlays.push({ input: resized, left: x + Math.floor((PRIMARY_W - primaryIconDim) / 2), top: y + 10 });
+    }
+    const strokeCol = entry.isExclusiveHighlight ? '#f5c542' : 'rgba(255,255,255,0.18)';
+    primaryFg.push(`<g>
+      <rect x="${x}" y="${y + PRIMARY_H - 48}" width="${PRIMARY_W}" height="48" fill="rgba(7,10,16,0.86)"/>
+      <text x="${x + 12}" y="${y + PRIMARY_H - 28}" fill="#f8fafc" font-family="Arial, sans-serif" font-size="14" font-weight="800">${escapeXml(truncateText(entry.meta.name, 20))}</text>
+      <text x="${x + 12}" y="${y + PRIMARY_H - 12}" fill="#f5c542" font-family="Arial, sans-serif" font-size="10.5" font-weight="700">${escapeXml(slotLabel)}</text>
+      <rect x="${x}" y="${y + PRIMARY_H - 6}" width="${PRIMARY_W}" height="6" fill="${pal.bar}"/>
+      <rect x="${x + 0.5}" y="${y + 0.5}" width="${PRIMARY_W - 1}" height="${PRIMARY_H - 1}" rx="14" fill="none" stroke="${strokeCol}" stroke-width="${entry.isExclusiveHighlight ? 2 : 1}"/>
+    </g>`);
+  }
+
+  const secY = 716;
+  const secIconDim = Math.min(SEC_W - 18, SEC_H - 52);
+  for (let i = 0; i < Math.min(SEC_COLS, secondaryEntries.length); i++) {
+    const { slotLabel, entry } = secondaryEntries[i];
+    const x = PAD + i * (SEC_W + 10);
+    const gradKey = normalizeRarityKey(entry.meta.rarity, entry.meta.series);
+    const pal = RARITY_PALETTE[gradKey] || RARITY_PALETTE.common;
+    const iconBuf = iconRes.map.get(entry.meta.id.toLowerCase());
+    primaryBg.push(`<rect x="${x}" y="${secY}" width="${SEC_W}" height="${SEC_H}" rx="12" fill="url(#sq_${gradKey})"/>`);
+    if (iconBuf) {
+      const resized = await sharp(iconBuf)
+        .resize(secIconDim, secIconDim, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .png()
+        .toBuffer();
+      overlays.push({ input: resized, left: x + Math.floor((SEC_W - secIconDim) / 2), top: secY + 8 });
+    }
+    primaryFg.push(`<g>
+      <rect x="${x}" y="${secY + SEC_H - 40}" width="${SEC_W}" height="40" fill="rgba(7,10,16,0.84)"/>
+      <text x="${x + 8}" y="${secY + SEC_H - 22}" fill="#f8fafc" font-family="Arial, sans-serif" font-size="11.5" font-weight="700">${escapeXml(truncateText(entry.meta.name, 14))}</text>
+      <text x="${x + 8}" y="${secY + SEC_H - 9}" fill="#94a3b8" font-family="Arial, sans-serif" font-size="9.5" font-weight="600">${escapeXml(slotLabel)}</text>
+      <rect x="${x}" y="${secY + SEC_H - 4}" width="${SEC_W}" height="4" fill="${pal.bar}"/>
+      <rect x="${x + 0.5}" y="${secY + 0.5}" width="${SEC_W - 1}" height="${SEC_H - 1}" rx="12" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+    </g>`);
+  }
+
+  const statRow = [
+    { k: 'V-BUCKS', v: vault.vbucks.toLocaleString(), c: '#60a5fa' },
+    { k: 'VICTORY CROWNS', v: (vault.victoryCrowns ?? 2840).toLocaleString(), c: '#f5c542' },
+    { k: 'RANKED TIER', v: vault.rankedRank || 'Unreal #1', c: '#c084fc' },
+    { k: 'WINS / ELIMS', v: `${vault.stats.wins.toLocaleString()} / ${vault.stats.eliminations.toLocaleString()}`, c: '#34d399' },
+  ];
+  const statW = Math.floor((SIZE - PAD * 2 - GAP * 3) / 4);
+  const statSvg = statRow
+    .map((s, idx) => {
+      const sx = PAD + idx * (statW + GAP);
+      return `<g>
+        <rect x="${sx}" y="892" width="${statW}" height="74" rx="12" fill="#131924" stroke="rgba(255,255,255,0.10)" stroke-width="1"/>
+        <text x="${sx + 14}" y="918" fill="#94a3b8" font-family="Arial, sans-serif" font-size="10.5" font-weight="700">${escapeXml(s.k)}</text>
+        <text x="${sx + 14}" y="948" fill="${s.c}" font-family="Arial, sans-serif" font-size="19" font-weight="800">${escapeXml(truncateText(s.v, 18))}</text>
+      </g>`;
+    })
+    .join('');
+
+  const bgSvg = `<svg width="${SIZE}" height="${SIZE}" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      ${paletteDefs}
+      <linearGradient id="sq_hdr" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#171f2e"/>
+        <stop offset="100%" stop-color="#0e131d"/>
+      </linearGradient>
+    </defs>
+    <rect width="${SIZE}" height="${SIZE}" fill="#0b0e14"/>
+    <rect x="${PAD}" y="${PAD}" width="${SIZE - PAD * 2}" height="126" rx="16" fill="url(#sq_hdr)" stroke="rgba(255,255,255,0.12)" stroke-width="1.2"/>
+    <rect x="${PAD + 18}" y="${PAD + 22}" width="6" height="82" rx="3" fill="#f5c542"/>
+    <text x="${PAD + 38}" y="${PAD + 54}" fill="#ffffff" font-family="Arial, sans-serif" font-size="30" font-weight="800">${escapeXml(displayName)}</text>
+    <text x="${PAD + 38}" y="${PAD + 82}" fill="#f5c542" font-family="Arial, sans-serif" font-size="14" font-weight="700">EQUIPPED LOADOUT 1:1 · ${escapeXml(activePreset ? activePreset.name : 'Active Locker Loadout')}</text>
+    <text x="${PAD + 38}" y="${PAD + 106}" fill="#94a3b8" font-family="Arial, sans-serif" font-size="12.5" font-weight="600">Season ${escapeXml(vault.buildVersion)} · Account Lv. ${vault.battlePassLevel.toLocaleString()} · STW PL ${vault.stwPowerLevel}</text>
+    <text x="${PAD}" y="192" fill="#f8fafc" font-family="Arial, sans-serif" font-size="15" font-weight="800" letter-spacing="0.8">PRIMARY EQUIPPED LOADOUT</text>
+    <text x="${PAD}" y="698" fill="#cbd5e1" font-family="Arial, sans-serif" font-size="14" font-weight="800" letter-spacing="0.8">EMOTES · VEHICLE · JAM TRACK · SPRITE</text>
+    ${primaryBg.join('')}
+  </svg>`;
+
+  const fgSvg = `<svg width="${SIZE}" height="${SIZE}" xmlns="http://www.w3.org/2000/svg">
+    ${primaryFg.join('')}
+    ${statSvg}
+    <rect x="${PAD}" y="990" width="${SIZE - PAD * 2}" height="42" rx="10" fill="rgba(255,255,255,0.03)"/>
+    <text x="${PAD + 14}" y="1016" fill="#94a3b8" font-family="Arial, sans-serif" font-size="12">${escapeXml(footerText)} · 1:1 Square Equipped Card</text>
+    <text x="${SIZE - PAD - 14}" y="1016" text-anchor="end" fill="#f5c542" font-family="Arial, sans-serif" font-size="12" font-weight="700">1080×1080</text>
+    <rect x="0" y="${SIZE - 6}" width="${SIZE}" height="6" fill="#f5c542"/>
+  </svg>`;
+
+  let outBuf = await sharp(Buffer.from(bgSvg))
+    .composite([...overlays, { input: Buffer.from(fgSvg), top: 0, left: 0 }])
+    .png({ compressionLevel: 6, palette: false })
+    .toBuffer();
+
+  if (!req.preserveFullResolution && outBuf.length > MAX_DISCORD_BYTES) {
+    outBuf = await sharp(outBuf).png({ compressionLevel: 9, palette: true }).toBuffer();
+  }
+
+  const counts = emptyCategoryCounts();
+  let totalValueVbucks = 0;
+  for (const e of allShown) {
+    totalValueVbucks += e.meta.priceVbucks;
+    if (e.isExclusiveHighlight) counts.exclusives += 1;
+    switch (e.meta.category) {
+      case 'Outfits': counts.outfits += 1; break;
+      case 'Back Blings': counts.backBlings += 1; break;
+      case 'Pickaxes': counts.pickaxes += 1; break;
+      case 'Gliders': counts.gliders += 1; break;
+      case 'Emotes': counts.emotes += 1; break;
+      case 'Wraps': counts.wraps += 1; break;
+      case 'Kicks': counts.kicks += 1; break;
+      case 'Sidekicks': counts.sidekicks += 1; break;
+      case 'Vehicles': counts.vehicles += 1; break;
+      case 'Instruments': counts.instruments += 1; break;
+      case 'Jam Tracks': counts.jamTracks += 1; break;
+      default: counts.extras += 1; break;
+    }
+  }
+  const slugName = displayName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'locker';
+  return {
+    buffer: outBuf,
+    summary: {
+      displayName,
+      sourceLabel: 'Equipped Loadout (1:1)',
+      accountLevel: vault.battlePassLevel,
+      battleStars: Math.max(9999, vault.battlePassLevel * 5),
+      totalItems: allShown.length,
+      displayedItems: allShown.length,
+      unreleasedExcluded: 0,
+      totalValueVbucks,
+      counts,
+      width: SIZE,
+      height: SIZE,
+      bytes: outBuf.length,
+      mimeType: 'image/png',
+      filename: `projectr_${slugName}_ak47_square_loadout.png`,
+      elapsedMs: Date.now() - startedAt,
+      cacheHits: iconRes.hits,
+      cacheMisses: iconRes.misses,
+      seasonFilter: 'Equipped Loadout',
+      warnings: [],
+    },
+  };
+}
+
+export function resolveCosmeticByNameOrIdSync(query: string): CosmeticMetadata | null {
+  const q = query.trim();
+  if (!q) return null;
+  let index = metaIndexMem;
+  if (!index) {
+    try {
+      if (fs.existsSync(META_CACHE_FILE)) {
+        const disk = JSON.parse(fs.readFileSync(META_CACHE_FILE, 'utf8')) as CompactMetaIndex;
+        if (disk?.itemsById && Object.keys(disk.itemsById).length > 50) {
+          index = disk;
+          metaIndexMem = disk;
+        }
+      }
+    } catch {
+      // Ignore cache read failures
+    }
+  }
+  if (!index?.itemsById) return null;
+  const qLower = q.toLowerCase();
+  const bare = qLower.includes(':') ? qLower.split(':')[1] : qLower;
+  const exact = index.itemsById[bare] || index.itemsById[LEGACY_ID_ALIASES[bare] || ''];
+  if (exact && exact.isReleased && !isPhPlaceholderEntry(exact)) return exact;
+
+  const released = Object.values(index.itemsById).filter(
+    (m: CosmeticMetadata) => m.isReleased && !isPhPlaceholderEntry(m),
+  );
+  const exactName = released.find((m: CosmeticMetadata) => m.name.toLowerCase() === qLower);
+  if (exactName) return exactName;
+  const partialName = released.find((m: CosmeticMetadata) => m.name.toLowerCase().includes(qLower));
+  return partialName || null;
+}
+
+export async function resolveCosmeticByNameOrId(query: string): Promise<CosmeticMetadata | null> {
+  const syncHit = resolveCosmeticByNameOrIdSync(query);
+  if (syncHit) return syncHit;
+  const index = await getCosmeticIndex(false);
+  const qLower = query.trim().toLowerCase();
+  if (!qLower) return null;
+  const bare = qLower.includes(':') ? qLower.split(':')[1] : qLower;
+  const exact = index.itemsById[bare];
+  if (exact && exact.isReleased && !isPhPlaceholderEntry(exact)) return exact;
+  const released = Object.values(index.itemsById).filter(
+    (m) => m.isReleased && !isPhPlaceholderEntry(m),
+  );
+  return (
+    released.find((m) => m.name.toLowerCase() === qLower) ||
+    released.find((m) => m.name.toLowerCase().includes(qLower)) ||
+    null
+  );
 }
 
 export async function renderLockerCollage(req: LockerRenderRequest): Promise<LockerRenderResult> {
   const startedAt = Date.now();
-  const theme: LockerTheme = req.theme === 'fortnite_gg' ? 'fortnite_gg' : 'ak47';
+  const theme: LockerTheme =
+    req.theme === 'fortnite_gg'
+      ? 'fortnite_gg'
+      : req.theme === 'ak47_square'
+        ? 'ak47_square'
+        : 'ak47';
   const categoryFilter: LockerCategoryFilter = req.category || 'all';
   const seasonFilter = normalizeSeasonFilter(req.season);
   const seasonLabel = formatSeasonFilterLabel(seasonFilter);
@@ -2803,6 +3184,10 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     req.footerText?.trim() || 'Project R · Official Fortnite PNGs';
 
   const index = await getCosmeticIndex(false);
+
+  if (req.source === 'equipped' || theme === 'ak47_square') {
+    return renderAk47SquareCard(req, index, startedAt);
+  }
 
   let imported: {
     displayName: string;
@@ -3214,166 +3599,149 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     }
   }
 
-  // Adaptive tile & column sizing so large lockers / full chapters / all-categories render 100% of items cleanly
+  // Adaptive dense grid covering all matching items without truncation.
   const totalTileSlots = sections.reduce((acc, s) => acc + s.items.length, 0);
-  let TILE_SIZE: number;
-  let cols: number;
-  if (totalTileSlots <= 64) {
-    TILE_SIZE = theme === 'fortnite_gg' ? 128 : 144;
-    cols = totalTileSlots <= 24 ? 6 : 8;
-  } else if (totalTileSlots <= 160) {
-    TILE_SIZE = 104;
-    cols = 10;
-  } else if (totalTileSlots <= 400) {
-    TILE_SIZE = 84;
-    cols = 14;
-  } else if (totalTileSlots <= 1000) {
-    TILE_SIZE = 64;
-    cols = 20;
-  } else if (totalTileSlots <= 2500) {
-    TILE_SIZE = 48;
-    cols = 30;
-  } else if (totalTileSlots <= 6000) {
-    TILE_SIZE = 38;
-    cols = 42;
-  } else {
-    TILE_SIZE = 28;
-    cols = 60;
-  }
+  const cols =
+    totalTileSlots <= 24 ? 6
+    : totalTileSlots <= 80 ? 8
+    : totalTileSlots <= 240 ? 10
+    : totalTileSlots <= 700 ? 14
+    : totalTileSlots <= 2000 ? 20
+    : 30;
+  const TILE_SIZE =
+    totalTileSlots <= 24 ? 176
+    : totalTileSlots <= 80 ? 148
+    : totalTileSlots <= 240 ? 128
+    : totalTileSlots <= 700 ? 102
+    : totalTileSlots <= 2000 ? 74
+    : 50;
+  const GAP = TILE_SIZE >= 96 ? 10 : 5;
+  const PADDING = 24;
+  const HEADER_CARD_H = theme === 'ak47' ? 142 : 112;
+  const PILLS_H = 38;
+  const HEADER_H = HEADER_CARD_H + PILLS_H + 18;
+  const SECTION_HEAD_H = TILE_SIZE >= 74 ? 42 : 32;
+  const FOOTER_H = 44;
+  const canvasW = Math.max(1140, PADDING * 2 + cols * TILE_SIZE + (cols - 1) * GAP);
 
-  const GAP = TILE_SIZE >= 84 ? 6 : TILE_SIZE >= 48 ? 4 : 3;
-  const PADDING = 28;
-  const FOOTER_H = 54;
-  const SECTION_HEAD_H = TILE_SIZE >= 64 ? 44 : 38;
-
-  const canvasW = Math.max(960, PADDING * 2 + cols * TILE_SIZE + (cols - 1) * GAP);
-  const pillItems: Array<{ label: string; count: number; color: string }> = [
-    { label: 'OUTFITS', count: counts.outfits, color: '#38bdf8' },
-    { label: 'BACK BLINGS', count: counts.backBlings, color: '#a78bfa' },
-    { label: 'PICKAXES', count: counts.pickaxes, color: '#f59e0b' },
-    { label: 'GLIDERS', count: counts.gliders, color: '#34d399' },
-    { label: 'CONTRAILS', count: counts.contrails, color: '#2dd4bf' },
-    { label: 'EMOTES', count: counts.emotes, color: '#f472b6' },
-    { label: 'SPRAYS', count: counts.sprays, color: '#fb7185' },
-    { label: 'EMOTICONS', count: counts.emoticons, color: '#fbbf24' },
-    { label: 'TOYS', count: counts.toys, color: '#a3e635' },
-    { label: 'WRAPS', count: counts.wraps, color: '#60a5fa' },
-    { label: 'KICKS', count: counts.kicks, color: '#fb923c' },
-    { label: 'SIDEKICKS', count: counts.sidekicks, color: '#10b981' },
-    { label: 'VEHICLES', count: counts.vehicles, color: '#22d3ee' },
-    { label: 'INSTRUMENTS', count: counts.instruments, color: '#ec4899' },
-    { label: 'AURAS', count: counts.auras, color: '#e879f9' },
-    { label: 'JAM TRACKS', count: counts.jamTracks, color: '#c084fc' },
-    { label: 'LEGO', count: counts.lego, color: '#facc15' },
-    { label: 'FALL GUYS', count: counts.fallGuys, color: '#f43f5e' },
-    { label: 'SPRITES', count: counts.sprites, color: '#38bdf8' },
-    { label: 'MUSIC PACKS', count: counts.musicPacks, color: '#818cf8' },
-    { label: 'LOADING', count: counts.loadingScreens, color: '#94a3b8' },
-    { label: 'BANNERS', count: counts.banners, color: '#cbd5e1' },
-    { label: 'EXCLUSIVES', count: counts.exclusives, color: '#f5c542' },
-  ];
-
-  const hasCustomAthena =
-    (typeof req.athenaJson === 'string' && req.athenaJson.trim().length > 0) ||
-    Boolean(req.athenaJson && typeof req.athenaJson === 'object') ||
-    (typeof req.target === 'string' && req.target.trim().length > 0);
-  const isVaultBacked =
-    req.source === 'account' || (req.source === 'athena_json' && !hasCustomAthena);
-  const vaultForStats = isVaultBacked ? getVault() : null;
-  const pillCols = canvasW >= 1650 ? 12 : canvasW >= 1220 ? 8 : 6;
-  const pillRows = Math.ceil(pillItems.length / pillCols);
-  const pillGap = 7;
-  const pillH = 44;
-  const pillGridStartY = vaultForStats ? 124 : 108;
-  const headerBoxH = pillGridStartY - 18 + pillRows * pillH + (pillRows - 1) * pillGap + 18;
-  const effectiveHeaderH = 18 + headerBoxH + 18;
-
-  let cursorY = effectiveHeaderH + 12;
+  let cursorY = HEADER_H;
   const sectionLayouts = sections.map((sec) => {
     const rows = Math.max(1, Math.ceil(sec.items.length / cols));
     const y = cursorY;
-    cursorY += SECTION_HEAD_H + rows * TILE_SIZE + Math.max(0, rows - 1) * GAP + (TILE_SIZE >= 64 ? 24 : 16);
+    cursorY += SECTION_HEAD_H + rows * TILE_SIZE + Math.max(0, rows - 1) * GAP + 18;
     return { ...sec, y, rows };
   });
-  const canvasH = Math.max(460, cursorY + FOOTER_H);
+  const canvasH = Math.max(HEADER_H + TILE_SIZE + FOOTER_H + PADDING, cursorY + FOOTER_H + 12);
 
-  // Build Apple HIG minimalist SVG canvas, header card, stat chips, and section dividers
-  const bgTop = '#0B0B0D';
-  const bgBottom = '#0B0B0D';
+  const vaultNow = getVault();
   const displayName = truncateText(
     (req.displayNameOverride || imported.displayName || 'ProjectRPlayer').trim(),
     28,
   );
   const isUnlockAllAccount =
-    req.source === 'account' && getVault().progressionMode === 'unlock_all';
+    req.source === 'account' && vaultNow.progressionMode === 'unlock_all';
   const battleStars =
     imported.battleStars ??
     (isUnlockAllAccount ? Math.max(9999, imported.accountLevel * 5) : Math.max(5, imported.accountLevel * 5));
 
-  const pillSvgs: string[] = [];
-  const innerPillW = canvasW - PADDING * 2 - 44;
-  const pw = Math.floor((innerPillW - pillGap * (pillCols - 1)) / pillCols);
-  pillItems.forEach((p, idx) => {
-    const r = Math.floor(idx / pillCols);
-    const c = idx % pillCols;
-    const px = PADDING + 22 + c * (pw + pillGap);
-    const py = pillGridStartY + r * (pillH + pillGap);
-    const countStr = p.count.toLocaleString();
-    const fsCount = countStr.length >= 6 ? 12.5 : countStr.length >= 5 ? 14 : 15.5;
-    const titleLabel = p.label
-      .toLowerCase()
-      .replace(/\b\w/g, (ch) => ch.toUpperCase())
-      .replace('Lego', 'LEGO');
-    pillSvgs.push(`
-      <rect x="${px}" y="${py}" width="${pw}" height="${pillH}" rx="10" fill="#2C2C2E" fill-opacity="0.72" stroke="rgba(255,255,255,0.06)" stroke-width="0.75"/>
-      <text x="${px + pw / 2}" y="${py + 21}" text-anchor="middle" fill="${p.count > 0 ? '#F5F5F7' : '#636366'}" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="${fsCount}" font-weight="600">${countStr}</text>
-      <circle cx="${px + 9}" cy="${py + 34}" r="2.2" fill="${p.count > 0 ? p.color : '#636366'}" fill-opacity="0.85"/>
-      <text x="${px + pw / 2 + 2}" y="${py + 36}" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="8" font-weight="500">${titleLabel}</text>
-    `);
-  });
+  const bgHex = theme === 'ak47' ? '#0b0e14' : '#101520';
+  const bgRgb = theme === 'ak47' ? { r: 11, g: 14, b: 20, alpha: 1 } : { r: 16, g: 21, b: 32, alpha: 1 };
+  const cardBg = theme === 'ak47' ? '#131924' : '#182130';
+  const accentHex = theme === 'ak47' ? '#f5c542' : '#38bdf8';
 
-  const statsLineText = vaultForStats
-    ? `Season ${vaultForStats.buildVersion}  ·  ${vaultForStats.vbucks.toLocaleString()} V-Bucks  ·  ${vaultForStats.stats.wins.toLocaleString()} Wins  ·  ${vaultForStats.stats.eliminations.toLocaleString()} Elims  ·  STW PL ${vaultForStats.stwPowerLevel}  ·  ${vaultForStats.victoryCrowns ?? 0} Crowns  ·  ${vaultForStats.rankedRank || 'Unranked'}`
-    : '';
+  const sharedPaletteDefs = [
+    ...Object.entries(RARITY_PALETTE).map(
+      ([k, p]) => `<radialGradient id="rg_${k}" cx="50%" cy="38%" r="72%">
+        <stop offset="0%" stop-color="${p.bgInner}"/>
+        <stop offset="100%" stop-color="${p.bgOuter}"/>
+      </radialGradient>`,
+    ),
+    `<linearGradient id="hdr_grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="${theme === 'ak47' ? '#171f2e' : '#192334'}"/>
+      <stop offset="100%" stop-color="${theme === 'ak47' ? '#0e131d' : '#111827'}"/>
+    </linearGradient>`,
+  ].join('');
 
-  const baseSvg = `<svg width="${canvasW}" height="${canvasH}" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <linearGradient id="canvasBg" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${bgTop}"/>
-        <stop offset="100%" stop-color="${bgBottom}"/>
-      </linearGradient>
-    </defs>
-    <rect width="${canvasW}" height="${canvasH}" fill="url(#canvasBg)"/>
-    <rect x="${PADDING}" y="18" width="${canvasW - PADDING * 2}" height="${headerBoxH}" rx="18" fill="#1C1C1E" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
-    <text x="${PADDING + 22}" y="53" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="27" font-weight="600" letter-spacing="-0.4">${escapeXml(displayName)}</text>
-    <text x="${canvasW - PADDING - 22}" y="50" text-anchor="end" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="13" font-weight="600">Level ${imported.accountLevel.toLocaleString()}  ·  ${totalValueVbucks.toLocaleString()} V-Bucks Value  ·  ${battleStars.toLocaleString()} Stars</text>
-    <text x="${PADDING + 22}" y="77" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="11.5" font-weight="500">${escapeXml(sourceLabel)}  ·  ${theme === 'ak47' ? 'Classic Card' : 'Clean Grid'}  ·  ${escapeXml(seasonLabel)}  ·  ${cleanAllEntries.length.toLocaleString()} items</text>
-    ${statsLineText ? `<text x="${PADDING + 22}" y="99" fill="#0A84FF" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="11" font-weight="500">${escapeXml(statsLineText)}</text>` : ''}
-    ${pillSvgs.join('')}
-    ${sectionLayouts
-      .map(
-        (sec) => `
-      <text x="${PADDING}" y="${sec.y + 24}" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="17" font-weight="600" letter-spacing="-0.2">${escapeXml(sec.title)}</text>
-      <text x="${canvasW - PADDING}" y="${sec.y + 24}" text-anchor="end" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="12" font-weight="500">${sec.totalCount.toLocaleString()} items</text>
-      <line x1="${PADDING}" y1="${sec.y + 34}" x2="${canvasW - PADDING}" y2="${sec.y + 34}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
-    `,
-      )
-      .join('')}
-    <line x1="${PADDING}" y1="${canvasH - FOOTER_H + 4}" x2="${canvasW - PADDING}" y2="${canvasH - FOOTER_H + 4}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
-    <text x="${PADDING}" y="${canvasH - 20}" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="11.5" font-weight="500">${escapeXml(footerText)}</text>
-    <text x="${canvasW - PADDING}" y="${canvasH - 20}" text-anchor="end" fill="#636366" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="11" font-weight="500">${renderedEntries.length.toLocaleString()} shown  ·  ${cleanAllEntries.length.toLocaleString()} owned  ·  ${canvasW}×${canvasH}</text>
-  </svg>`;
+  const summaryPills = [
+    { label: 'Outfits', count: counts.outfits, color: '#38bdf8' },
+    { label: 'Back Blings', count: counts.backBlings, color: '#a78bfa' },
+    { label: 'Pickaxes', count: counts.pickaxes, color: '#f59e0b' },
+    { label: 'Gliders', count: counts.gliders, color: '#34d399' },
+    { label: 'Emotes', count: counts.emotes, color: '#f472b6' },
+    { label: 'Wraps', count: counts.wraps, color: '#60a5fa' },
+    { label: 'Kicks', count: counts.kicks, color: '#fb923c' },
+    { label: 'Vehicles', count: counts.vehicles, color: '#22d3ee' },
+    { label: 'Jam Tracks', count: counts.jamTracks, color: '#c084fc' },
+    { label: 'Exclusives', count: counts.exclusives, color: '#f5c542' },
+  ];
+  const pillW = Math.floor((canvasW - PADDING * 2 - (summaryPills.length - 1) * 8) / summaryPills.length);
+  const pillsSvg = summaryPills
+    .map((p, idx) => {
+      const px = PADDING + idx * (pillW + 8);
+      const py = PADDING + HEADER_CARD_H + 10;
+      return `<g>
+        <rect x="${px}" y="${py}" width="${pillW}" height="32" rx="8" fill="${cardBg}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+        <circle cx="${px + 12}" cy="${py + 16}" r="3.5" fill="${p.color}"/>
+        <text x="${px + 21}" y="${py + 20}" fill="#cbd5e1" font-family="Arial, sans-serif" font-size="10.5" font-weight="600">${escapeXml(truncateText(p.label, 11))}</text>
+        <text x="${px + pillW - 10}" y="${py + 20}" text-anchor="end" fill="#ffffff" font-family="Arial, sans-serif" font-size="11" font-weight="700">${p.count.toLocaleString()}</text>
+      </g>`;
+    })
+    .join('');
 
-  // Pre-build shared subtle dark-mode card gradients (deduplicated per cosmetic ID)
-  const sharedPaletteDefs = Object.entries(RARITY_PALETTE)
+  const sectionHeadsSvg = sectionLayouts
     .map(
-      ([k, p]) =>
-        `<radialGradient id="rg_${k}" cx="50%" cy="38%" r="72%"><stop offset="0%" stop-color="${p.bgInner}" stop-opacity="0.45"/><stop offset="100%" stop-color="#1C1C1E"/></radialGradient>`,
+      (sec) => `
+    <g>
+      <rect x="${PADDING}" y="${sec.y + 8}" width="5" height="${SECTION_HEAD_H - 18}" rx="2.5" fill="${sec.accent}"/>
+      <text x="${PADDING + 14}" y="${sec.y + SECTION_HEAD_H - 12}" fill="#f8fafc" font-family="Arial, sans-serif" font-size="${TILE_SIZE >= 74 ? 17 : 14}" font-weight="700">${escapeXml(sec.title)}</text>
+      <rect x="${PADDING + 24 + Math.min(340, sec.title.length * 10)}" y="${sec.y + 9}" width="64" height="22" rx="11" fill="rgba(255,255,255,0.07)"/>
+      <text x="${PADDING + 56 + Math.min(340, sec.title.length * 10)}" y="${sec.y + 24}" text-anchor="middle" fill="${sec.accent}" font-family="Arial, sans-serif" font-size="11" font-weight="700">${sec.totalCount.toLocaleString()}</text>
+      <line x1="${PADDING}" y1="${sec.y + SECTION_HEAD_H - 3}" x2="${canvasW - PADDING}" y2="${sec.y + SECTION_HEAD_H - 3}" stroke="rgba(255,255,255,0.09)" stroke-width="1"/>
+    </g>`,
     )
     .join('');
 
-  const iconDrawSize = Math.max(20, TILE_SIZE >= 84 ? TILE_SIZE - 30 : TILE_SIZE >= 44 ? TILE_SIZE - 16 : TILE_SIZE - 6);
-  const iconTopOffset = TILE_SIZE >= 44 ? 2 : 1;
+  const statBoxes = [
+    { k: 'TOTAL OWNED', v: cleanAllEntries.length.toLocaleString(), c: '#f8fafc' },
+    { k: 'V-BUCKS', v: vaultNow.vbucks.toLocaleString(), c: '#60a5fa' },
+    { k: 'CROWNS', v: (vaultNow.victoryCrowns ?? 2840).toLocaleString(), c: '#f5c542' },
+    { k: 'RANKED', v: vaultNow.rankedRank || 'Unreal #1', c: '#c084fc' },
+    { k: 'EXCLUSIVES', v: counts.exclusives.toLocaleString(), c: '#fbbf24' },
+  ];
+  const statW = 148;
+  const statsSvg = statBoxes
+    .map((sb, i) => {
+      const sx = canvasW - PADDING - 16 - (statBoxes.length - i) * (statW + 8) + 8;
+      const sy = PADDING + 22;
+      return `<g>
+        <rect x="${sx}" y="${sy}" width="${statW}" height="${HEADER_CARD_H - 44}" rx="10" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+        <text x="${sx + 12}" y="${sy + 24}" fill="#94a3b8" font-family="Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="0.6">${escapeXml(sb.k)}</text>
+        <text x="${sx + 12}" y="${sy + 54}" fill="${sb.c}" font-family="Arial, sans-serif" font-size="19" font-weight="800">${escapeXml(sb.v)}</text>
+      </g>`;
+    })
+    .join('');
+
+  const baseSvg = `<svg width="${canvasW}" height="${canvasH}" xmlns="http://www.w3.org/2000/svg">
+    <defs>${sharedPaletteDefs}</defs>
+    <rect width="${canvasW}" height="${canvasH}" fill="${bgHex}"/>
+    <rect x="${PADDING}" y="${PADDING}" width="${canvasW - PADDING * 2}" height="${HEADER_CARD_H}" rx="16" fill="url(#hdr_grad)" stroke="rgba(255,255,255,0.10)" stroke-width="1.2"/>
+    <rect x="${PADDING + 18}" y="${PADDING + 22}" width="6" height="${HEADER_CARD_H - 44}" rx="3" fill="${accentHex}"/>
+    <text x="${PADDING + 38}" y="${PADDING + 52}" fill="#ffffff" font-family="Arial, sans-serif" font-size="28" font-weight="800">${escapeXml(displayName)}</text>
+    <text x="${PADDING + 38}" y="${PADDING + 79}" fill="#94a3b8" font-family="Arial, sans-serif" font-size="13.5" font-weight="600">${escapeXml(sourceLabel)} · Season Filter: ${escapeXml(seasonLabel)} · Value: ${totalValueVbucks.toLocaleString()} V-Bucks</text>
+    <text x="${PADDING + 38}" y="${PADDING + 105}" fill="${accentHex}" font-family="Arial, sans-serif" font-size="12.5" font-weight="700">Account Lv. ${imported.accountLevel.toLocaleString()} · Battle Stars: ${battleStars.toLocaleString()} · Showing ${renderedEntries.length.toLocaleString()} released items</text>
+    ${statsSvg}
+    ${pillsSvg}
+    ${sectionHeadsSvg}
+    <rect x="${PADDING}" y="${canvasH - FOOTER_H + 4}" width="${canvasW - PADDING * 2}" height="28" rx="8" fill="rgba(255,255,255,0.03)"/>
+    <text x="${PADDING + 14}" y="${canvasH - FOOTER_H + 22}" fill="#94a3b8" font-family="Arial, sans-serif" font-size="11">${escapeXml(footerText)} · Strict Released Cosmetics Only</text>
+    <text x="${canvasW - PADDING - 14}" y="${canvasH - FOOTER_H + 22}" text-anchor="end" fill="#64748b" font-family="Arial, sans-serif" font-size="11">${renderedEntries.length.toLocaleString()} items · ${theme === 'ak47' ? 'Classic Card' : 'Fortnite.gg Clean'}</text>
+  </svg>`;
+
+  const iconDrawSize = Math.max(
+    24,
+    TILE_SIZE >= 150 ? TILE_SIZE - 26 : TILE_SIZE >= 84 ? TILE_SIZE - 20 : TILE_SIZE - 10,
+  );
+  const iconTopOffset = TILE_SIZE >= 84 ? 6 : 2;
   const resizedIconMap = new Map<string, Buffer>();
   const uniqueIcons = new Map<string, Buffer>();
   for (const e of renderedEntries) {
@@ -3403,7 +3771,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
       width: canvasW,
       height: canvasH,
       channels: 4,
-      background: { r: 11, g: 11, b: 13, alpha: 1 },
+      background: bgRgb,
     },
     limitInputPixels: false,
   })
@@ -3411,8 +3779,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     .raw()
     .toBuffer();
 
-  // Render each section in horizontal row-bands so giant full-vault / all-season grids stay fast & well within librsvg/libvips bounds
-  const rx = TILE_SIZE >= 84 ? 12 : TILE_SIZE >= 56 ? 9 : TILE_SIZE >= 40 ? 7 : 5;
+  // Render in horizontal row-bands so giant full-vault grids stay fast & within librsvg/libvips bounds
   const maxBandRows = Math.max(1, Math.floor(600 / cols));
 
   for (const sec of sectionLayouts) {
@@ -3420,8 +3787,8 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     for (let startRow = 0; startRow < totalRows; startRow += maxBandRows) {
       const endRow = Math.min(totalRows, startRow + maxBandRows);
       const bandTop = sec.y + SECTION_HEAD_H + startRow * (TILE_SIZE + GAP);
-      const bandBottom = sec.y + SECTION_HEAD_H + endRow * (TILE_SIZE + GAP) - GAP + 4;
-      const bandH = Math.max(TILE_SIZE + 8, bandBottom - bandTop + 4);
+      const bandBottom = sec.y + SECTION_HEAD_H + endRow * (TILE_SIZE + GAP) - GAP + 2;
+      const bandH = Math.max(TILE_SIZE + 4, bandBottom - bandTop + 4);
 
       const bgTiles: string[] = [];
       const fgTiles: string[] = [];
@@ -3436,15 +3803,11 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
         const localX = PADDING + col * (TILE_SIZE + GAP);
         const localY = 2 + row * (TILE_SIZE + GAP);
 
-        const palKey =
-          entry.isExclusiveHighlight && theme === 'ak47'
-            ? 'exclusive'
-            : RARITY_PALETTE[entry.meta.rarity]
-              ? entry.meta.rarity
-              : 'common';
-        const palette = RARITY_PALETTE[palKey] || RARITY_PALETTE.common;
+        const gradKey = normalizeRarityKey(entry.meta.rarity, entry.meta.series);
+        const pal = RARITY_PALETTE[gradKey] || RARITY_PALETTE.common;
+        const rx = TILE_SIZE >= 96 ? 12 : TILE_SIZE >= 56 ? 8 : 4;
         bgTiles.push(
-          `<rect x="${localX}" y="${localY}" width="${TILE_SIZE}" height="${TILE_SIZE}" rx="${rx}" fill="url(#rg_${palKey})"/>`,
+          `<rect x="${localX}" y="${localY}" width="${TILE_SIZE}" height="${TILE_SIZE}" rx="${rx}" fill="url(#rg_${gradKey})"/>`,
         );
 
         const resizedIcon = resizedIconMap.get(entry.meta.id.toLowerCase());
@@ -3456,7 +3819,17 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
           });
         }
 
-        fgTiles.push(tileChromeSvg(entry, localX, localY, TILE_SIZE, Boolean(resizedIcon), palette));
+        fgTiles.push(
+          tileChromeSvg(
+            entry,
+            localX,
+            localY,
+            TILE_SIZE,
+            Boolean(resizedIcon),
+            pal,
+            theme,
+          ),
+        );
       }
 
       const bandBgSvg = `<svg width="${canvasW}" height="${bandH}" xmlns="http://www.w3.org/2000/svg"><defs>${sharedPaletteDefs}</defs>${bgTiles.join('')}</svg>`;
@@ -3483,7 +3856,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     raw: { width: canvasW, height: canvasH, channels: 4 },
     limitInputPixels: false,
   })
-    .png({ compressionLevel: req.preserveFullResolution ? 6 : 8, palette: true })
+    .png({ compressionLevel: req.preserveFullResolution ? 6 : 8, palette: false })
     .toBuffer();
   const mimeType: 'image/png' = 'image/png';
   const ext = 'png';

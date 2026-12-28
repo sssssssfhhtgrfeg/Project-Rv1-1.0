@@ -1,14 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Check,
+  Copy,
   Download,
   ExternalLink,
   Eye,
   EyeOff,
+  FileJson,
   KeyRound,
+  Link2,
   Plus,
   RefreshCw,
   Search,
+  Server,
   Shield,
   Sparkles,
   Trash2,
@@ -28,6 +32,31 @@ interface AccountRow {
   sourceType: 'local_projectr' | 'device_auth';
   platform: 'PC' | 'PlayStation' | 'Xbox' | 'Switch' | 'Mobile';
   hasEncryptedAuth: boolean;
+  bindToBackend?: boolean;
+  epicOwnedCount?: number;
+  epicSyncedAt?: string;
+}
+
+interface BridgeStatus {
+  activeAccount: {
+    accountId: string;
+    displayName: string;
+    isEpicLinked: boolean;
+    epicOwnedCount: number;
+  };
+  progressionMode: string;
+  vbucks: number;
+  crowns: number;
+  rankedRank: string;
+  epicOAuthClientConfigured: boolean;
+  endpoints: {
+    localHttp: string;
+    exportAthenaUrl: string;
+    fnggLinkUrl: string;
+    ak47RenderUrl: string;
+    hostsConfigUrl: string;
+  };
+  externalBotNote: string;
 }
 
 interface PrivacyState {
@@ -162,6 +191,29 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
   const [newSecret, setNewSecret] = useState('');
   const [newPlatform, setNewPlatform] = useState<AccountRow['platform']>('PC');
 
+  const [showBridgeModal, setShowBridgeModal] = useState(false);
+  const [bridgeStatus, setBridgeStatus] = useState<BridgeStatus | null>(null);
+  const [connectTab, setConnectTab] = useState<'quick_bind' | 'device_auth' | 'auth_code' | 'json'>('quick_bind');
+  const [bridgeCode, setBridgeCode] = useState('');
+  const [bridgeCodeType, setBridgeCodeType] = useState<'auth_code' | 'exchange_code'>('auth_code');
+  const [bridgeJsonText, setBridgeJsonText] = useState('');
+  const [bridgeBindPrimary, setBridgeBindPrimary] = useState(true);
+  const [bridgeClientId, setBridgeClientId] = useState('');
+  const [bridgeClientSecret, setBridgeClientSecret] = useState('');
+  const [bridgeBusy, setBridgeBusy] = useState(false);
+  const [bridgeError, setBridgeError] = useState<string | null>(null);
+  const [hostsSnippet, setHostsSnippet] = useState<string | null>(null);
+
+  const loadBridgeStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/epic/bridge-status');
+      const data = (await res.json()) as { ok?: boolean; status?: BridgeStatus };
+      if (data?.ok && data.status) setBridgeStatus(data.status);
+    } catch {
+      // Ignore transient bridge status fetch errors
+    }
+  }, []);
+
   const loadAccounts = useCallback(async () => {
     const res = await fetch('/api/checker/accounts');
     const data = await res.json();
@@ -189,7 +241,8 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
 
   useEffect(() => {
     void loadAccounts();
-  }, [loadAccounts]);
+    void loadBridgeStatus();
+  }, [loadAccounts, loadBridgeStatus]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -269,7 +322,7 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
   };
 
   const [exportingFngg, setExportingFngg] = useState(false);
-  const handleExportFngg = async () => {
+  const handleExportFngg = async (copyOnly = false) => {
     setExportingFngg(true);
     try {
       const targetId = activeAccountId || report?.account.accountId || 'ProjectR_OfflineUser';
@@ -283,10 +336,21 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
         error?: string;
       };
       if (resp.ok && data.url && data.url.startsWith('https://fortnite.gg/')) {
-        window.open(data.url, '_blank', 'noopener,noreferrer');
-        setStatusMsg(
-          `Opened Fortnite.gg (${data.exportedCount ?? 0} items, ${data.bundleCount ?? 0} bundles).`,
-        );
+        if (copyOnly) {
+          await navigator.clipboard.writeText(data.url);
+          setStatusMsg(`Copied Fortnite.gg link (${data.exportedCount ?? 0} items + ${data.bundleCount ?? 0} bundles).`);
+        } else {
+          const anchor = document.createElement('a');
+          anchor.href = data.url;
+          anchor.target = '_blank';
+          anchor.rel = 'noopener noreferrer';
+          document.body.appendChild(anchor);
+          anchor.click();
+          document.body.removeChild(anchor);
+          setStatusMsg(
+            `Opened Fortnite.gg (${data.exportedCount ?? 0} items, ${data.bundleCount ?? 0} bundles).`,
+          );
+        }
         setTimeout(() => setStatusMsg(null), 3500);
       } else if (resp.ok && data.url) {
         setStatusMsg('The backend returned an unexpected Fortnite.gg link.');
@@ -301,6 +365,95 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
     } finally {
       setExportingFngg(false);
     }
+  };
+
+  const handleEpicBridgeConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBridgeBusy(true);
+    setBridgeError(null);
+    try {
+      const mode =
+        connectTab === 'json'
+          ? 'athena_json'
+          : connectTab === 'auth_code'
+            ? bridgeCodeType
+            : connectTab;
+      const res = await fetch('/api/epic/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode,
+          accountId: newAccountId || undefined,
+          displayName: newDisplayName || undefined,
+          label: newLabel || undefined,
+          deviceId: newDeviceId || undefined,
+          secret: newSecret || undefined,
+          code: bridgeCode || undefined,
+          jsonText: bridgeJsonText || undefined,
+          platform: newPlatform,
+          bindToBackend: true,
+          bindAsPrimary: bridgeBindPrimary,
+          epicClientId: bridgeClientId || undefined,
+          epicClientSecret: bridgeClientSecret || undefined,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+      if (!res.ok || !data.ok) {
+        setBridgeError(data.error || 'Failed to connect Epic account.');
+        return;
+      }
+      setStatusMsg(data.message || 'Connected Epic account to Project R backend & bot.');
+      setShowBridgeModal(false);
+      setBridgeCode('');
+      setNewDeviceId('');
+      setNewSecret('');
+      setBridgeClientSecret('');
+      await Promise.all([loadAccounts(), loadReport(), loadBridgeStatus()]);
+      setPngBust(Date.now());
+      setTimeout(() => setStatusMsg(null), 4500);
+    } catch (err) {
+      setBridgeError(err instanceof Error ? err.message : 'Network error connecting Epic account.');
+    } finally {
+      setBridgeBusy(false);
+    }
+  };
+
+  const handleResyncBridge = async () => {
+    setBridgeBusy(true);
+    setBridgeError(null);
+    try {
+      const res = await fetch('/api/epic/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId: activeAccountId || undefined }),
+      });
+      const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+      if (data.ok) {
+        setStatusMsg(data.message || 'Re-synced connected Epic account.');
+        await Promise.all([loadAccounts(), loadReport(), loadBridgeStatus()]);
+        setPngBust(Date.now());
+      } else {
+        setBridgeError(data.error || 'Sync failed.');
+      }
+    } finally {
+      setBridgeBusy(false);
+    }
+  };
+
+  const toggleHostsSnippet = async () => {
+    if (hostsSnippet) {
+      setHostsSnippet(null);
+      return;
+    }
+    const res = await fetch('/api/epic/hosts-config');
+    if (res.ok) setHostsSnippet(await res.text());
+  };
+
+  const downloadAthenaJson = () => {
+    const a = document.createElement('a');
+    a.href = `/api/epic/export-athena?accountId=${encodeURIComponent(activeAccountId || '')}`;
+    a.download = `athena_${activeAccountId || 'projectr'}.json`;
+    a.click();
   };
 
   const renderUrl = `/api/checker/render.png?view=${view}&t=${pngBust}`;
@@ -335,17 +488,33 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
+              onClick={() => {
+                setBridgeError(null);
+                setShowBridgeModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-[13px] font-semibold text-white transition cursor-pointer"
+            >
+              <Link2 className="h-3.5 w-3.5" /> Connect Epic &amp; Bot Bridge
+            </button>
+            <button
+              onClick={downloadAthenaJson}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] px-3.5 py-2 text-[13px] font-medium text-[#F5F5F7] transition cursor-pointer"
+              title="Download MCP athena.json bound to this Epic account for AK47 / Fortnite.gg / external checkers"
+            >
+              <FileJson className="h-3.5 w-3.5 text-[#30D158]" /> athena.json
+            </button>
+            <button
               onClick={() => setShowAddModal(true)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] px-3.5 py-2 text-[13px] font-medium text-[#F5F5F7] transition cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" /> Accounts ({accounts.length})
             </button>
             <button
-              onClick={handleExportFngg}
+              onClick={() => void handleExportFngg(false)}
               disabled={exportingFngg}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] px-3.5 py-2 text-[13px] font-medium text-[#F5F5F7] transition cursor-pointer disabled:opacity-50"
             >
-              <ExternalLink className="h-3.5 w-3.5 text-[#0A84FF]" /> {exportingFngg ? 'Exporting...' : 'Export to Fortnite.gg'}
+              <ExternalLink className="h-3.5 w-3.5 text-[#0A84FF]" /> {exportingFngg ? 'Exporting...' : 'Fortnite.gg'}
             </button>
             <button
               onClick={() => {
@@ -714,6 +883,222 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
               </div>
               <button type="submit" className="w-full rounded-full bg-[#2997ff] py-2.5 text-xs font-semibold text-white hover:bg-[#3aa3ff]">
                 Save Account
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Epic Connect & Bot Bridge Modal */}
+      {showBridgeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+          <div className="pr-card max-h-[92vh] w-full max-w-2xl overflow-y-auto p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-bold text-[#f5f5f7]">Connect Epic to Project R Backend &amp; AK47 Bot</h3>
+                <p className="mt-1 text-xs text-[#a1a1a6]">
+                  Bind your Epic Account ID or Device Auth to <span className="font-mono text-[#64d2ff]">:3551</span> so your merged Project R locker (24,900+ cosmetics, OG styles, Unreal #1, 250k V-Bucks) serves on both your backend and Discord bot.
+                </p>
+              </div>
+              <button onClick={() => setShowBridgeModal(false)} className="text-sm text-[#a1a1a6] hover:text-white">
+                Close
+              </button>
+            </div>
+
+            {bridgeStatus && (
+              <div className="mt-4 rounded-2xl border border-white/[0.08] bg-[#2C2C2E] p-3.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Server className="h-4 w-4 text-[#30d158]" />
+                    <span className="font-semibold text-[#f5f5f7]">
+                      Bound: {bridgeStatus.activeAccount.displayName} ({bridgeStatus.activeAccount.accountId})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleResyncBridge()}
+                    disabled={bridgeBusy}
+                    className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium text-[#f5f5f7] hover:bg-white/20 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${bridgeBusy ? 'animate-spin' : ''}`} /> Re-Sync Now
+                  </button>
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-[#a1a1a6]">
+                  {bridgeStatus.externalBotNote}
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={downloadAthenaJson}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#1C1C1E] px-2.5 py-1.5 text-[11px] font-medium text-[#30d158] hover:bg-black"
+                  >
+                    <FileJson className="h-3 w-3" /> Download MCP athena.json
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportFngg(true)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#1C1C1E] px-2.5 py-1.5 text-[11px] font-medium text-[#64d2ff] hover:bg-black"
+                  >
+                    <Copy className="h-3 w-3" /> Copy Fortnite.gg Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void toggleHostsSnippet()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#1C1C1E] px-2.5 py-1.5 text-[11px] font-medium text-[#f5c451] hover:bg-black"
+                  >
+                    <Server className="h-3 w-3" /> {hostsSnippet ? 'Hide Proxy/Hosts Config' : 'Proxy / Redirect Config'}
+                  </button>
+                </div>
+                {hostsSnippet && (
+                  <pre className="mt-3 max-h-40 overflow-auto rounded-xl bg-black/70 p-3 font-mono text-[10px] text-[#d1d1d6]">
+                    {hostsSnippet}
+                  </pre>
+                )}
+              </div>
+            )}
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              {(
+                [
+                  { id: 'quick_bind', label: 'Epic Account ID Bind' },
+                  { id: 'device_auth', label: 'Device Auth' },
+                  { id: 'auth_code', label: 'Auth / Exchange Code' },
+                  { id: 'json', label: 'Import JSON (AK47 / athena.json)' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setConnectTab(tab.id);
+                    setBridgeError(null);
+                  }}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                    connectTab === tab.id
+                      ? 'bg-[#0A84FF] text-white'
+                      : 'bg-[#2C2C2E] text-[#a1a1a6] hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleEpicBridgeConnect} className="mt-4 space-y-3">
+              {(connectTab === 'quick_bind' || connectTab === 'device_auth') && (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <input
+                    required
+                    value={newAccountId}
+                    onChange={(e) => setNewAccountId(e.target.value)}
+                    placeholder="Epic Account ID (32-hex ID)"
+                    className="rounded-xl border border-white/[0.08] bg-[#2C2C2E] px-3 py-2 text-xs text-[#f5f5f7]"
+                  />
+                  <input
+                    value={newDisplayName}
+                    onChange={(e) => setNewDisplayName(e.target.value)}
+                    placeholder="Display Name (e.g. [EPIC] mcarmiela)"
+                    className="rounded-xl border border-white/[0.08] bg-[#2C2C2E] px-3 py-2 text-xs text-[#f5f5f7]"
+                  />
+                </div>
+              )}
+
+              {connectTab === 'device_auth' && (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <input
+                    required
+                    value={newDeviceId}
+                    onChange={(e) => setNewDeviceId(e.target.value)}
+                    placeholder="Device ID"
+                    className="rounded-xl border border-white/[0.08] bg-[#2C2C2E] px-3 py-2 text-xs text-[#f5f5f7]"
+                  />
+                  <input
+                    required
+                    type="password"
+                    value={newSecret}
+                    onChange={(e) => setNewSecret(e.target.value)}
+                    placeholder="Device Auth Secret (AES-256-GCM)"
+                    className="rounded-xl border border-white/[0.08] bg-[#2C2C2E] px-3 py-2 text-xs text-[#f5f5f7]"
+                  />
+                </div>
+              )}
+
+              {connectTab === 'auth_code' && (
+                <div className="space-y-2.5">
+                  <div className="flex gap-2">
+                    <select
+                      value={bridgeCodeType}
+                      onChange={(e) => setBridgeCodeType(e.target.value as 'auth_code' | 'exchange_code')}
+                      className="rounded-xl border border-white/[0.08] bg-[#2C2C2E] px-3 py-2 text-xs text-[#f5f5f7]"
+                    >
+                      <option value="auth_code">Authorization Code</option>
+                      <option value="exchange_code">Exchange Code</option>
+                    </select>
+                    <input
+                      required
+                      value={bridgeCode}
+                      onChange={(e) => setBridgeCode(e.target.value)}
+                      placeholder="Paste Epic authorizationCode or exchangeCode"
+                      className="flex-1 rounded-xl border border-white/[0.08] bg-[#2C2C2E] px-3 py-2 text-xs text-[#f5f5f7]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {connectTab === 'json' && (
+                <textarea
+                  required
+                  rows={5}
+                  value={bridgeJsonText}
+                  onChange={(e) => setBridgeJsonText(e.target.value)}
+                  placeholder='Paste Device Auth JSON {"accountId":"...","deviceId":"...","secret":"..."} OR an Epic athena.json QueryProfile'
+                  className="w-full rounded-xl border border-white/[0.08] bg-[#2C2C2E] p-3 font-mono text-[11px] text-[#f5f5f7]"
+                />
+              )}
+
+              {(connectTab === 'device_auth' || connectTab === 'auth_code') &&
+                !bridgeStatus?.epicOAuthClientConfigured && (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] text-amber-200">
+                    <p className="font-semibold">Optional Live Epic Cloud Sync Client</p>
+                    <p className="mt-0.5 text-amber-100/80">
+                      Server env keys (`LOBBY_BOT_EPIC_CLIENT_ID` / `SECRET`) aren&apos;t set. Device Auth will still encrypt &amp; bind your Project R locker cleanly, or pass OAuth client credentials below for one-shot Epic cloud sync (never saved to disk):
+                    </p>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <input
+                        value={bridgeClientId}
+                        onChange={(e) => setBridgeClientId(e.target.value)}
+                        placeholder="Optional OAuth Client ID"
+                        className="rounded-lg border border-white/[0.08] bg-black/40 px-2.5 py-1.5 text-[11px] text-[#f5f5f7]"
+                      />
+                      <input
+                        type="password"
+                        value={bridgeClientSecret}
+                        onChange={(e) => setBridgeClientSecret(e.target.value)}
+                        placeholder="Optional OAuth Client Secret"
+                        className="rounded-lg border border-white/[0.08] bg-black/40 px-2.5 py-1.5 text-[11px] text-[#f5f5f7]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+              <label className="flex items-center gap-2 text-xs text-[#a1a1a6]">
+                <input
+                  type="checkbox"
+                  checked={bridgeBindPrimary}
+                  onChange={(e) => setBridgeBindPrimary(e.target.checked)}
+                  className="rounded border-white/20 bg-[#2C2C2E]"
+                />
+                Set as Primary Account on Portal Vault &amp; Sync `athena.json`
+              </label>
+
+              {bridgeError && <p className="text-xs font-medium text-rose-400">{bridgeError}</p>}
+
+              <button
+                type="submit"
+                disabled={bridgeBusy}
+                className="w-full rounded-full bg-emerald-600 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {bridgeBusy ? 'Connecting & Syncing Locker…' : 'Connect Epic Account & Sync Locker'}
               </button>
             </form>
           </div>

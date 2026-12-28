@@ -75,6 +75,7 @@ import {
   queryUnreleasedCatalog,
 } from './unreleasedCatalog.ts';
 import { buildFnggLinkForAccount } from './fnggLink.ts';
+import { connectEpicAccount, getEpicBridgeStatus, resolveBackendAccount } from './epicBridge.ts';
 
 const DISCORD_GATEWAY_URL = 'wss://gateway.discord.gg/?v=10&encoding=json';
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
@@ -1100,9 +1101,18 @@ export function runCommandAgainstVault(
     }
 
     case 'login': {
+      const bridge = getEpicBridgeStatus();
       return {
-        title: 'Encrypted Device Auth Login',
-        description: 'Open the **Checker** tab in the Project R Web Portal to store multi-account Epic Device Auth credentials locally with **AES-256-GCM encryption at rest**, or run `/accounts` to switch saved profiles.',
+        title: 'Epic Account & Bot Bridge',
+        description: [
+          `**Active Bound Account:** \`${bridge.activeAccount.displayName}\` (\`${bridge.activeAccount.accountId}\`)`,
+          `**Local Backend (:3551):** Ready · **Progression:** \`${bridge.progressionMode}\` · **V-Bucks:** \`${bridge.vbucks.toLocaleString()}\``,
+          '',
+          '**Connect right here (ephemeral/private):**',
+          '• `/login account_id:<your_epic_id> display_name:[EPIC] mcarmiela`',
+          '• Optional: include `device_id` + `secret` (AES-256-GCM) or `auth_code`.',
+          '• Once linked, run `/locker theme:ak47`, `/check`, or `/fngg` to view your combined locker!',
+        ].join('\n'),
         color: COLOR_GREEN,
         footer,
         ephemeral: true,
@@ -1114,9 +1124,10 @@ export function runCommandAgainstVault(
       if (switchId) {
         try {
           const updated = setActiveCheckerAccount(switchId);
+          void syncVaultAthenaFile().catch(() => {});
           return {
-            title: 'Active Checker Account Switched',
-            description: `Active account is now \`${updated.activeAccountId}\` (${updated.accounts.length} saved).`,
+            title: 'Active Checker & Backend Account Switched',
+            description: `Active account is now \`${updated.activeAccountId}\` (${updated.accounts.length} saved). Synced to Project R backend (:3551) & Discord bot.`,
             color: COLOR_GREEN,
             footer,
             ephemeral: true,
@@ -1281,20 +1292,11 @@ export async function runFnggCommand(
 ): Promise<FnggCommandReply> {
   const COLOR_GOLD = 0xf59e0b;
   const COLOR_RED = 0xdc2626;
-  const vault = getVault();
   const requested = (optStr(options, 'user') || '').trim();
-  const localAccountId = 'ProjectR_OfflineUser';
-  let targetAccount = localAccountId;
-  if (requested) {
-    const matchesLocal =
-      requested === vault.accountId ||
-      requested === localAccountId ||
-      requested === 'ProjectR_Offline_Account' ||
-      requested.toLowerCase() === vault.displayName.trim().toLowerCase();
-    targetAccount = matchesLocal
-      ? localAccountId
-      : requested.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 64) || localAccountId;
-  }
+  const resolvedAcct = resolveBackendAccount(requested);
+  const targetAccount = resolvedAcct.isEpicLinked
+    ? resolvedAcct.accountId
+    : requested || 'ProjectR_OfflineUser';
 
   const adminAddr = (process.env['PROJECTR_ADMIN_ADDR'] || '127.0.0.1:3553').trim() || '127.0.0.1:3553';
   const secret = (process.env['PROJECTR_ADMIN_SECRET'] || '').trim();
@@ -1920,6 +1922,80 @@ export function startDiscordBotGateway(token: string) {
                           ? err.message
                           : 'Failed building the Fortnite.gg link.'
                         ).slice(0, 1800),
+                        color: 0xdc2626,
+                      },
+                    ],
+                  }),
+                }).catch(() => {});
+              }
+            })();
+            return;
+          }
+
+          if (
+            commandName === 'login' &&
+            (optStr(options, 'account_id') ||
+              optStr(options, 'display_name') ||
+              optStr(options, 'device_id') ||
+              optStr(options, 'secret') ||
+              optStr(options, 'auth_code'))
+          ) {
+            gatewayStatus.handledInteractions += 1;
+            void (async () => {
+              await fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: 5, data: { flags: 64 } }),
+              }).catch(() => {});
+              const patchUrl = `${DISCORD_API_BASE}/webhooks/${applicationId}/${interactionToken}/messages/@original`;
+              try {
+                const accountIdArg = optStr(options, 'account_id');
+                const displayNameArg = optStr(options, 'display_name');
+                const deviceIdArg = optStr(options, 'device_id');
+                const secretArg = optStr(options, 'secret');
+                const authCodeArg = optStr(options, 'auth_code');
+                const bindToBackendArg = optBool(options, 'bind_to_backend') ?? true;
+                const mode = authCodeArg
+                  ? 'auth_code'
+                  : deviceIdArg && secretArg
+                    ? 'device_auth'
+                    : 'quick_bind';
+                const result = await connectEpicAccount({
+                  mode,
+                  accountId: accountIdArg,
+                  displayName: displayNameArg,
+                  deviceId: deviceIdArg,
+                  secret: secretArg,
+                  code: authCodeArg,
+                  bindToBackend: bindToBackendArg,
+                });
+                await fetch(patchUrl, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    embeds: [
+                      {
+                        title: `Epic Account Bound — ${result.displayName}`,
+                        description: [
+                          result.message,
+                          `**Account ID:** \`${result.accountId}\``,
+                          `**Backend (:3551) Bound:** \`${result.boundToBackend}\` · **Released Locker Items:** \`${result.totalProjectRItems.toLocaleString()}\``,
+                          `Run \`/locker theme:ak47\`, \`/check view:exclusives\`, or \`/fngg\` to display this account immediately.`,
+                        ].join('\n'),
+                        color: 0x16a34a,
+                      },
+                    ],
+                  }),
+                }).catch(() => {});
+              } catch (err) {
+                await fetch(patchUrl, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    embeds: [
+                      {
+                        title: 'Epic Connect Failed',
+                        description: (err instanceof Error ? err.message : 'Could not connect Epic account.').slice(0, 1800),
                         color: 0xdc2626,
                       },
                     ],

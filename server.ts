@@ -131,6 +131,13 @@ import {
   runOfficialReleaseSync,
   startOfficialReleaseWatcher,
 } from './server/officialReleaseWatcher.ts';
+import {
+  buildHostsAndProxyGuide,
+  connectEpicAccount,
+  exportAthenaJsonForAccount,
+  getEpicBridgeStatus,
+  syncConnectedEpicAccount,
+} from './server/epicBridge.ts';
 
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
@@ -356,6 +363,12 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
     category: 'Game & Locker',
     example: '/locker source:Account theme:AK47 (1:1) category:All sort:Rarity',
     options: [
+      {
+        name: 'user',
+        description: 'Optional: player display name or account ID',
+        type: 3,
+        required: false,
+      },
       {
         name: 'source',
         description: 'Locker data source',
@@ -1278,6 +1291,152 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
       },
     ],
   },
+  {
+    name: 'fngg',
+    description: 'Generate a shareable Fortnite.gg locker link with all synced cosmetics & Founder stats',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/fngg user:[EPIC] mcarmiela',
+    options: [
+      {
+        name: 'user',
+        description: 'Optional: Epic account ID or display name (default: active connected account)',
+        type: 3,
+        required: false,
+      },
+    ],
+  },
+  {
+    name: 'check',
+    description: 'Render an all-in-one 2K composite PNG locker & STW check for your connected account',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/check view:exclusives',
+    options: [
+      {
+        name: 'user',
+        description: 'Optional: player display name or account ID',
+        type: 3,
+        required: false,
+      },
+      {
+        name: 'view',
+        description: 'Composite PNG layout mode',
+        type: 3,
+        required: false,
+        choices: [
+          { name: 'All-in-One Summary', value: 'summary' },
+          { name: 'Full Locker', value: 'full' },
+          { name: 'Exclusives & OG Only', value: 'exclusives' },
+          { name: 'STW Deep Dive', value: 'stw' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'checkall',
+    description: 'Inspect all 28 cosmetic + STW categories with ownership breakdown',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/checkall scope:all',
+    options: [
+      {
+        name: 'scope',
+        description: 'Filter scope',
+        type: 3,
+        required: false,
+        choices: [
+          { name: 'All (BR + STW)', value: 'all' },
+          { name: 'Locker Only', value: 'locker' },
+          { name: 'STW Only', value: 'stw' },
+        ],
+      },
+      {
+        name: 'category',
+        description: 'Category filter (or summary)',
+        type: 3,
+        required: false,
+      },
+      {
+        name: 'user',
+        description: 'Optional: player display name or account ID',
+        type: 3,
+        required: false,
+      },
+    ],
+  },
+  {
+    name: 'login',
+    description: 'Connect your Epic account to Project R backend & AK47 1:1 Discord bot (ephemeral, AES-256-GCM)',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/login account_id:<epic_id> display_name:[EPIC] mcarmiela',
+    options: [
+      {
+        name: 'account_id',
+        description: 'Your Epic Games Account ID (32-hex ID or username)',
+        type: 3,
+        required: false,
+      },
+      {
+        name: 'display_name',
+        description: 'Display name (e.g. [EPIC] mcarmiela)',
+        type: 3,
+        required: false,
+      },
+      {
+        name: 'device_id',
+        description: 'Optional Epic Device Auth device_id',
+        type: 3,
+        required: false,
+      },
+      {
+        name: 'secret',
+        description: 'Optional Epic Device Auth secret (stored AES-256-GCM encrypted)',
+        type: 3,
+        required: false,
+      },
+      {
+        name: 'auth_code',
+        description: 'Optional Epic Authorization Code (requires server OAuth client)',
+        type: 3,
+        required: false,
+      },
+      {
+        name: 'bind_to_backend',
+        description: 'Bind as active account on Project R backend (:3551) & Discord bot (default true)',
+        type: 5,
+        required: false,
+      },
+    ],
+  },
+  {
+    name: 'accounts',
+    description: 'List saved Epic/checker accounts or switch active backend profile',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/accounts switch:<epic_account_id>',
+    options: [
+      {
+        name: 'switch',
+        description: 'Account ID to set active across backend & Discord bot',
+        type: 3,
+        required: false,
+      },
+    ],
+  },
+  {
+    name: 'privacy',
+    description: 'Toggle hiding Display Name, Account ID, and V-Bucks on checker PNGs',
+    type: 1,
+    category: 'Game & Locker',
+    example: '/privacy hide_name:false hide_id:true hide_vbucks:false',
+    options: [
+      { name: 'hide_name', description: 'Hide Display Name', type: 5, required: false },
+      { name: 'hide_id', description: 'Hide Account ID', type: 5, required: false },
+      { name: 'hide_vbucks', description: 'Hide V-Bucks balance', type: 5, required: false },
+    ],
+  },
 ];
 
 function readProjectRTomlClientId(): string {
@@ -1346,7 +1505,7 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.method === 'GET' && req.path.startsWith('/api/downloads/')) return true;
   if (req.method === 'GET' && req.path.startsWith('/auth/callback')) return true;
   if (req.path.startsWith('/api/vault')) return true;
-  if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/checker') || req.path.startsWith('/api/catalog/unreleased') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
+  if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/checker') || req.path.startsWith('/api/epic') || req.path.startsWith('/api/catalog/unreleased') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
   if (req.path.startsWith('/api/projectr') || req.path.startsWith('/api/project/')) return true;
   if (req.path.startsWith('/api/voice/')) return true;
   if (req.path.startsWith('/api/dataminer')) return true;
@@ -2325,6 +2484,10 @@ app.get('/api/checker/accounts', (_req, res) => {
 });
 
 app.post('/api/checker/accounts', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ ok: false, error: 'Forbidden origin.' });
+    return;
+  }
   try {
     const body = (req.body || {}) as {
       label?: string;
@@ -2333,6 +2496,7 @@ app.post('/api/checker/accounts', (req, res) => {
       deviceId?: string;
       secret?: string;
       platform?: 'PC' | 'PlayStation' | 'Xbox' | 'Switch' | 'Mobile';
+      bindToBackend?: boolean;
     };
     const result = saveDeviceAuthAccount({
       label: body.label || body.displayName || 'Saved Account',
@@ -2341,7 +2505,9 @@ app.post('/api/checker/accounts', (req, res) => {
       deviceId: body.deviceId,
       secret: body.secret,
       platform: body.platform,
+      bindToBackend: body.bindToBackend,
     });
+    void syncVaultAthenaFile().catch(() => {});
     res.json({ ok: true, ...result });
   } catch (err) {
     res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Could not save account.' });
@@ -2349,25 +2515,96 @@ app.post('/api/checker/accounts', (req, res) => {
 });
 
 app.post('/api/checker/accounts/active', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ ok: false, error: 'Forbidden origin.' });
+    return;
+  }
   try {
     const body = (req.body || {}) as { accountId?: string };
-    res.json({ ok: true, ...setActiveCheckerAccount(body.accountId || '') });
+    const result = setActiveCheckerAccount(body.accountId || '');
+    void syncVaultAthenaFile().catch(() => {});
+    res.json({ ok: true, ...result });
   } catch (err) {
     res.status(404).json({ ok: false, error: err instanceof Error ? err.message : 'Account not found.' });
   }
 });
 
 app.delete('/api/checker/accounts/:id', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ ok: false, error: 'Forbidden origin.' });
+    return;
+  }
   try {
-    res.json({ ok: true, ...deleteCheckerAccount(req.params.id) });
+    const result = deleteCheckerAccount(req.params.id);
+    void syncVaultAthenaFile().catch(() => {});
+    res.json({ ok: true, ...result });
   } catch (err) {
     res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Could not remove account.' });
   }
 });
 
 app.post('/api/checker/privacy', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ ok: false, error: 'Forbidden origin.' });
+    return;
+  }
   const body = (req.body || {}) as { hideName?: boolean; hideAccountId?: boolean; hideVbucks?: boolean };
   res.json({ ok: true, privacy: updateCheckerPrivacy(body) });
+});
+
+app.get('/api/epic/bridge-status', (_req, res) => {
+  try {
+    res.json({ ok: true, status: getEpicBridgeStatus() });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Bridge status failed.' });
+  }
+});
+
+app.post('/api/epic/connect', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ ok: false, error: 'Forbidden origin.' });
+    return;
+  }
+  try {
+    const result = await connectEpicAccount((req.body || {}) as Parameters<typeof connectEpicAccount>[0]);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Epic connect failed.' });
+  }
+});
+
+app.post('/api/epic/sync', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ ok: false, error: 'Forbidden origin.' });
+    return;
+  }
+  try {
+    const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId : undefined;
+    const result = await syncConnectedEpicAccount(accountId);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Epic sync failed.' });
+  }
+});
+
+app.get('/api/epic/export-athena', async (req, res) => {
+  try {
+    const accountId = typeof req.query['accountId'] === 'string' ? req.query['accountId'] : undefined;
+    const exported = await exportAthenaJsonForAccount(accountId);
+    const safeName = exported.accountId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="athena_${safeName}.json"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(exported.profile);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Export failed.' });
+  }
+});
+
+app.get('/api/epic/hosts-config', (_req, res) => {
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(buildHostsAndProxyGuide());
 });
 
 app.get('/api/checker/purge-audit', (_req, res) => {
@@ -2721,8 +2958,8 @@ app.post('/api/locker/render', async (req, res) => {
       res.status(400).json({ error: 'Invalid request payload.' });
       return;
     }
-    const sources = ['account', 'fortnite_gg', 'athena_json', 'athena'];
-    const themes = ['ak47', 'fortnite_gg'];
+    const sources = ['account', 'equipped', 'fortnite_gg', 'athena_json', 'athena'];
+    const themes = ['ak47', 'ak47_square', 'fortnite_gg'];
     const categories = [
       'all',
       'exclusives',
@@ -2776,11 +3013,18 @@ app.post('/api/locker/render', async (req, res) => {
     const source: LockerSource =
       rawSource === 'fortnite_gg'
         ? 'fortnite_gg'
-        : rawSource === 'athena_json' || rawSource === 'athena'
-          ? 'athena_json'
-          : 'account';
-    const rawTheme = String(body['theme'] || 'ak47');
-    const theme: LockerTheme = rawTheme === 'fortnite_gg' ? 'fortnite_gg' : 'ak47';
+        : rawSource === 'equipped'
+          ? 'equipped'
+          : rawSource === 'athena_json' || rawSource === 'athena'
+            ? 'athena_json'
+            : 'account';
+    const rawTheme = String(body['theme'] || 'ak47').toLowerCase();
+    const theme: LockerTheme =
+      rawTheme === 'fortnite_gg'
+        ? 'fortnite_gg'
+        : rawTheme === 'ak47_square'
+          ? 'ak47_square'
+          : 'ak47';
     const allowedCats = new Set<LockerCategoryFilter>([
       'all',
       'exclusives',

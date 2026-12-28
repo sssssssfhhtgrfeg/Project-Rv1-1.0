@@ -806,54 +806,72 @@ export async function renderAppleCheckerPng(options?: {
   const overlays: OverlayOptions[] = [];
 
   if (isGridMode) {
-    // 5×5 Discord pagination grid (25 items)
+    // 5x5 2x Retina Apple Card Grid on 2200px canvas matching Bento summary aesthetics.
+    const catLabel = ALL_28_CATEGORIES.find((m) => m.key === options?.category)?.label || options?.category || 'Items';
+    const items = data.items.slice(0, 25);
     const cols = 5;
-    const tileW = (width - pad * 2 - 28 * (cols - 1)) / cols;
-    const tileH = 260;
-    const rows = Math.max(1, Math.ceil(data.items.length / cols));
-    const height = headerH + 40 + rows * tileH + Math.max(0, rows - 1) * 28 + 90;
+    const gap = 24;
+    const cardW = (width - pad * 2 - gap * (cols - 1)) / cols;
+    const cardH = 440;
+    const rows = Math.max(1, Math.ceil(items.length / cols));
+    const height = headerH + 54 + rows * cardH + Math.max(0, rows - 1) * gap + 84;
+    const innerBoxH = cardH - 134;
+    const iconDim = Math.min(Math.round(cardW - 68), innerBoxH - 28);
 
-    const iconBufs = await Promise.all(data.items.map((it) => readStrictCachedPng(it.id, 148)));
-    const tilesSvg = data.items
-      .map((it, i) => {
-        const c = i % cols;
-        const r = Math.floor(i / cols);
-        const x = pad + c * (tileW + 28);
-        const y = headerH + 20 + r * (tileH + 28);
-        const opacity = it.ownership_state === 'MISSING' ? '0.4' : '1';
-        const sub = it.power_level ? `PL ${it.power_level}` : it.season_introduced;
-        return `<g opacity="${opacity}">
-          <rect x="${x}" y="${y}" width="${tileW}" height="${tileH}" rx="28" fill="${card}" stroke="${stroke}" stroke-width="2" />
-          <circle cx="${x + tileW / 2}" cy="${y + 106}" r="76" fill="${cardInner}" />
-          <text x="${x + 24}" y="${y + tileH - 50}" fill="${fg}" font-family="-apple-system, Arial, sans-serif" font-size="23" font-weight="600">${esc(it.name.length > 22 ? it.name.slice(0, 21) + '…' : it.name)}</text>
-          <circle cx="${x + 30}" cy="${y + tileH - 25}" r="6" fill="${rarityDotColor(it.rarity)}" />
-          <text x="${x + 44}" y="${y + tileH - 18}" fill="${muted}" font-family="-apple-system, Arial, sans-serif" font-size="18">${esc(sub.slice(0, 24))}</text>
-        </g>`;
-      })
-      .join('');
+    const rarityDot = (rarity: string): string => {
+      const r = rarity.toLowerCase();
+      if (r.includes('mythic')) return '#f5c451';
+      if (r.includes('legend')) return '#f97316';
+      if (r.includes('epic') || r.includes('dark')) return '#bf5af2';
+      if (r.includes('rare') || r.includes('icon')) return '#0a84ff';
+      if (r.includes('uncommon')) return '#30d158';
+      return '#8e8e93';
+    };
 
-    data.items.forEach((_, i) => {
-      const buf = iconBufs[i];
-      if (!buf) return;
+    const iconBufs = await Promise.all(items.map((it) => readStrictCachedPng(it.id, iconDim)));
+    const cardsSvg: string[] = [];
+
+    items.forEach((it, i) => {
       const c = i % cols;
       const r = Math.floor(i / cols);
-      const x = Math.round(pad + c * (tileW + 28) + (tileW - 148) / 2);
-      const y = Math.round(headerH + 20 + r * (tileH + 28) + 32);
-      overlays.push({ input: buf, left: x, top: y });
+      const x = pad + c * (cardW + gap);
+      const y = headerH + 44 + r * (cardH + gap);
+      const dot = rarityDot(it.rarity);
+      const buf = iconBufs[i];
+      if (buf) {
+        overlays.push({
+          input: buf,
+          left: Math.round(x + (cardW - iconDim) / 2),
+          top: Math.round(y + 16 + (innerBoxH - iconDim) / 2),
+        });
+      }
+      const cleanName = it.name.length > 21 ? `${it.name.slice(0, 20).trimEnd()}…` : it.name;
+      const subLine = `${it.rarity.toUpperCase()} · ${it.season_introduced || it.category}`.slice(0, 32);
+      const ownLabel = it.ownership_state === 'OWNED_AND_SLOTTED' ? 'OWNED & SLOTTED' : it.ownership_state;
+      cardsSvg.push(`<g>
+        <rect x="${x}" y="${y}" width="${cardW}" height="${cardH}" rx="28" fill="${card}" stroke="${stroke}" stroke-width="2" />
+        <rect x="${x + 16}" y="${y + 16}" width="${cardW - 32}" height="${cardH - 134}" rx="20" fill="${cardInner}" />
+        <circle cx="${x + 34}" cy="${y + cardH - 86}" r="7" fill="${dot}" />
+        <text x="${x + 50}" y="${y + cardH - 78}" fill="${fg}" font-family="-apple-system, Arial, sans-serif" font-size="23" font-weight="700">${esc(cleanName)}</text>
+        <text x="${x + 24}" y="${y + cardH - 46}" fill="${muted}" font-family="-apple-system, Arial, sans-serif" font-size="16">${esc(subLine)}</text>
+        <text x="${x + cardW - 24}" y="${y + cardH - 20}" text-anchor="end" fill="${it.ownership_state === 'MISSING' ? muted : green}" font-family="-apple-system, Arial, sans-serif" font-size="14" font-weight="700">${esc(ownLabel)}</text>
+      </g>`);
     });
 
-    const catLabel = ALL_28_CATEGORIES.find((m) => m.key === options?.category)?.label || options?.category || 'Items';
-    const base = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+    const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
       <rect width="${width}" height="${height}" fill="${bg}" />
-      <text x="${pad}" y="86" fill="${fg}" font-family="-apple-system, Arial, sans-serif" font-size="56" font-weight="700">${esc(data.display_name)}</text>
-      <text x="${pad}" y="132" fill="${muted}" font-family="-apple-system, Arial, sans-serif" font-size="26">${esc(catLabel)}  ·  Page ${data.pagination.page}/${data.pagination.total_pages}  ·  ${data.pagination.total_items.toLocaleString()} items</text>
-      <text x="${width - pad}" y="94" text-anchor="end" fill="${accent}" font-family="-apple-system, Arial, sans-serif" font-size="40" font-weight="700">Lv. ${data.account_level.toLocaleString()}</text>
-      <text x="${width - pad}" y="132" text-anchor="end" fill="${muted}" font-family="-apple-system, Arial, sans-serif" font-size="24">PL ${data.stw_stats.power_level}  ·  ${esc(data.founder_status)}</text>
-      <line x1="${pad}" y1="${headerH - 22}" x2="${width - pad}" y2="${headerH - 22}" stroke="${stroke}" stroke-width="2" />
-      ${tilesSvg}
-      <text x="${pad}" y="${height - 32}" fill="${muted}" font-family="-apple-system, Arial, sans-serif" font-size="20">Project R Lossless Checker  ·  2× Retina  ·  28 Categories Verified</text>
+      <text x="${pad}" y="86" fill="${fg}" font-family="-apple-system, Arial, sans-serif" font-size="56" font-weight="700" letter-spacing="-1">${esc(data.display_name)} · ${esc(catLabel)}</text>
+      <text x="${pad}" y="132" fill="${muted}" font-family="-apple-system, Arial, sans-serif" font-size="26">Account Lv. ${data.account_level.toLocaleString()}  ·  Page ${data.pagination.page}/${Math.max(1, data.pagination.total_pages)}  ·  ${data.pagination.total_items.toLocaleString()} items</text>
+      <text x="${width - pad}" y="86" text-anchor="end" fill="${fg}" font-family="-apple-system, Arial, sans-serif" font-size="44" font-weight="700">${data.totals.overall_owned.toLocaleString()}</text>
+      <text x="${width - pad}" y="124" text-anchor="end" fill="${muted}" font-family="-apple-system, Arial, sans-serif" font-size="22">${esc(data.founder_status)}</text>
+      ${cardsSvg.join('')}
+      <text x="${pad}" y="${height - 32}" fill="${muted}" font-family="-apple-system, Arial, sans-serif" font-size="20">Project R  ·  5×5 Apple Card Grid  ·  2× Retina PNG</text>
     </svg>`;
-    const buffer = await sharp(Buffer.from(base)).composite(overlays).png({ compressionLevel: 7 }).toBuffer();
+
+    const buffer = await sharp(Buffer.from(svg))
+      .composite(overlays)
+      .png({ compressionLevel: 7 })
+      .toBuffer();
     return { buffer, width, height, data };
   }
 

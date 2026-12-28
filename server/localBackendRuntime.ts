@@ -26,6 +26,7 @@ import {
   registerLocalLobbyBotsWs,
 } from './lobbyBotsLocal.ts';
 import { buildFnggLinkForAccount } from './fnggLink.ts';
+import { resolveBackendAccount } from './epicBridge.ts';
 
 export interface BackendServicePortStatus {
   name: 'http' | 'xmpp' | 'admin';
@@ -103,7 +104,48 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.end(body);
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+const issuedLocalOauthTokens = new Map<
+  string,
+  { accountId: string; displayName: string; expiresAt: number }
+>();
+
+function rememberLocalOauthToken(token: string, accountId: string, displayName: string, ttlMs = 28_800_000): void {
+  const now = Date.now();
+  if (issuedLocalOauthTokens.size >= 2000) {
+    for (const [k, entry] of issuedLocalOauthTokens.entries()) {
+      if (entry.expiresAt <= now || issuedLocalOauthTokens.size >= 1800) {
+        issuedLocalOauthTokens.delete(k);
+      }
+      if (issuedLocalOauthTokens.size < 1800) break;
+    }
+  }
+  issuedLocalOauthTokens.set(token, {
+    accountId,
+    displayName,
+    expiresAt: now + ttlMs,
+  });
+}
+
+function readBearerAccount(req: IncomingMessage): { accountId: string; displayName: string } | null {
+  const authHeader = String(req.headers.authorization || '').trim();
+  const match = /^bearer\s+(.+)$/i.exec(authHeader);
+  if (!match) return null;
+  const tok = match[1].trim();
+  const hit = issuedLocalOauthTokens.get(tok);
+  if (hit && hit.expiresAt > Date.now()) {
+    return { accountId: hit.accountId, displayName: hit.displayName };
+  }
+  if (tok.startsWith('projectr_local_')) {
+    const id = tok.slice('projectr_local_'.length).trim();
+    if (id) {
+      const resolved = resolveBackendAccount(id);
+      return { accountId: resolved.accountId, displayName: resolved.displayName };
+    }
+  }
+  return null;
+}
+
+async function readRequestBodyParams(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of req) {
@@ -116,6 +158,13 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
   }
   const raw = Buffer.concat(chunks).toString('utf8').trim();
   if (!raw) return {};
+  const ctype = String(req.headers['content-type'] || '').toLowerCase();
+  if (ctype.includes('application/x-www-form-urlencoded') || (!raw.startsWith('{') && raw.includes('='))) {
+    const params = new URLSearchParams(raw);
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of params.entries()) out[k] = v;
+    return out;
+  }
   try {
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
@@ -124,6 +173,10 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
   } catch {
     return {};
   }
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  return readRequestBodyParams(req);
 }
 
 function mapMcpSlotToVaultSlot(slotNameRaw: string): keyof EquippedLoadout | null {
@@ -141,8 +194,10 @@ function mapMcpSlotToVaultSlot(slotNameRaw: string): keyof EquippedLoadout | nul
   return null;
 }
 
-function buildCommonCoreProfile() {
+function buildCommonCoreProfile(accountOverride?: { accountId?: string; displayName?: string }) {
   const vault = getVault();
+  const resolved = resolveBackendAccount(accountOverride?.accountId);
+  const targetAccountId = accountOverride?.accountId || resolved.accountId;
   const now = new Date().toISOString();
   return {
     profileRevision: 1,
@@ -156,13 +211,13 @@ function buildCommonCoreProfile() {
           updated: now,
           rvn: 1,
           wipeNumber: 1,
-          accountId: vault.accountId,
+          accountId: targetAccountId,
           profileId: 'common_core',
           version: vault.buildVersion,
           items: {
             'Currency:MtxPurchased': {
               templateId: 'Currency:MtxPurchased',
-              attributes: { platform: 'EpicPC' },
+              attributes: { platform: resolved.platform === 'PlayStation' ? 'PSN' : 'EpicPC' },
               quantity: vault.vbucks,
             },
             'Currency:MtxGiveaway': {
@@ -217,38 +272,99 @@ function createHttpGameServer(port: number): Server {
       }
 
       if (pathname === '/account/api/oauth/token' || pathname === '/account/api/oauth/verify') {
-        const vault = getVault();
+        const body = ['POST', 'PUT'].includes(req.method || 'GET')
+          ? await readRequestBodyParams(req)
+          : {};
+        const bearerAcct = readBearerAccount(req);
+        const rawRequested = String(
+          body['account_id'] ??
+            body['username'] ??
+            reqUrl.searchParams.get('account_id') ??
+            reqUrl.searchParams.get('username') ??
+            bearerAcct?.accountId ??
+            '',
+        ).trim();
+        const resolved = resolveBackendAccount(rawRequested);
+        const token = `projectr_local_${resolved.accountId}_${crypto.randomBytes(6).toString('hex')}`;
+        rememberLocalOauthToken(token, resolved.accountId, resolved.displayName);
         sendJson(res, 200, {
-          access_token: `projectr_local_${vault.accountId}`,
+          access_token: token,
           expires_in: 28800,
           expires_at: new Date(Date.now() + 28800 * 1000).toISOString(),
           token_type: 'bearer',
-          refresh_token: `projectr_refresh_${vault.accountId}`,
-          account_id: vault.accountId,
+          refresh_token: `projectr_refresh_${resolved.accountId}`,
+          refresh_expires: 115200,
+          account_id: resolved.accountId,
           client_id: 'projectr_local_client',
-          displayName: vault.displayName,
+          internal_client: true,
+          displayName: resolved.displayName,
           app: 'fortnite',
-          in_app_id: vault.accountId,
+          in_app_id: resolved.accountId,
         });
         return;
       }
 
+      if (pathname === '/account/api/oauth/exchange') {
+        const bearerAcct = readBearerAccount(req);
+        const resolved = resolveBackendAccount(bearerAcct?.accountId);
+        const exCode = `projectr_ex_${resolved.accountId}_${crypto.randomBytes(6).toString('hex')}`;
+        sendJson(res, 200, {
+          expiresInSeconds: 300,
+          code: exCode,
+          creatingClientId: 'projectr_local_client',
+          accountId: resolved.accountId,
+          displayName: resolved.displayName,
+        });
+        return;
+      }
+
+      const displayMatch = pathname.match(/^\/account\/api\/public\/account\/displayName\/([^/]+)$/);
+      if (displayMatch) {
+        const requestedName = decodeURIComponent(displayMatch[1] || '');
+        const resolved = resolveBackendAccount(requestedName);
+        sendJson(res, 200, {
+          id: resolved.accountId,
+          displayName: resolved.displayName,
+          externalAuths: {},
+        });
+        return;
+      }
+
+      const extAuthMatch = pathname.match(/^\/account\/api\/public\/account\/([^/]+)\/externalAuths$/);
+      if (extAuthMatch) {
+        sendJson(res, 200, []);
+        return;
+      }
+
       if (pathname.startsWith('/account/api/public/account')) {
-        const vault = getVault();
+        const bearerAcct = readBearerAccount(req);
+        const seg = pathname.slice('/account/api/public/account'.length).replace(/^\/+|\/+$/g, '');
+        const queryIds = reqUrl.searchParams.getAll('accountId').filter(Boolean);
+        const requestedId = decodeURIComponent(seg.split('/')[0] || queryIds[0] || bearerAcct?.accountId || '');
+        const resolved = resolveBackendAccount(requestedId);
         const item = {
-          id: vault.accountId,
-          displayName: vault.displayName,
+          id: resolved.accountId,
+          displayName: resolved.displayName,
           externalAuths: {},
         };
         if (pathname === '/account/api/public/account') {
-          sendJson(res, 200, [item]);
+          const list = queryIds.length > 0
+            ? queryIds.map((qid) => {
+                const r = resolveBackendAccount(qid);
+                return { id: r.accountId, displayName: r.displayName, externalAuths: {} };
+              })
+            : [item];
+          sendJson(res, 200, list);
           return;
         }
         sendJson(res, 200, item);
         return;
       }
 
-      if (pathname === '/lightswitch/api/service/bulk/status') {
+      if (
+        pathname === '/lightswitch/api/service/bulk/status' ||
+        pathname === '/lightswitch/api/service/Fortnite/status'
+      ) {
         sendJson(res, 200, [
           {
             serviceInstanceId: 'fortnite',
@@ -260,6 +376,22 @@ function createHttpGameServer(port: number): Server {
             banned: false,
           },
         ]);
+        return;
+      }
+
+      if (pathname === '/fortnite/api/versioncheck' || pathname.startsWith('/fortnite/api/v2/versioncheck/')) {
+        sendJson(res, 200, { type: 'NO_UPDATE' });
+        return;
+      }
+
+      if (pathname === '/datarouter/api/v1/public/data') {
+        res.statusCode = 204;
+        res.end();
+        return;
+      }
+
+      if (pathname === '/fortnite/api/game/v2/enabled_features') {
+        sendJson(res, 200, []);
         return;
       }
 
@@ -277,8 +409,10 @@ function createHttpGameServer(port: number): Server {
         return;
       }
 
-      const mcpMatch = pathname.match(/^\/fortnite\/api\/game\/v2\/profile\/([^/]+)\/client\/([^/]+)$/);
+      const mcpMatch = pathname.match(/^\/fortnite\/api\/game\/v2\/profile\/([^/]+)\/(?:client|dedicated_server)\/([^/]+)$/);
       if (mcpMatch && req.method === 'POST') {
+        const reqAccountId = decodeURIComponent(mcpMatch[1] || '');
+        const resolvedAccount = resolveBackendAccount(reqAccountId);
         const operation = decodeURIComponent(mcpMatch[2]);
         const profileId = (reqUrl.searchParams.get('profileId') || 'athena').trim().toLowerCase();
         const body = await readJsonBody(req);
@@ -289,14 +423,22 @@ function createHttpGameServer(port: number): Server {
           const slot = mapMcpSlotToVaultSlot(slotName);
           if (slot && rawItem) {
             equipVaultItem(slot, rawItem, 'MCP');
-            void syncVaultAthenaFile().catch(() => {});
+            void syncVaultAthenaFile({
+              accountId: resolvedAccount.accountId,
+              displayName: resolvedAccount.displayName,
+              extraTemplateIds: resolvedAccount.epicSyncedTemplateIds,
+            }).catch(() => {});
           }
         } else if (operation === 'SetItemFavoriteStatus') {
           const targetId = String(body['targetItemId'] ?? '');
           const bFav = Boolean(body['bFavorite']);
           if (targetId) {
             toggleVaultFavorite(targetId, { favorite: bFav, scope: 'both', actor: 'MCP' });
-            void syncVaultAthenaFile().catch(() => {});
+            void syncVaultAthenaFile({
+              accountId: resolvedAccount.accountId,
+              displayName: resolvedAccount.displayName,
+              extraTemplateIds: resolvedAccount.epicSyncedTemplateIds,
+            }).catch(() => {});
           }
         } else if (operation === 'SetItemFavoriteStatusBatch') {
           const ids = Array.isArray(body['itemIds']) ? body['itemIds'].map(String) : [];
@@ -310,13 +452,21 @@ function createHttpGameServer(port: number): Server {
           }
           if (favOn.length > 0) setVaultItemsFavoriteBatch(favOn, true, 'both', 'MCP');
           if (favOff.length > 0) setVaultItemsFavoriteBatch(favOff, false, 'both', 'MCP');
-          void syncVaultAthenaFile().catch(() => {});
+          void syncVaultAthenaFile({
+            accountId: resolvedAccount.accountId,
+            displayName: resolvedAccount.displayName,
+            extraTemplateIds: resolvedAccount.epicSyncedTemplateIds,
+          }).catch(() => {});
         } else if (operation === 'SetItemArchivedStatusBatch') {
           const ids = Array.isArray(body['itemIds']) ? body['itemIds'].map(String) : [];
           const archived = body['archived'] !== false;
           if (ids.length > 0) {
             setVaultItemsArchivedBatch(ids, archived, 'both', 'MCP');
-            void syncVaultAthenaFile().catch(() => {});
+            void syncVaultAthenaFile({
+              accountId: resolvedAccount.accountId,
+              displayName: resolvedAccount.displayName,
+              extraTemplateIds: resolvedAccount.epicSyncedTemplateIds,
+            }).catch(() => {});
           }
         } else if (operation === 'CopyCosmeticLoadout' || operation === 'SetCosmeticLockerName') {
           const presetName = String(body['optNewNameForTarget'] ?? body['name'] ?? '').trim();
@@ -326,25 +476,44 @@ function createHttpGameServer(port: number): Server {
           } else if (presetName) {
             createCustomPreset({ name: presetName, scope: 'both' }, 'MCP');
           }
-          void syncVaultAthenaFile().catch(() => {});
+          void syncVaultAthenaFile({
+            accountId: resolvedAccount.accountId,
+            displayName: resolvedAccount.displayName,
+            extraTemplateIds: resolvedAccount.epicSyncedTemplateIds,
+          }).catch(() => {});
         } else if (operation === 'DeleteCosmeticLoadout') {
           const presetId = String(body['lockerItem'] ?? body['id'] ?? '').trim();
           if (presetId) {
             deleteCustomPreset(presetId, 'MCP');
-            void syncVaultAthenaFile().catch(() => {});
+            void syncVaultAthenaFile({
+              accountId: resolvedAccount.accountId,
+              displayName: resolvedAccount.displayName,
+              extraTemplateIds: resolvedAccount.epicSyncedTemplateIds,
+            }).catch(() => {});
           }
         } else if (operation === 'ApplyCuratedPreset' && typeof body['presetId'] === 'string') {
           applyCuratedPreset(body['presetId'], 'MCP');
-          void syncVaultAthenaFile().catch(() => {});
+          void syncVaultAthenaFile({
+            accountId: resolvedAccount.accountId,
+            displayName: resolvedAccount.displayName,
+            extraTemplateIds: resolvedAccount.epicSyncedTemplateIds,
+          }).catch(() => {});
         }
 
         if (profileId === 'common_core') {
-          sendJson(res, 200, buildCommonCoreProfile());
+          sendJson(res, 200, buildCommonCoreProfile({
+            accountId: resolvedAccount.accountId,
+            displayName: resolvedAccount.displayName,
+          }));
           return;
         }
         if (profileId === 'athena') {
           const index = await getCosmeticIndex(false);
-          const built = buildVaultAthenaProfile(index);
+          const built = buildVaultAthenaProfile(index, {
+            accountId: resolvedAccount.accountId,
+            displayName: resolvedAccount.displayName,
+            extraTemplateIds: resolvedAccount.epicSyncedTemplateIds,
+          });
           sendJson(res, 200, built.profile);
           return;
         }
@@ -359,16 +528,11 @@ function createHttpGameServer(port: number): Server {
             {
               changeType: 'fullProfileUpdate',
               profile: {
-                created:
-                  profileId === 'athena'
-                    ? vault.athenaCreated || '2017-09-12T00:00:00.000Z'
-                    : profileId === 'common_core'
-                    ? vault.commonCoreCreated || '2017-07-25T00:00:00.000Z'
-                    : '2017-07-25T00:00:00.000Z',
+                created: '2017-07-25T00:00:00.000Z',
                 updated: now,
                 rvn: 1,
                 wipeNumber: 1,
-                accountId: vault.accountId,
+                accountId: resolvedAccount.accountId,
                 profileId,
                 version: vault.buildVersion,
                 items: {},

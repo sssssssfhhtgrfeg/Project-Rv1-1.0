@@ -1073,68 +1073,39 @@ export async function renderStwCollage(req: StwRenderRequest = {}): Promise<StwR
   const totalSlots = allRendered.length;
   const excludedTotal = index.excludedCount + cutPhIds.size;
 
-  let TILE_SIZE: number;
-  let cols: number;
-  if (totalSlots <= 36) {
-    TILE_SIZE = 136;
-    cols = 6;
-  } else if (totalSlots <= 100) {
-    TILE_SIZE = 112;
-    cols = 8;
-  } else if (totalSlots <= 240) {
-    TILE_SIZE = 96;
-    cols = 12;
-  } else if (totalSlots <= 600) {
-    TILE_SIZE = 76;
-    cols = 16;
-  } else {
-    TILE_SIZE = 62;
-    cols = 20;
-  }
+  const cols =
+    totalSlots <= 24 ? 6
+    : totalSlots <= 90 ? 8
+    : totalSlots <= 260 ? 10
+    : totalSlots <= 700 ? 14
+    : 20;
+  const TILE_SIZE =
+    totalSlots <= 24 ? 172
+    : totalSlots <= 90 ? 144
+    : totalSlots <= 260 ? 124
+    : totalSlots <= 700 ? 100
+    : 76;
+  const GAP = TILE_SIZE >= 96 ? 10 : 6;
+  const PADDING = 24;
+  const HEADER_CARD_H = theme === 'ak47' ? 132 : 108;
+  const HEADER_H = HEADER_CARD_H + 54;
+  const SECTION_HEAD_H = 40;
+  const FOOTER_H = 42;
+  const canvasW = Math.max(1140, PADDING * 2 + cols * TILE_SIZE + (cols - 1) * GAP);
 
-  const GAP = TILE_SIZE >= 96 ? 6 : 4;
-  const PADDING = 28;
-  const SECTION_HEAD_H = 42;
-  const FOOTER_H = 52;
-  const canvasW = Math.max(980, PADDING * 2 + cols * TILE_SIZE + (cols - 1) * GAP);
-
-  const pills: Array<{ label: string; count: number; color: string }> = [
-    { label: 'HEROES', count: cleanCounts.heroes, color: '#f97316' },
-    { label: 'RANGED', count: cleanCounts.ranged, color: '#38bdf8' },
-    { label: 'MELEE', count: cleanCounts.melee, color: '#e879f9' },
-    { label: 'TRAPS', count: cleanCounts.traps, color: '#10b981' },
-    { label: 'SURVIVORS', count: cleanCounts.survivors, color: '#f5c542' },
-    { label: 'DEFENDERS', count: cleanCounts.defenders, color: '#818cf8' },
-    { label: 'TEAM PERKS', count: cleanCounts.teamPerks, color: '#f43f5e' },
-    { label: 'GADGETS', count: cleanCounts.gadgets, color: '#06b6d4' },
-    { label: 'INGREDIENTS', count: cleanCounts.ingredients, color: '#84cc16' },
-    { label: 'RESOURCES', count: cleanCounts.resources, color: '#eab308' },
-    { label: 'AMMO & BOARD', count: cleanCounts.ammo, color: '#cbd5e1' },
-    { label: 'LLAMAS', count: cleanCounts.llamas, color: '#ec4899' },
-    { label: 'FOUNDER/MYTHIC', count: cleanCounts.founders, color: '#f5c542' },
-  ];
-
-  const pillCols = canvasW >= 1300 ? 7 : 5;
-  const pillRows = Math.ceil(pills.length / pillCols);
-  const pillGap = 7;
-  const pillH = 44;
-  const pillStartY = 124;
-  const headerBoxH = pillStartY - 18 + pillRows * pillH + (pillRows - 1) * pillGap + 18;
-  const effectiveHeaderH = 18 + headerBoxH + 18;
-
-  let cursorY = effectiveHeaderH + 12;
+  let cursorY = HEADER_H;
   const layoutSections = cleanSections.map((sec) => {
     const rows = Math.max(1, Math.ceil(sec.items.length / cols));
     const y = cursorY;
-    cursorY += SECTION_HEAD_H + rows * TILE_SIZE + Math.max(0, rows - 1) * GAP + 18;
+    cursorY += SECTION_HEAD_H + rows * TILE_SIZE + Math.max(0, rows - 1) * GAP + 16;
     return { ...sec, y };
   });
-  const canvasH = Math.max(420, cursorY + FOOTER_H);
-  void counts;
+  const canvasH = Math.max(HEADER_H + TILE_SIZE + FOOTER_H + PADDING, cursorY + FOOTER_H + 10);
   const phCutCount = cutPhIds.size;
+  void counts;
 
   // Pre-resize icons in batches
-  const iconDim = Math.max(24, TILE_SIZE - 10);
+  const iconDim = Math.max(24, TILE_SIZE >= 120 ? TILE_SIZE - 26 : TILE_SIZE - 16);
   const resizedMap = new Map<string, Buffer>();
   const RESIZE_BATCH = 96;
   for (let i = 0; i < uniqueItems.length; i += RESIZE_BATCH) {
@@ -1156,30 +1127,50 @@ export async function renderStwCollage(req: StwRenderRequest = {}): Promise<StwR
     );
   }
 
-  const bgColor = theme === 'fortnite_gg' ? '#0b1120' : '#09090b';
-  const statsLine = `STW PL ${vault.stwPowerLevel}  •  TWINE PEAKS ${vault.stwTwinePeaksUnlocked ? 'UNLOCKED' : 'LOCKED'}  •  ${vault.stats.stwMissionsCompleted.toLocaleString()} MISSIONS  •  ${vault.vbucks.toLocaleString()} V-BUCKS  •  SEASON ${vault.buildVersion}  •  ${excludedTotal.toLocaleString()} DUPES / PH / UNRELEASED EXCLUDED`;
+  const bgHex = theme === 'ak47' ? '#0b0e14' : '#0f172a';
+  const accentHex = '#f5c542';
+  const paletteDefs = Object.entries(RARITY_PALETTE)
+    .map(
+      ([k, pal]) => `<linearGradient id="stw_g_${k}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${pal.top}"/>
+        <stop offset="100%" stop-color="${pal.bottom}"/>
+      </linearGradient>`,
+    )
+    .join('');
 
-  const innerPillW = canvasW - PADDING * 2 - 44;
-  const pw = Math.floor((innerPillW - pillGap * (pillCols - 1)) / pillCols);
+  const pills = [
+    { label: 'Heroes', val: cleanCounts.heroes, col: '#38bdf8' },
+    { label: 'Ranged', val: cleanCounts.ranged, col: '#f59e0b' },
+    { label: 'Melee', val: cleanCounts.melee, col: '#e879f9' },
+    { label: 'Traps', val: cleanCounts.traps, col: '#10b981' },
+    { label: 'Survivors', val: cleanCounts.survivors, col: '#facc15' },
+    { label: 'Defenders', val: cleanCounts.defenders, col: '#818cf8' },
+    { label: "Founder's", val: cleanCounts.founders, col: '#f5c542' },
+  ];
+  const pillW = Math.floor((canvasW - PADDING * 2 - (pills.length - 1) * 8) / pills.length);
   const pillsSvg = pills
     .map((p, idx) => {
-      const r = Math.floor(idx / pillCols);
-      const c = idx % pillCols;
-      const x = PADDING + 22 + c * (pw + pillGap);
-      const y = pillStartY + r * (pillH + pillGap);
-      return `<rect x="${x}" y="${y}" width="${pw}" height="${pillH}" rx="7" fill="#0f172a" stroke="${p.color}" stroke-opacity="0.45" stroke-width="1"/>
-      <text x="${x + 10}" y="${y + 17}" fill="#94a3b8" font-family="sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.4">${escapeXml(p.label)}</text>
-      <text x="${x + 10}" y="${y + 34}" fill="${p.color}" font-family="sans-serif" font-size="15" font-weight="800">${p.count.toLocaleString()}</text>`;
+      const px = PADDING + idx * (pillW + 8);
+      const py = PADDING + HEADER_CARD_H + 10;
+      return `<g>
+        <rect x="${px}" y="${py}" width="${pillW}" height="32" rx="8" fill="#131924" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+        <circle cx="${px + 12}" cy="${py + 16}" r="3.5" fill="${p.col}"/>
+        <text x="${px + 22}" y="${py + 20}" fill="#cbd5e1" font-family="Arial, sans-serif" font-size="11" font-weight="600">${escapeXml(p.label)}</text>
+        <text x="${px + pillW - 10}" y="${py + 20}" text-anchor="end" fill="#ffffff" font-family="Arial, sans-serif" font-size="11.5" font-weight="700">${p.val.toLocaleString()}</text>
+      </g>`;
     })
     .join('');
 
   const sectionHeadersSvg = layoutSections
-    .map((sec) => {
-      return `<rect x="${PADDING}" y="${sec.y + 8}" width="5" height="22" rx="2.5" fill="${sec.accent}"/>
-      <text x="${PADDING + 14}" y="${sec.y + 25}" fill="#f8fafc" font-family="sans-serif" font-size="16" font-weight="800" letter-spacing="0.4">${escapeXml(sec.title.toUpperCase())}</text>
-      <text x="${canvasW - PADDING}" y="${sec.y + 24}" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="12" font-weight="700">${sec.items.length.toLocaleString()} UNIQUE</text>
-      <line x1="${PADDING}" y1="${sec.y + 34}" x2="${canvasW - PADDING}" y2="${sec.y + 34}" stroke="#27272a" stroke-width="1"/>`;
-    })
+    .map(
+      (sec) => `
+    <g>
+      <rect x="${PADDING}" y="${sec.y + 8}" width="5" height="${SECTION_HEAD_H - 18}" rx="2.5" fill="${sec.accent}"/>
+      <text x="${PADDING + 14}" y="${sec.y + SECTION_HEAD_H - 12}" fill="#f8fafc" font-family="Arial, sans-serif" font-size="16.5" font-weight="700">${escapeXml(sec.title)}</text>
+      <text x="${canvasW - PADDING}" y="${sec.y + SECTION_HEAD_H - 12}" text-anchor="end" fill="${sec.accent}" font-family="Arial, sans-serif" font-size="12" font-weight="700">${sec.items.length.toLocaleString()} items</text>
+      <line x1="${PADDING}" y1="${sec.y + SECTION_HEAD_H - 3}" x2="${canvasW - PADDING}" y2="${sec.y + SECTION_HEAD_H - 3}" stroke="rgba(255,255,255,0.09)" stroke-width="1"/>
+    </g>`,
+    )
     .join('');
 
   const tileBackgroundsSvg: string[] = [];
@@ -1192,10 +1183,12 @@ export async function renderStwCollage(req: StwRenderRequest = {}): Promise<StwR
       const c = idx % cols;
       const x = PADDING + c * (TILE_SIZE + GAP);
       const y = sec.y + SECTION_HEAD_H + r * (TILE_SIZE + GAP);
-      const pal = RARITY_PALETTE[item.rarity] || RARITY_PALETTE['common'];
-      const gradId = `g_${item.rarity}`;
+      const rk = normalizeRarity(item.rarity);
+      const pal = RARITY_PALETTE[rk] || RARITY_PALETTE.common;
+      const rx = TILE_SIZE >= 96 ? 12 : 8;
+
       tileBackgroundsSvg.push(
-        `<rect x="${x}" y="${y}" width="${TILE_SIZE}" height="${TILE_SIZE}" rx="6" fill="url(#${gradId})" stroke="${item.isFounder ? '#f5c542' : pal.border}" stroke-opacity="${item.isFounder ? '0.95' : '0.65'}" stroke-width="${item.isFounder ? '1.6' : '1'}"/>`,
+        `<rect x="${x}" y="${y}" width="${TILE_SIZE}" height="${TILE_SIZE}" rx="${rx}" fill="url(#stw_g_${rk})" stroke="${item.isFounder ? '#f5c542' : pal.border}" stroke-opacity="${item.isFounder ? '0.85' : '0.45'}" stroke-width="${item.isFounder ? 1.8 : 1}"/>`,
       );
 
       const resized = resizedMap.get(item.id);
@@ -1203,62 +1196,55 @@ export async function renderStwCollage(req: StwRenderRequest = {}): Promise<StwR
         composites.push({
           input: resized,
           left: x + Math.floor((TILE_SIZE - iconDim) / 2),
-          top: y + Math.floor((TILE_SIZE - iconDim) / 2) - (TILE_SIZE >= 76 ? 4 : 0),
+          top: y + 6,
         });
       }
 
-      if (TILE_SIZE >= 62) {
-        const label = truncateText(item.name, TILE_SIZE >= 112 ? 17 : TILE_SIZE >= 96 ? 13 : 10);
-        const fontSize = TILE_SIZE >= 112 ? 10 : TILE_SIZE >= 96 ? 9 : 7.5;
-        labelOverlaysSvg.push(
-          `<rect x="${x + 1}" y="${y + TILE_SIZE - 18}" width="${TILE_SIZE - 2}" height="17" rx="4" fill="#000000" fill-opacity="0.76"/>` +
-            `<text x="${x + TILE_SIZE / 2}" y="${y + TILE_SIZE - 6}" text-anchor="middle" fill="#f8fafc" font-family="sans-serif" font-size="${fontSize}" font-weight="700">${escapeXml(label)}</text>`,
-        );
-      }
+      const bandH = Math.max(22, Math.round(TILE_SIZE * 0.27));
+      const maxChars = TILE_SIZE >= 140 ? 18 : TILE_SIZE >= 100 ? 14 : 11;
+      const nameFs = TILE_SIZE >= 140 ? 11.5 : TILE_SIZE >= 100 ? 10 : 8.5;
+      const subText = item.subType || item.category;
+      const topBadge = item.isFounder
+        ? 'FOUNDER'
+        : foundersOnly && item.tier === 5
+          ? 'PL 144'
+          : item.isMythic
+            ? 'MYTHIC'
+            : null;
+      const badgeSvg = topBadge
+        ? `<rect x="${x + 6}" y="${y + 6}" width="${Math.min(TILE_SIZE - 12, topBadge.length * 6.8 + 12)}" height="16" rx="8" fill="${item.isFounder ? '#f5c542' : '#fb923c'}"/>
+           <text x="${x + 12}" y="${y + 17}" fill="#111827" font-family="Arial, sans-serif" font-size="8.5" font-weight="800">${escapeXml(topBadge)}</text>`
+        : '';
 
-      if (item.tier > 0 && TILE_SIZE >= 62) {
-        const badgeText = item.tier === 5 ? '144' : `T${item.tier}`;
-        labelOverlaysSvg.push(
-          `<rect x="${x + 3}" y="${y + 3}" width="${badgeText.length * 6 + 6}" height="13" rx="3" fill="#000000" fill-opacity="0.8"/>` +
-            `<text x="${x + 3 + (badgeText.length * 6 + 6) / 2}" y="${y + 12.5}" text-anchor="middle" fill="${item.tier === 5 ? '#f5c542' : '#e2e8f0'}" font-family="monospace" font-size="8.5" font-weight="800">${badgeText}</text>`,
-        );
-      }
-      if (item.isFounder && TILE_SIZE >= 62) {
-        labelOverlaysSvg.push(
-          `<circle cx="${x + TILE_SIZE - 9}" cy="${y + 9}" r="6" fill="#f5c542"/>` +
-            `<text x="${x + TILE_SIZE - 9}" y="${y + 12}" text-anchor="middle" fill="#000" font-family="sans-serif" font-size="8.5" font-weight="900">F</text>`,
-        );
-      }
+      labelOverlaysSvg.push(`<g>
+        <rect x="${x}" y="${y + TILE_SIZE - bandH}" width="${TILE_SIZE}" height="${bandH}" fill="rgba(7,10,16,0.82)"/>
+        <text x="${x + 7}" y="${y + TILE_SIZE - bandH + Math.round(nameFs * 1.15)}" fill="#f8fafc" font-family="Arial, sans-serif" font-size="${nameFs}" font-weight="700">${escapeXml(truncateText(item.name, maxChars))}</text>
+        <text x="${x + 7}" y="${y + TILE_SIZE - 6}" fill="#94a3b8" font-family="Arial, sans-serif" font-size="${Math.max(7.5, nameFs - 2)}">${escapeXml(truncateText(subText, maxChars + 2))}</text>
+        <rect x="${x}" y="${y + TILE_SIZE - 3}" width="${TILE_SIZE}" height="3" fill="${pal.badge}"/>
+        ${badgeSvg}
+      </g>`);
     });
   }
 
-  const gradDefs = Object.entries(RARITY_PALETTE)
-    .map(
-      ([k, p]) =>
-        `<linearGradient id="g_${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${p.top}"/><stop offset="100%" stop-color="${p.bottom}"/></linearGradient>`,
-    )
-    .join('');
-
   const baseSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvasW}" height="${canvasH}">
-    <defs>${gradDefs}</defs>
-    <rect width="100%" height="100%" fill="${bgColor}"/>
-    <rect x="${PADDING}" y="18" width="${canvasW - PADDING * 2}" height="${headerBoxH}" rx="12" fill="#111827" stroke="#27272a" stroke-width="1.2"/>
-    <text x="${PADDING + 22}" y="52" fill="#ffffff" font-family="sans-serif" font-size="24" font-weight="900" letter-spacing="0.4">${escapeXml(displayName.toUpperCase())} — SAVE THE WORLD ARMORY</text>
-    <text x="${PADDING + 22}" y="76" fill="#f5c542" font-family="sans-serif" font-size="11.5" font-weight="800" letter-spacing="0.5">PROJECT R  •  OFFICIAL EPIC STW CATALOG  •  MAX TIER &amp; DEDUPLICATED</text>
-    <text x="${canvasW - PADDING - 22}" y="52" text-anchor="end" fill="#e2e8f0" font-family="sans-serif" font-size="13" font-weight="800">PL ${vault.stwPowerLevel}  •  ${allRendered.length.toLocaleString()} SHOWN / ${index.items.length.toLocaleString()} UNIQUE STW</text>
-    <text x="${PADDING + 22}" y="102" fill="#38bdf8" font-family="sans-serif" font-size="10.5" font-weight="800" letter-spacing="0.2">${escapeXml(statsLine)}</text>
+    <defs>${paletteDefs}</defs>
+    <rect width="100%" height="100%" fill="${bgHex}"/>
+    <rect x="${PADDING}" y="${PADDING}" width="${canvasW - PADDING * 2}" height="${HEADER_CARD_H}" rx="16" fill="#131924" stroke="rgba(255,255,255,0.10)" stroke-width="1.2"/>
+    <rect x="${PADDING + 18}" y="${PADDING + 20}" width="6" height="${HEADER_CARD_H - 40}" rx="3" fill="${accentHex}"/>
+    <text x="${PADDING + 38}" y="${PADDING + 50}" fill="#ffffff" font-family="Arial, sans-serif" font-size="26" font-weight="800">${escapeXml(displayName)} — Save the World</text>
+    <text x="${PADDING + 38}" y="${PADDING + 76}" fill="#94a3b8" font-family="Arial, sans-serif" font-size="13" font-weight="600">Homebase PL ${vault.stwPowerLevel} · Ultimate Founder&apos;s Edition · ${allRendered.length.toLocaleString()} released items displayed</text>
+    <text x="${PADDING + 38}" y="${PADDING + 102}" fill="${accentHex}" font-family="Arial, sans-serif" font-size="12" font-weight="700">Twine Peaks ${vault.stwTwinePeaksUnlocked ? 'Unlocked' : 'Locked'} · Storm King Mythics · Zero DevOnly / Zero PH Icons</text>
     ${pillsSvg}
     ${sectionHeadersSvg}
     ${tileBackgroundsSvg.join('')}
-    <text x="${PADDING}" y="${canvasH - 22}" fill="#71717a" font-family="monospace" font-size="11">${allRendered.length.toLocaleString()} UNIQUE OFFICIAL STW ITEMS  •  ${excludedTotal.toLocaleString()} DUPES / TBD / PH / UNRELEASED EXCLUDED${phCutCount > 0 ? ` (${phCutCount} PH CUT)` : ''}</text>
-    <text x="${canvasW - PADDING}" y="${canvasH - 22}" text-anchor="end" fill="#71717a" font-family="monospace" font-size="11">PROJECT R • ${escapeXml(new Date().toISOString().slice(0, 10))}</text>
+    <text x="${PADDING + 10}" y="${canvasH - 16}" fill="#64748b" font-family="Arial, sans-serif" font-size="11">Project R Save the World Checker · Released Items Only</text>
   </svg>`;
 
   const labelSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvasW}" height="${canvasH}">${labelOverlaysSvg.join('')}</svg>`;
 
   const buffer = await sharp(Buffer.from(baseSvg))
     .composite([...composites, { input: Buffer.from(labelSvg), top: 0, left: 0 }])
-    .png({ compressionLevel: 6 })
+    .png({ compressionLevel: 6, palette: false })
     .toBuffer();
 
   const slug = displayName.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').slice(0, 28) || 'player';

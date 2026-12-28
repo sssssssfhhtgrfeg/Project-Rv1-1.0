@@ -4,6 +4,7 @@ import zlib from 'node:zlib';
 import { getFortniteGgItemsMap, LEGACY_ID_ALIASES } from './fortniteAssets.ts';
 import { buildVaultAthenaProfile, getCosmeticIndex, isFortniteGgExportableCosmetic } from './lockerChecker.ts';
 import { getVault } from './vaultStore.ts';
+import { loadAccountsVault } from './lockerCheckerV2.ts';
 
 /**
  * Built-in Fortnite.gg locker link exporter for the web portal.
@@ -267,13 +268,25 @@ async function loadItemMap(): Promise<Map<string, string>> {
 
 export async function buildFnggLinkForAccount(requestedAccountId: string): Promise<FnggLinkOutcome> {
   const vault = getVault();
+  const accountsVault = loadAccountsVault();
   const requested = requestedAccountId.trim();
+  const reqLower = requested.toLowerCase();
+  const matchedAcct = requested
+    ? accountsVault.accounts.find(
+        (a) =>
+          a.accountId.toLowerCase() === reqLower ||
+          a.displayName.trim().toLowerCase() === reqLower ||
+          a.label.trim().toLowerCase() === reqLower,
+      )
+    : accountsVault.accounts.find((a) => a.accountId === accountsVault.activeAccountId);
+
   const matchesLocal =
     !requested ||
+    Boolean(matchedAcct) ||
     requested === vault.accountId ||
     requested === 'ProjectR_OfflineUser' ||
     requested === 'ProjectR_Offline_Account' ||
-    requested.toLowerCase() === vault.displayName.trim().toLowerCase();
+    reqLower === vault.displayName.trim().toLowerCase();
   if (!matchesLocal) {
     return {
       status: 404,
@@ -281,8 +294,15 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
     };
   }
 
+  const targetAccountId = matchedAcct?.accountId || vault.accountId;
+  const targetDisplayName = matchedAcct?.displayName || vault.displayName;
+
   const index = await getCosmeticIndex(false);
-  const built = buildVaultAthenaProfile(index);
+  const built = buildVaultAthenaProfile(index, {
+    accountId: targetAccountId,
+    displayName: targetDisplayName,
+    extraTemplateIds: matchedAcct?.epicSyncedTemplateIds,
+  });
   const profileChanges = (
     built.profile as {
       profileChanges?: Array<{ profile?: { items?: Record<string, { templateId?: string }> } }>;
@@ -362,7 +382,7 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
     `al=${accountLevel}`,
     `lw=${lifetimeWins}`,
     `bl=${bookLevel}`,
-    `nm=${sanitizeNameToken(vault.displayName)}`,
+    `nm=${sanitizeNameToken(targetDisplayName)}`,
   ];
   let previous = 0;
   sortedIds.forEach((id, idx) => {
@@ -375,8 +395,8 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
     status: 200,
     body: {
       ok: true,
-      accountId: vault.accountId,
-      displayName: vault.displayName,
+      accountId: targetAccountId,
+      displayName: targetDisplayName,
       url: `${FORTNITE_GG_LOCKER_URL_PREFIX}${encoded}`,
       created,
       vbucks,

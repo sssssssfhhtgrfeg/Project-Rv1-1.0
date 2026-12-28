@@ -35,6 +35,11 @@ export interface StoredDeviceAuthAccount {
     ciphertext: string;
   };
   platform: 'PC' | 'PlayStation' | 'Xbox' | 'Switch' | 'Mobile';
+  bindToBackend?: boolean;
+  epicSyncedAt?: string;
+  epicOwnedCount?: number;
+  epicSyncedTemplateIds?: string[];
+  epicVbucks?: number;
   createdAt: string;
   lastCheckedAt?: string;
 }
@@ -284,13 +289,15 @@ function saveAccountsVault(data: AccountsVaultFile): void {
 export function listPublicAccounts(): {
   activeAccountId: string;
   privacy: CheckerPrivacySettings;
-  accounts: Array<Omit<StoredDeviceAuthAccount, 'encryptedPayload'> & { hasEncryptedAuth: boolean }>;
+  accounts: Array<
+    Omit<StoredDeviceAuthAccount, 'encryptedPayload' | 'epicSyncedTemplateIds'> & { hasEncryptedAuth: boolean }
+  >;
 } {
   const data = loadAccountsVault();
   return {
     activeAccountId: data.activeAccountId,
     privacy: data.privacy,
-    accounts: data.accounts.map(({ encryptedPayload, ...rest }) => ({
+    accounts: data.accounts.map(({ encryptedPayload, epicSyncedTemplateIds: _syncedIds, ...rest }) => ({
       ...rest,
       hasEncryptedAuth: Boolean(encryptedPayload),
     })),
@@ -304,27 +311,34 @@ export function saveDeviceAuthAccount(input: {
   deviceId?: string;
   secret?: string;
   platform?: StoredDeviceAuthAccount['platform'];
+  bindToBackend?: boolean;
 }): ReturnType<typeof listPublicAccounts> {
   const data = loadAccountsVault();
   const cleanAccountId = input.accountId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   if (!cleanAccountId) throw new Error('Valid accountId is required.');
   const cleanName = input.displayName.trim().slice(0, 48) || cleanAccountId;
   const cleanLabel = input.label.trim().slice(0, 48) || cleanName;
+  const existingIdx = data.accounts.findIndex((a) => a.accountId === cleanAccountId);
+  const prev = existingIdx >= 0 ? data.accounts[existingIdx] : undefined;
   const encryptedPayload =
     input.deviceId?.trim() && input.secret?.trim()
       ? encryptDeviceAuthSecret({ deviceId: input.deviceId.trim(), secret: input.secret.trim() })
-      : undefined;
+      : prev?.encryptedPayload;
 
-  const existingIdx = data.accounts.findIndex((a) => a.accountId === cleanAccountId);
   const record: StoredDeviceAuthAccount = {
-    id: existingIdx >= 0 ? data.accounts[existingIdx].id : `acct_${crypto.randomBytes(4).toString('hex')}`,
+    id: prev ? prev.id : `acct_${crypto.randomBytes(4).toString('hex')}`,
     label: cleanLabel,
     accountId: cleanAccountId,
     displayName: cleanName,
     sourceType: encryptedPayload ? 'device_auth' : 'local_projectr',
     encryptedPayload,
-    platform: input.platform || 'PC',
-    createdAt: existingIdx >= 0 ? data.accounts[existingIdx].createdAt : new Date().toISOString(),
+    platform: input.platform || prev?.platform || 'PC',
+    bindToBackend: input.bindToBackend ?? prev?.bindToBackend ?? true,
+    epicSyncedAt: prev?.epicSyncedAt,
+    epicOwnedCount: prev?.epicOwnedCount,
+    epicSyncedTemplateIds: prev?.epicSyncedTemplateIds,
+    epicVbucks: prev?.epicVbucks,
+    createdAt: prev ? prev.createdAt : new Date().toISOString(),
     lastCheckedAt: new Date().toISOString(),
   };
 
@@ -333,6 +347,30 @@ export function saveDeviceAuthAccount(input: {
   data.activeAccountId = cleanAccountId;
   saveAccountsVault(data);
   return listPublicAccounts();
+}
+
+export function updateAccountSyncMetadata(
+  accountId: string,
+  patch: {
+    epicSyncedAt?: string;
+    epicOwnedCount?: number;
+    epicSyncedTemplateIds?: string[];
+    epicVbucks?: number;
+    bindToBackend?: boolean;
+  },
+): void {
+  const data = loadAccountsVault();
+  const target = data.accounts.find((a) => a.accountId === accountId || a.id === accountId);
+  if (!target) return;
+  if (typeof patch.epicSyncedAt === 'string') target.epicSyncedAt = patch.epicSyncedAt;
+  if (typeof patch.epicOwnedCount === 'number') target.epicOwnedCount = patch.epicOwnedCount;
+  if (Array.isArray(patch.epicSyncedTemplateIds)) {
+    target.epicSyncedTemplateIds = [...new Set(patch.epicSyncedTemplateIds)];
+  }
+  if (typeof patch.epicVbucks === 'number') target.epicVbucks = patch.epicVbucks;
+  if (typeof patch.bindToBackend === 'boolean') target.bindToBackend = patch.bindToBackend;
+  target.lastCheckedAt = new Date().toISOString();
+  saveAccountsVault(data);
 }
 
 export function setActiveCheckerAccount(accountId: string): ReturnType<typeof listPublicAccounts> {
@@ -767,7 +805,10 @@ export function buildFullCheckerReport(options?: {
   const ownedSet =
     vault.progressionMode === 'unlock_all'
       ? null
-      : new Set(vault.grantedItems.map((i) => i.templateId.toLowerCase()));
+      : new Set([
+          ...vault.grantedItems.map((i) => i.templateId.toLowerCase()),
+          ...(activeAcct?.epicSyncedTemplateIds || []).map((t) => t.toLowerCase()),
+        ]);
 
   let builtInExcluded = 0;
   let separateEmotes = 0;
@@ -1078,101 +1119,122 @@ export async function renderCheckerCompositePng(options?: {
     viewMode,
     accountId: options?.accountId,
     privacyOverride: options?.privacyOverride,
-    limit: viewMode === 'full' ? 60 : viewMode === 'exclusives' ? 48 : 30,
+    limit: viewMode === 'full' ? 80 : viewMode === 'exclusives' ? 64 : 40,
   });
 
   const width = 2048;
-  const headerH = 260;
+  const pad = 40;
+  const headerH = 264;
   const isStw = viewMode === 'stw';
-  const tileW = isStw ? 372 : 224;
-  const tileH = isStw ? 108 : 244;
-  const cols = isStw ? 5 : 8;
-  const gap = 18;
-  const padX = 48;
-  const listCount = isStw ? report.stw.topSchematics.length : viewMode === 'exclusives' ? report.exclusives.slice(0, 40).length : report.items.length;
-  const rows = Math.max(1, Math.ceil(listCount / cols));
-  const gridH = rows * tileH + Math.max(0, rows - 1) * gap;
-  const stwStripH = viewMode === 'summary' || isStw ? 150 : 0;
-  const height = headerH + 64 + gridH + stwStripH + 80;
+  const composites: OverlayOptions[] = [];
 
-  const viewLabel =
-    viewMode === 'summary'
-      ? 'ALL-IN-ONE SUMMARY'
-      : viewMode === 'full'
-        ? 'FULL LOCKER'
-        : viewMode === 'exclusives'
-          ? 'EXCLUSIVES & OG ONLY'
-          : 'SAVE THE WORLD DEEP DIVE';
-
-  const vbucksText = report.privacy.hideVbucks ? '••••' : report.account.vbucks.toLocaleString();
-  const rankedRow = report.ranked
-    .map(
-      (r, idx) =>
-        `<rect x="${padX + idx * 326}" y="190" width="310" height="44" rx="14" fill="#17171b" stroke="rgba(255,255,255,0.09)" />
-         <text x="${padX + idx * 326 + 16}" y="217" fill="#a1a1a6" font-family="Arial, sans-serif" font-size="13" font-weight="600">${escXml(r.mode)}</text>
-         <text x="${padX + idx * 326 + 294}" y="217" text-anchor="end" fill="${r.color}" font-family="Arial, sans-serif" font-size="14" font-weight="800">${escXml(r.current)}</text>`,
-    )
+  // Header stat boxes (Crowns, Ranked, V-Bucks, Level, Founder / Tier 1 Exclusives)
+  const statPills = [
+    { label: 'ACCOUNT LEVEL', val: report.account.accountLevel.toLocaleString(), color: '#f5f5f7' },
+    { label: 'VICTORY CROWNS', val: report.account.crownWins.toLocaleString(), color: '#f5c451' },
+    { label: 'V-BUCKS', val: report.account.vbucksMasked ? 'HIDDEN' : report.account.vbucks.toLocaleString(), color: '#64d2ff' },
+    { label: 'RANKED PEAK', val: report.ranked[0]?.peak || 'Unreal #1', color: '#c084fc' },
+    { label: 'TIER 1 EXCLUSIVES', val: report.totals.tier1Exclusives.toLocaleString(), color: '#f5c451' },
+    { label: 'SAVE THE WORLD', val: `PL ${report.stw.powerLevel} · ${report.stw.survivors.mythicLeads}/8 Leads`, color: '#30d158' },
+  ];
+  const statGap = 14;
+  const statW = Math.floor((width - pad * 2 - statGap * (statPills.length - 1)) / statPills.length);
+  const statsSvg = statPills
+    .map((s, idx) => {
+      const sx = pad + idx * (statW + statGap);
+      const sy = 152;
+      return `<g>
+        <rect x="${sx}" y="${sy}" width="${statW}" height="86" rx="16" fill="#16161d" stroke="rgba(255,255,255,0.09)" stroke-width="1.2" />
+        <text x="${sx + 16}" y="${sy + 30}" fill="#8e8e93" font-family="Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="0.8">${escXml(s.label)}</text>
+        <text x="${sx + 16}" y="${sy + 64}" fill="${s.color}" font-family="Arial, sans-serif" font-size="22" font-weight="800">${escXml(s.val)}</text>
+      </g>`;
+    })
     .join('');
 
-  const footerY = height - 48;
-  const stwStripSvg =
-    viewMode === 'summary' || isStw
-      ? `<rect x="${padX}" y="${headerH + 40 + gridH + 24}" width="${width - padX * 2}" height="114" rx="22" fill="#101013" stroke="rgba(255,255,255,0.1)" />
-         <text x="${padX + 28}" y="${headerH + 78 + gridH}" fill="#f5c451" font-family="Arial, sans-serif" font-size="15" font-weight="800">SAVE THE WORLD • ${escXml(report.stw.homebaseName.toUpperCase())}</text>
-         <text x="${padX + 28}" y="${headerH + 108 + gridH}" fill="#f5f5f7" font-family="Arial, sans-serif" font-size="21" font-weight="700">PL ${report.stw.powerLevel}  ·  Cmdr ${report.stw.commanderLevel}  ·  Ventures ${report.stw.venturesLevel}  ·  CB ${report.stw.collectionBookLevel}  ·  ${report.stw.survivors.mythicLeads}/8 Mythic Leads  ·  ${report.stw.survivors.trapDurabilityBonusPct}% Trap Dur</text>
-         <text x="${padX + 28}" y="${headerH + 136 + gridH}" fill="#a1a1a6" font-family="Arial, sans-serif" font-size="14">Loadout: ${escXml(report.stw.heroLoadout.commander)} (${escXml(report.stw.heroLoadout.teamPerk)})  ·  SSD ${report.stw.ssdCompleted.stonewood}/${report.stw.ssdCompleted.plankerton}/${report.stw.ssdCompleted.cannyValley}/${report.stw.ssdCompleted.twinePeaks}  ·  MSK ${report.stw.mskClears} Clears  ·  Founder: ${escXml(report.stw.founderEdition)}${report.stw.legacyT6Collectibles.length > 0 ? '  ·  LEGACY T6 DETECTED' : ''}</text>`
-      : '';
-
-  const baseSvg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <radialGradient id="glow" cx="50%" cy="0%" r="70%">
-        <stop offset="0%" stop-color="#2997ff" stop-opacity="0.22" />
-        <stop offset="100%" stop-color="#000000" stop-opacity="0" />
-      </radialGradient>
-    </defs>
-    <rect width="${width}" height="${height}" fill="#000000" />
-    <rect width="${width}" height="420" fill="url(#glow)" />
-    <rect x="${padX}" y="34" width="${width - padX * 2}" height="216" rx="26" fill="#101013" stroke="rgba(255,255,255,0.1)" />
-    <text x="${padX + 30}" y="78" fill="#2997ff" font-family="Arial, sans-serif" font-size="14" font-weight="800" letter-spacing="2">PROJECT R  ·  ${escXml(viewLabel)}  ·  ${escXml(report.account.eraBadge)}</text>
-    <text x="${padX + 30}" y="128" fill="#f5f5f7" font-family="Arial, sans-serif" font-size="44" font-weight="800">${escXml(trunc(report.account.displayName, 26))}</text>
-    <text x="${padX + 30}" y="160" fill="#a1a1a6" font-family="Arial, sans-serif" font-size="16">ID ${escXml(report.account.accountId)}  ·  Created ${escXml(report.account.creationDate)}  ·  Founder: ${escXml(report.account.founderEdition)}  ·  Level ${report.account.accountLevel}  ·  Crowns ${report.account.crownWins}  ·  V-Bucks ${escXml(vbucksText)} (${escXml(report.account.vbucksPlatform)})</text>
-    <text x="${width - padX - 30}" y="86" text-anchor="end" fill="#f5c451" font-family="Arial, sans-serif" font-size="38" font-weight="800">${report.totals.allReleasedItems.toLocaleString()}</text>
-    <text x="${width - padX - 30}" y="112" text-anchor="end" fill="#a1a1a6" font-family="Arial, sans-serif" font-size="14" font-weight="700">RELEASED ITEMS</text>
-    <text x="${width - padX - 30}" y="140" text-anchor="end" fill="#64d2ff" font-family="Arial, sans-serif" font-size="15" font-weight="700">${report.totals.tier1Exclusives} Exclusives  ·  STW PL ${report.stw.powerLevel}</text>
-    <text x="${width - padX - 30}" y="162" text-anchor="end" fill="#6e6e73" font-family="Arial, sans-serif" font-size="12">${report.totals.builtInEmotesExcludedFromCount} built-ins excluded  ·  ${report.totals.purgedExcluded} unreleased purged</text>
-    ${rankedRow}
-    ${stwStripSvg}
-    <text x="${padX}" y="${footerY}" fill="#6e6e73" font-family="Arial, sans-serif" font-size="14">Project R Checker  ·  Released-Only OT1–v44.10+  ·  Pink PH &amp; NPC/Dev Filtered  ·  Generated ${escXml(report.generatedAt.slice(0, 19).replace('T', ' '))} UTC</text>
-  </svg>`;
-
-  const overlays: OverlayOptions[] = [];
+  let gridTop = headerH + 28;
+  let bodyHeight = 0;
 
   if (isStw) {
-    report.stw.topSchematics.forEach((schem, idx) => {
-      const col = idx % cols;
-      const row = Math.floor(idx / cols);
-      overlays.push({
-        input: buildStwSchematicCardSvg(schem, tileW, tileH),
-        left: padX + col * (tileW + gap),
-        top: headerH + 34 + row * (tileH + gap),
+    const cards = report.stw.topSchematics.slice(0, 24);
+    const cols = 4;
+    const gap = 20;
+    const cardW = Math.floor((width - pad * 2 - gap * (cols - 1)) / cols);
+    const cardH = 112;
+    const rows = Math.max(1, Math.ceil(cards.length / cols));
+    bodyHeight = rows * cardH + Math.max(0, rows - 1) * gap;
+    cards.forEach((sc, idx) => {
+      const c = idx % cols;
+      const r = Math.floor(idx / cols);
+      composites.push({
+        input: buildStwSchematicCardSvg(sc, cardW, cardH),
+        left: pad + c * (cardW + gap),
+        top: gridTop + r * (cardH + gap),
       });
     });
   } else {
-    const drawItems = viewMode === 'exclusives' ? report.exclusives.slice(0, 40) : report.items;
-    const iconBuffers = await Promise.all(drawItems.map((it) => loadStrictPngTileIcon(it.id, 170)));
+    const drawItems = (viewMode === 'exclusives' ? report.exclusives : report.items).slice(0, 64);
+    const cols = 8;
+    const gap = 20;
+    const tileW = Math.floor((width - pad * 2 - gap * (cols - 1)) / cols);
+    const tileH = tileW + 32;
+    const rows = Math.max(1, Math.ceil(drawItems.length / cols));
+    bodyHeight = rows * tileH + Math.max(0, rows - 1) * gap;
+
+    const iconSize = tileW - 24;
+    const icons = await Promise.all(drawItems.map((it) => loadStrictPngTileIcon(it.id, iconSize)));
+
     drawItems.forEach((it, idx) => {
-      const col = idx % cols;
-      const row = Math.floor(idx / cols);
-      const x = padX + col * (tileW + gap);
-      const y = headerH + 34 + row * (tileH + gap);
-      overlays.push({ input: buildItemTileSvg(it, tileW, tileH), left: x, top: y });
-      const iconBuf = iconBuffers[idx];
+      const c = idx % cols;
+      const r = Math.floor(idx / cols);
+      const x = pad + c * (tileW + gap);
+      const y = gridTop + r * (tileH + gap);
+      composites.push({
+        input: buildItemTileSvg(it, tileW, tileH),
+        left: x,
+        top: y,
+      });
+      const iconBuf = icons[idx];
       if (iconBuf) {
-        overlays.push({ input: iconBuf, left: x + Math.floor((tileW - 170) / 2), top: y + 20 });
+        composites.push({
+          input: iconBuf,
+          left: x + Math.floor((tileW - iconSize) / 2),
+          top: y + 8,
+        });
       }
     });
   }
 
-  const buffer = await sharp(Buffer.from(baseSvg)).composite(overlays).png({ compressionLevel: 7 }).toBuffer();
+  const footerH = 64;
+  const height = gridTop + bodyHeight + 28 + footerH;
+  const titleSub =
+    viewMode === 'stw'
+      ? `Save the World Deep Check · Cmdr Lv. ${report.stw.commanderLevel} · Collection Book ${report.stw.collectionBookLevel}`
+      : viewMode === 'exclusives'
+        ? `Exclusives & OG Breakdown · ${report.totals.tier1Exclusives.toLocaleString()} Tier-1 Items · Dark / Neon / Glow`
+        : `${report.totals.allReleasedItems.toLocaleString()} Released Cosmetics · ${report.totals.estimatedValueVbucks.toLocaleString()} V-Bucks Est. Value`;
+
+  const baseSvg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="v2_hdr" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#14141b" />
+        <stop offset="100%" stop-color="#0b0c10" />
+      </linearGradient>
+    </defs>
+    <rect width="${width}" height="${height}" fill="#0b0c10" />
+    <rect x="${pad}" y="28" width="${width - pad * 2}" height="108" rx="22" fill="url(#v2_hdr)" stroke="rgba(255,255,255,0.10)" stroke-width="1.5" />
+    <rect x="${pad + 20}" y="48" width="8" height="68" rx="4" fill="#f5c451" />
+    <text x="${pad + 44}" y="78" fill="#f5f5f7" font-family="Arial, sans-serif" font-size="38" font-weight="800">${escXml(report.account.displayName)}</text>
+    <text x="${pad + 44}" y="112" fill="#a1a1a6" font-family="Arial, sans-serif" font-size="18">${escXml(titleSub)}</text>
+    <text x="${width - pad - 24}" y="76" text-anchor="end" fill="#f5c451" font-family="Arial, sans-serif" font-size="20" font-weight="800">${escXml(report.account.founderEdition)} · ${escXml(report.account.eraBadge)}</text>
+    <text x="${width - pad - 24}" y="108" text-anchor="end" fill="#6e6e73" font-family="Arial, sans-serif" font-size="15">Account ID: ${escXml(report.account.accountId)} · Platform: ${escXml(report.account.vbucksPlatform)}</text>
+    ${statsSvg}
+    <text x="${pad}" y="${height - 24}" fill="#6e6e73" font-family="Arial, sans-serif" font-size="15">Project R High-Precision Composite 2K Checker · Strict PNG-only · Zero Placeholder Assets</text>
+    <text x="${width - pad}" y="${height - 24}" text-anchor="end" fill="#8e8e93" font-family="Arial, sans-serif" font-size="15">${viewMode.toUpperCase()} · ${width}×${height}</text>
+  </svg>`;
+
+  const buffer = await sharp(Buffer.from(baseSvg))
+    .composite(composites)
+    .png({ compressionLevel: 6, palette: false })
+    .toBuffer();
   return { buffer, width, height, report };
 }
