@@ -2242,27 +2242,51 @@ export function startDiscordBotGateway(token: string) {
               console.warn('Discord /shop-rotate error:', err instanceof Error ? err.message : err);
             });
           } else {
-            const { ephemeral, extraEmbeds, ...embed } = runCommandAgainstVault(cmdData.name || '', options, invoker);
             gatewayStatus.handledInteractions += 1;
+            const commandName = cmdData.name || '';
+            const isEphemeral = isOwnerOnlyCommand(commandName) || commandName === 'owner' || isMutatingAdminCommand(commandName, options);
+            void (async () => {
+              await fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: 5, data: { ...(isEphemeral ? { flags: 64 } : {}) } }),
+              }).catch(() => {});
 
-            void fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                type: 4,
-                data: {
-                  ...(ephemeral ? { flags: 64 } : {}),
+              const patchUrl = `${DISCORD_API_BASE}/webhooks/${applicationId}/${interactionToken}/messages/@original`;
+              try {
+                const { ephemeral: _e, extraEmbeds, ...embed } = runCommandAgainstVault(commandName, options, invoker);
+                const dataPayload = {
+                  ...(isEphemeral || _e ? { flags: 64 } : {}),
                   embeds: [embed, ...(extraEmbeds || [])].slice(0, 10),
-                },
-              }),
-            }).catch((err) => {
-              console.warn('Interaction callback error:', err instanceof Error ? err.message : err);
-            });
+                };
+                await fetch(patchUrl, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(dataPayload),
+                });
+              } catch (err) {
+                await fetch(patchUrl, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    embeds: [
+                      {
+                        title: 'Command Execution Error',
+                        description: (err instanceof Error ? err.message : String(err)).slice(0, 1800),
+                        color: 0xdc2626,
+                      },
+                    ],
+                  }),
+                }).catch(() => {});
+              }
+            })();
+            return;
           }
         } else if (eventType === 'INTERACTION_CREATE' && data['type'] === 3) {
           // Message component (button) interactions: lobby bot fleet controls.
           const interactionId = String(data['id'] || '');
           const interactionToken = String(data['token'] || '');
+          const applicationId = String(data['application_id'] || '');
           const componentData = (data['data'] || {}) as { custom_id?: string };
           const customId = String(componentData.custom_id || '');
           const memberObj = (data['member'] || {}) as {
@@ -2278,6 +2302,13 @@ export function startDiscordBotGateway(token: string) {
             const botId = parts[2] || '';
             const allowed = isAuthorizedDiscordAdmin({ member: memberObj, user: rootUser });
             void (async () => {
+              await fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: 6 }),
+              }).catch(() => {});
+
+              const patchUrl = `${DISCORD_API_BASE}/webhooks/${applicationId}/${interactionToken}/messages/@original`;
               let embed: DiscordEmbedPayload;
               if (!allowed) {
                 embed = {
@@ -2298,10 +2329,10 @@ export function startDiscordBotGateway(token: string) {
                   };
                 }
               }
-              await fetch(`${DISCORD_API_BASE}/interactions/${interactionId}/${interactionToken}/callback`, {
-                method: 'POST',
+              await fetch(patchUrl, {
+                method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ type: 4, data: { flags: 64, embeds: [embed] } }),
+                body: JSON.stringify({ flags: 64, embeds: [embed] }),
               }).catch(() => {});
             })();
           }
