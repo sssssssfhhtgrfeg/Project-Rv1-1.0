@@ -712,6 +712,25 @@ pub fn decode_fngg_payload(encoded: &str) -> Result<DecodedFnggPayload, String> 
     Ok(decoded)
 }
 
+/// Unused colour-variant "The Umbrella" test gliders (Ranker bronze/silver/gold/platinum).
+/// They are not real released cosmetics, so they are left out of Fortnite.gg exports.
+const EXCLUDED_FNGG_BARE_IDS: &[&str] = &[
+    "umbrella_bronze",
+    "umbrella_silver",
+    "umbrella_gold",
+    "umbrella_platinum",
+];
+
+fn is_excluded_fngg_template(template_id: &str) -> bool {
+    let bare = template_id
+        .split(':')
+        .last()
+        .unwrap_or(template_id)
+        .trim()
+        .to_ascii_lowercase();
+    EXCLUDED_FNGG_BARE_IDS.contains(&bare.as_str())
+}
+
 fn is_common_core_export_candidate(template_id: &str, prefix: &str) -> bool {
     if ATHENA_EXPORT_PREFIXES.contains(&prefix) || COMMON_CORE_TOKEN_PREFIXES.contains(&prefix) {
         return true;
@@ -850,6 +869,9 @@ pub fn build_fngg_link(vault: &AccountVault, map: &FnggItemMap) -> Result<FnggLo
             if prefix == "CosmeticLocker" {
                 continue;
             }
+            if is_excluded_fngg_template(&item.template_id) {
+                continue;
+            }
             total_owned += 1;
             match lookup_fngg_numeric_id(map, &item.template_id) {
                 Some(id) => {
@@ -869,6 +891,9 @@ pub fn build_fngg_link(vault: &AccountVault, map: &FnggItemMap) -> Result<FnggLo
                 continue;
             }
             if !is_common_core_export_candidate(&item.template_id, prefix) {
+                continue;
+            }
+            if is_excluded_fngg_template(&item.template_id) {
                 continue;
             }
             total_owned += 1;
@@ -1126,6 +1151,42 @@ mod tests {
         )
         .unwrap();
         assert_eq!(decoded.item_ids, vec![5001, 5002, 5003, 5004, 5005]);
+    }
+
+    #[test]
+    fn fngg_export_drops_ranker_umbrella_variants_and_keeps_default_umbrella() {
+        let mut vault = progression_vault();
+        add_athena_item(&mut vault, "AthenaGlider:Umbrella_Bronze");
+        add_athena_item(&mut vault, "AthenaGlider:Umbrella_Silver");
+        add_athena_item(&mut vault, "AthenaGlider:Umbrella_Gold");
+        add_athena_item(&mut vault, "AthenaGlider:Umbrella_Platinum");
+        add_athena_item(&mut vault, "AthenaGlider:Solo_Umbrella");
+        add_athena_item(&mut vault, "AthenaGlider:DefaultGlider");
+
+        let map: FnggItemMap = [
+            ("umbrella_bronze", "23552"),
+            ("umbrella_silver", "23556"),
+            ("umbrella_gold", "23554"),
+            ("umbrella_platinum", "23555"),
+            ("solo_umbrella", "1495"),
+            ("defaultglider", "1333"),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect();
+
+        let export = build_fngg_link(&vault, &map).unwrap();
+        assert_eq!(export.exported_count, 2);
+        assert_eq!(export.unmapped_count, 0);
+        assert_eq!(export.total_owned, 2);
+        let decoded = decode_fngg_payload(
+            export
+                .url
+                .strip_prefix(FORTNITE_GG_LOCKER_URL_PREFIX)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded.item_ids, vec![1333, 1495]);
     }
 
     #[test]

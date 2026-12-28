@@ -6,6 +6,7 @@ import {
   decodeFnggPayload,
   encodeFnggPayload,
   FORTNITE_GG_LOCKER_URL_PREFIX,
+  isExcludedFnggTemplate,
   lookupFnggItemId,
 } from './fnggLink.ts';
 
@@ -58,4 +59,13 @@ test('fngg item lookup covers JIDO LEGO styles and every cosmetic category', () 
   assert.equal(lookupFnggItemId(map, 'BannerToken:BRS12_BrazilToucan'), 5004);
   assert.equal(lookupFnggItemId(map, 'CosmeticCompanion:Companion_Louis'), 5005);
   assert.equal(lookupFnggItemId(map, 'BeanOutfit:Bean_60sHippieA'), null);
+});
+
+test('fngg export drops the four Ranker umbrella variants and keeps the default umbrella', () => {
+  for (const name of ['Bronze', 'Silver', 'Gold', 'Platinum']) {
+    assert.equal(isExcludedFnggTemplate(`AthenaGlider:Umbrella_${name}`), true);
+  }
+  assert.equal(isExcludedFnggTemplate('AthenaGlider:Solo_Umbrella'), false);
+  assert.equal(isExcludedFnggTemplate('AthenaGlider:DefaultGlider'), false);
+  assert.equal(isExcludedFnggTemplate('AthenaGlider:FounderUmbrella'), false);
 });

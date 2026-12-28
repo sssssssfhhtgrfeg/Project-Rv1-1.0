@@ -69,6 +69,22 @@ const COMMON_CORE_TOKEN_PREFIXES: readonly string[] = [
   'Entitlement',
 ];
 
+/**
+ * Unused colour-variant "The Umbrella" test gliders (Ranker bronze/silver/gold/platinum).
+ * They are not real released cosmetics, so they are left out of Fortnite.gg exports.
+ */
+const EXCLUDED_FNGG_BARE_IDS = new Set([
+  'umbrella_bronze',
+  'umbrella_silver',
+  'umbrella_gold',
+  'umbrella_platinum',
+]);
+
+export function isExcludedFnggTemplate(templateId: string): boolean {
+  const bare = (templateId.split(':').pop() || '').trim().toLowerCase();
+  return EXCLUDED_FNGG_BARE_IDS.has(bare);
+}
+
 const EXTRA_FNGG_ALIASES: Record<string, string> = {
   ...LEGACY_ID_ALIASES,
   cid_017_athena_commando_m_aerialassault: 'cid_017_athena_commando_m',
@@ -201,6 +217,7 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
     if (!prefix || !templateId.includes(':')) return;
     // The locker container is not a cosmetic item.
     if (prefix === 'CosmeticLocker') return;
+    if (isExcludedFnggTemplate(templateId)) return;
     // `athena` holds every cosmetic category (outfits, LEGO styles/builds,
     // racing, festival, banners, companions, kicks, ...). Export all of them.
     if (fromGrantedItems) {
