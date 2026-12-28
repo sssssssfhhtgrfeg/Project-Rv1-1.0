@@ -6,6 +6,7 @@ import { getVault } from './vaultStore.ts';
 import { evaluatePurgeCandidate } from './releasePurge.ts';
 import {
   isGreenEmPlaceholderIconBuffer,
+  isPhPlaceholderEntry,
   isPinkPlaceholderIconBuffer,
   isPlaceholderIconUrl,
 } from './phIconDetector.ts';
@@ -683,6 +684,10 @@ function loadRawCatalogItems(): { released: CachedMetaItem[]; purgedExcluded: nu
           purgedExcluded += 1;
           continue;
         }
+        if (isPhPlaceholderEntry(item)) {
+          purgedExcluded += 1;
+          continue;
+        }
         const dec = evaluatePurgeCandidate({
           id: item.id,
           templateId: item.templateId,
@@ -708,11 +713,17 @@ function loadRawCatalogItems(): { released: CachedMetaItem[]; purgedExcluded: nu
     }
   }
   return {
-    released: vault.grantedItems.map((it) => ({
-      id: it.templateId.split(':')[1] || it.templateId,
-      templateId: it.templateId,
-      name: it.name,
-      backendType: it.templateId.split(':')[0] || 'AthenaCharacter',
+    released: vault.grantedItems
+      .filter(
+        (it) =>
+          !isPhPlaceholderEntry({ id: it.templateId, templateId: it.templateId, name: it.name, iconUrl: it.iconUrl }) &&
+          !evaluatePurgeCandidate({ id: it.templateId, templateId: it.templateId, name: it.name, iconUrl: it.iconUrl, categoryHint: 'br' }).purged,
+      )
+      .map((it) => ({
+        id: it.templateId.split(':')[1] || it.templateId,
+        templateId: it.templateId,
+        name: it.name,
+        backendType: it.templateId.split(':')[0] || 'AthenaCharacter',
       category: it.category,
       rarity: it.rarity.toLowerCase(),
       series: ['Icon', 'Marvel', 'Gaming'].includes(it.rarity) ? it.rarity : null,

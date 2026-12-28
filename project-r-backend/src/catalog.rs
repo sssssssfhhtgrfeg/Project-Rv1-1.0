@@ -325,13 +325,6 @@ pub fn build_default_vault(
     starting_tickets: u32,
 ) -> AccountVault {
     let now = Utc::now();
-    let athena_created = crate::fngg::athena_created_milestone();
-    let common_core_created = crate::fngg::common_core_created_milestone();
-    let founder_level: u64 = if mode == ProgressionMode::UnlockAll {
-        1000
-    } else {
-        1
-    };
     let effective_vbucks = if mode == ProgressionMode::UnlockAll {
         starting_vbucks.max(1_000_000)
     } else {
@@ -412,8 +405,6 @@ pub fn build_default_vault(
                         "level": if mode == ProgressionMode::UnlockAll { 1000 } else { 1 },
                         "xp": if mode == ProgressionMode::UnlockAll { 80_000_000 } else { 0 },
                         "book_level": if mode == ProgressionMode::UnlockAll { 1000 } else { 1 },
-                        "accountLevel": founder_level,
-                        "lifetime_wins": 0,
                         "book_purchased": true,
                         "battlestars": if mode == ProgressionMode::UnlockAll { 9999 } else { 0 },
                         "solid_gold_peely_level": if mode == ProgressionMode::UnlockAll { 350 } else { 0 },
@@ -443,16 +434,6 @@ pub fn build_default_vault(
                         quantity: effective_vbucks,
                     },
                 );
-                for template_id in ["Currency:MtxGiveaway", "Currency:MtxComplimentary"] {
-                    items.insert(
-                        template_id.to_string(),
-                        McpItem {
-                            template_id: template_id.to_string(),
-                            attributes: json!({ "platform": "Shared" }),
-                            quantity: 0,
-                        },
-                    );
-                }
                 json!({
                     "attributes": {
                         "mtx_affiliate": "PROJECT_R",
@@ -569,14 +550,15 @@ pub fn build_default_vault(
             }
         };
 
+        let profile_created = match profile_id {
+            McpProfileId::Athena => chrono::DateTime::parse_from_rfc3339("2017-09-12T00:00:00Z").unwrap().with_timezone(&Utc),
+            _ => chrono::DateTime::parse_from_rfc3339("2017-07-25T00:00:00Z").unwrap().with_timezone(&Utc),
+        };
+
         profiles.insert(
             profile_id.as_str().to_string(),
             McpProfile {
-                created: match profile_id {
-                    McpProfileId::Athena => athena_created,
-                    McpProfileId::CommonCore => common_core_created,
-                    _ => now,
-                },
+                created: profile_created,
                 updated: now,
                 rvn: 1,
                 wipe_number: 1,

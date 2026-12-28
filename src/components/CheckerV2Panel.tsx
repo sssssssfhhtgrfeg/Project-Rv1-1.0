@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Check,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
@@ -267,6 +268,27 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
     }
   };
 
+  const [exportingFngg, setExportingFngg] = useState(false);
+  const handleExportFngg = async () => {
+    setExportingFngg(true);
+    try {
+      const targetId = activeAccountId || report?.account.accountId || 'ProjectR_OfflineUser';
+      const resp = await fetch(`/api/project/accounts/${encodeURIComponent(targetId)}/fngg-link`);
+      const data = (await resp.json()) as { ok?: boolean; url?: string; error?: string };
+      if (resp.ok && data.url) {
+        window.open(data.url, '_blank', 'noopener,noreferrer');
+      } else {
+        setStatusMsg(data.error || 'Failed to export Fortnite.gg link.');
+        setTimeout(() => setStatusMsg(null), 3000);
+      }
+    } catch {
+      setStatusMsg('Could not reach backend for Fortnite.gg link export.');
+      setTimeout(() => setStatusMsg(null), 3000);
+    } finally {
+      setExportingFngg(false);
+    }
+  };
+
   const renderUrl = `/api/checker/render.png?view=${view}&t=${pngBust}`;
 
   const downloadCompositePng = () => {
@@ -303,6 +325,13 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] px-3.5 py-2 text-[13px] font-medium text-[#F5F5F7] transition cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" /> Accounts ({accounts.length})
+            </button>
+            <button
+              onClick={handleExportFngg}
+              disabled={exportingFngg}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] px-3.5 py-2 text-[13px] font-medium text-[#F5F5F7] transition cursor-pointer disabled:opacity-50"
+            >
+              <ExternalLink className="h-3.5 w-3.5 text-[#0A84FF]" /> {exportingFngg ? 'Exporting...' : 'Export to Fortnite.gg'}
             </button>
             <button
               onClick={() => {

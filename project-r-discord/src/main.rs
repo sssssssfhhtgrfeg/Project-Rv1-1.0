@@ -175,6 +175,19 @@ fn spawn_bot_status_server(port: u16, shared: Arc<Mutex<BotRuntimeState>>) {
 fn slash_command_definitions() -> Value {
     json!([
         {
+            "name": "fngg",
+            "description": "Export your Project R locker to a Fortnite.gg shareable locker link with founder milestones",
+            "type": 1,
+            "options": [
+                {
+                    "name": "user",
+                    "description": "Optional user account ID or display name",
+                    "type": 3,
+                    "required": false
+                }
+            ]
+        },
+        {
             "name": "status",
             "description": "Show live Project R backend, active Fortnite season, and launcher status",
             "type": 1
@@ -1135,6 +1148,28 @@ async fn execute_slash_command(
     const COLOR_RED: u32 = 0xDC2626;
 
     match command_name {
+        "fngg" => {
+            let account_id = opt_str(options, "user").unwrap_or("ProjectR_OfflineUser");
+            let url = format!("{admin_base}/api/project/accounts/{account_id}/fngg-link");
+            match client.get(&url).send().await {
+                Ok(resp) if resp.status().is_success() => {
+                    if let Ok(json) = resp.json::<Value>().await {
+                        let link_url = json["url"].as_str().unwrap_or("https://fortnite.gg");
+                        let exported = json["exported_count"].as_i64().unwrap_or(0);
+                        let embed = json!({
+                            "title": "Fortnite.gg Locker Export",
+                            "description": format!("First Played Battle Royale: **September 12, 2017**\nExported Items: **{exported}**\n\n[Open in Fortnite.gg]({})", link_url),
+                            "color": 0x0A84FF
+                        });
+                        SlashCommandReply::embed(embed)
+                    } else {
+                        SlashCommandReply::simple("Fortnite.gg Export", "Failed to parse backend response.", COLOR_RED)
+                    }
+                }
+                Ok(r) => SlashCommandReply::simple("Fortnite.gg Export", format!("Backend returned HTTP `{}`.", r.status()), COLOR_RED),
+                Err(e) => SlashCommandReply::simple("Fortnite.gg Export", format!("Could not reach backend: {e}"), COLOR_RED),
+            }
+        }
         "status" => {
             let health = client.get(format!("{http_base}/health")).send().await;
             let vault = client

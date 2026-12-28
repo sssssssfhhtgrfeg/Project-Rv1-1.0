@@ -103,6 +103,25 @@ export function LockerCheckerPanel({ defaultMode = 'br', refreshKey }: LockerChe
     void fetchCacheStatus();
   }, []);
 
+  const [exportingFngg, setExportingFngg] = useState(false);
+  const handleExportFngg = async () => {
+    setExportingFngg(true);
+    setError(null);
+    try {
+      const resp = await fetch('/api/project/accounts/ProjectR_OfflineUser/fngg-link');
+      const data = (await resp.json()) as { ok?: boolean; url?: string; error?: string };
+      if (resp.ok && data.url) {
+        window.open(data.url, '_blank', 'noopener,noreferrer');
+      } else {
+        setError(data.error || 'Failed to generate Fortnite.gg link.');
+      }
+    } catch {
+      setError('Could not reach backend for Fortnite.gg link export.');
+    } finally {
+      setExportingFngg(false);
+    }
+  };
+
   const dataUrlToBlob = async (dataUrl: string): Promise<Blob> => {
     try {
       const resp = await fetch(dataUrl);
@@ -286,19 +305,30 @@ export function LockerCheckerPanel({ defaultMode = 'br', refreshKey }: LockerChe
               </p>
             </div>
 
-            <div className="w-full sm:w-[220px] shrink-0">
-              <AppleSegmentedControl<'br' | 'stw'>
-                size="sm"
-                value={mode}
-                onChange={(next) => {
-                  setMode(next);
-                  setError(null);
-                }}
-                options={[
-                  { id: 'br', label: 'Locker' },
-                  { id: 'stw', label: 'Save the World' },
-                ]}
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={exportingFngg}
+                onClick={handleExportFngg}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] text-white text-[13px] font-medium transition-colors disabled:opacity-50"
+              >
+                <Upload className="w-4 h-4" />
+                {exportingFngg ? 'Exporting...' : 'Export to Fortnite.gg'}
+              </button>
+              <div className="w-full sm:w-[220px] shrink-0">
+                <AppleSegmentedControl<'br' | 'stw'>
+                  size="sm"
+                  value={mode}
+                  onChange={(next) => {
+                    setMode(next);
+                    setError(null);
+                  }}
+                  options={[
+                    { id: 'br', label: 'Locker' },
+                    { id: 'stw', label: 'Save the World' },
+                  ]}
+                />
+              </div>
             </div>
           </div>
 

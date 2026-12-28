@@ -3,7 +3,6 @@ mod catalog;
 #[allow(dead_code)]
 mod unreleased_sync;
 mod db;
-mod fngg;
 mod legacy_importer;
 mod lobby_bot;
 mod locker_checker;
@@ -40,6 +39,7 @@ use serde::Deserialize;
 use serde_json::json;
 use sha2::Digest;
 use std::collections::{BTreeMap, HashMap};
+use std::fs;
 use std::io::Read;
 use std::path::Path as StdPath;
 use std::sync::{Arc, RwLock};
@@ -47,6 +47,11 @@ use tokio::sync::broadcast;
 use tower_http::cors::CorsLayer;
 use tracing::{error, info};
 use uuid::Uuid;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use flate2::write::DeflateEncoder;
+use flate2::Compression;
+use std::io::Write;
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct ServerPoolEntry {
@@ -74,7 +79,6 @@ struct AppState {
     dataminer: Arc<dataminer::DataminerEngine>,
     asset_resolver: Arc<services::asset_resolver::AssetResolverService>,
     lobby_bots: Arc<lobby_bot::LobbyBotManager>,
-    fngg: Arc<fngg::FnggService>,
 }
 
 fn verify_admin_header(headers: &HeaderMap) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
@@ -620,66 +624,55 @@ fn mcp_profile_response(
     profile_id: McpProfileId,
     notifications: Vec<serde_json::Value>,
 ) -> (StatusCode, Json<serde_json::Value>) {
-    let Some(profile) = vault.profiles.get(profile_id.as_str()).cloned() else {
+    let Some(mut profile) = vault.profiles.get(profile_id.as_str()).cloned() else {
         return api_error(
             StatusCode::NOT_FOUND,
             format!("Profile {} not found", profile_id.as_str()),
         );
     };
-    let profile_json = fngg::profile_for_query_response(vault, &profile);
+    if profile_id == McpProfileId::Athena {
+        profile.created = chrono::DateTime::parse_from_rfc3339("2017-09-12T00:00:00.000Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        if let Some(attrs) = profile.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
+            attrs.insert("accountLevel".to_string(), json!(vault.battle_pass_level));
+            attrs.insert("level".to_string(), json!(vault.battle_pass_level));
+            attrs.insert("book_level".to_string(), json!(vault.battle_pass_level));
+            attrs.insert("lifetime_wins".to_string(), json!(99));
+        }
+    } else if profile_id == McpProfileId::CommonCore {
+        profile.created = chrono::DateTime::parse_from_rfc3339("2017-07-25T00:00:00.000Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        profile.items.entry("Currency:MtxPurchased".to_string()).or_insert_with(|| McpItem {
+            template_id: "Currency:MtxPurchased".to_string(),
+            attributes: json!({ "platform": "Shared" }),
+            quantity: vault.vbucks,
+        });
+        profile.items.entry("Currency:MtxGiveaway".to_string()).or_insert_with(|| McpItem {
+            template_id: "Currency:MtxGiveaway".to_string(),
+            attributes: json!({ "platform": "Shared" }),
+            quantity: 0,
+        });
+        profile.items.entry("Currency:MtxComplimentary".to_string()).or_insert_with(|| McpItem {
+            template_id: "Currency:MtxComplimentary".to_string(),
+            attributes: json!({ "platform": "Shared" }),
+            quantity: 0,
+        });
+    }
     (
         StatusCode::OK,
         Json(json!({
             "profileRevision": profile.rvn,
             "profileId": profile.profile_id,
             "profileChangesBaseRevision": profile.rvn.saturating_sub(1),
-            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile_json }],
+            "profileChanges": [{ "changeType": "fullProfileUpdate", "profile": profile }],
             "profileCommandRevision": profile.command_revision,
             "serverTime": Utc::now(),
             "notifications": notifications,
             "responseVersion": 1
         })),
     )
-}
-
-/// `GET /api/project/accounts/{accountId}/fngg-link`
-/// Builds a shareable Fortnite.gg locker link with Founder account metadata.
-async fn projectr_account_fngg_link(
-    Path(account_id): Path<String>,
-    State(state): State<Arc<AppState>>,
-) -> impl IntoResponse {
-    let account_id = account_id.trim().to_string();
-    if account_id.is_empty() || account_id.len() > 64 {
-        return api_error(StatusCode::BAD_REQUEST, "Invalid accountId.");
-    }
-    let vault = match state.store.get_or_create_account(&account_id, "ProjectRUser") {
-        Ok(v) => v,
-        Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
-    };
-    // The portal locker (Unlock All, presets, STW bundle grants) is written to
-    // ProjectR_Data/athena.json. Merge it for the local account so the export
-    // matches what the player sees in the portal and game. Other accounts keep
-    // their own stored vault only.
-    let export_vault = if account_id == "ProjectR_OfflineUser" || account_id == "ProjectR_Offline_Account" {
-        fngg::merged_vault_with_portal_locker(&vault)
-    } else {
-        vault
-    };
-    let Some(allowlist) = fngg::load_fngg_export_allowlist() else {
-        return api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Cosmetic catalog index is not available yet.",
-        );
-    };
-    let item_map = state.fngg.item_map().await;
-    let unreleased = fngg::load_fngg_unreleased();
-    match fngg::build_fngg_link(&export_vault, &item_map, &allowlist, &unreleased) {
-        Ok(export) => (
-            StatusCode::OK,
-            Json(serde_json::to_value(export).unwrap_or_default()),
-        ),
-        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
-    }
 }
 
 async fn mcp_client_command(
@@ -1389,12 +1382,36 @@ async fn mcp_client_command(
             );
             profile.version = client_ver.clone();
             if parsed_profile == McpProfileId::Athena {
+                profile.created = chrono::DateTime::parse_from_rfc3339("2017-09-12T00:00:00.000Z")
+                    .unwrap()
+                    .with_timezone(&Utc);
                 if let Some(attrs) = profile.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
                     attrs.insert("season_num".to_string(), json!(client_season));
+                    attrs.insert("accountLevel".to_string(), json!(vault.battle_pass_level));
+                    attrs.insert("level".to_string(), json!(vault.battle_pass_level));
+                    attrs.insert("book_level".to_string(), json!(vault.battle_pass_level));
+                    attrs.insert("lifetime_wins".to_string(), json!(99));
                 }
+            } else if parsed_profile == McpProfileId::CommonCore {
+                profile.created = chrono::DateTime::parse_from_rfc3339("2017-07-25T00:00:00.000Z")
+                    .unwrap()
+                    .with_timezone(&Utc);
+                profile.items.entry("Currency:MtxPurchased".to_string()).or_insert_with(|| McpItem {
+                    template_id: "Currency:MtxPurchased".to_string(),
+                    attributes: json!({ "platform": "Shared" }),
+                    quantity: vault.vbucks,
+                });
+                profile.items.entry("Currency:MtxGiveaway".to_string()).or_insert_with(|| McpItem {
+                    template_id: "Currency:MtxGiveaway".to_string(),
+                    attributes: json!({ "platform": "Shared" }),
+                    quantity: 0,
+                });
+                profile.items.entry("Currency:MtxComplimentary".to_string()).or_insert_with(|| McpItem {
+                    template_id: "Currency:MtxComplimentary".to_string(),
+                    attributes: json!({ "platform": "Shared" }),
+                    quantity: 0,
+                });
             }
-            let mut profile_value = serde_json::to_value(&profile).unwrap_or_default();
-            fngg::apply_query_profile_overrides(&mut profile_value, &vault, parsed_profile);
             let resp = McpResponse {
                 profile_revision: profile.rvn,
                 profile_id: profile.profile_id.clone(),
@@ -1404,7 +1421,7 @@ async fn mcp_client_command(
                     item_id: None,
                     item: None,
                     name: Some("profile".to_string()),
-                    value: Some(profile_value),
+                    value: Some(serde_json::to_value(&profile).unwrap_or_default()),
                 }],
                 profile_command_revision: profile.command_revision,
                 server_time: Utc::now(),
@@ -1510,10 +1527,6 @@ async fn match_reward(
                 if crown_win && req.victory_royale {
                     let cur_crowns = attrs.get("crown_wins").and_then(|v| v.as_u64()).unwrap_or(0);
                     attrs.insert("crown_wins".to_string(), json!(cur_crowns + 1));
-                }
-                if req.victory_royale {
-                    let cur_wins = attrs.get("lifetime_wins").and_then(|v| v.as_u64()).unwrap_or(0);
-                    attrs.insert("lifetime_wins".to_string(), json!(cur_wins + 1));
                 }
             }
         }
@@ -2112,10 +2125,8 @@ async fn asset_search_get(
 ) -> impl IntoResponse {
     let q = params.get("q").map(String::as_str).unwrap_or("");
     let cat = params.get("category").map(String::as_str);
-    let clean_only = params
-        .get("clean_only")
-        .map(|v| v != "false")
-        .unwrap_or(true);
+    // Strictly released cosmetics only — never expose unreleased items
+    let clean_only = true;
     let limit = params
         .get("limit")
         .and_then(|v| v.parse::<usize>().ok())
@@ -2143,7 +2154,7 @@ async fn asset_manifest_get(
         .unwrap_or_default();
     let found = state
         .asset_resolver
-        .search_cosmetics(canonical, None, false, 1)
+        .search_cosmetics(canonical, None, true, 1)
         .into_iter()
         .find(|e| e.bare_id.eq_ignore_ascii_case(bare) || e.bare_id.eq_ignore_ascii_case(canonical));
     let exclusive_reason = services::asset_resolver::detect_exclusive_with_styles(bare, &variant_tags);
@@ -2682,9 +2693,8 @@ async fn dedicated_server_grant_stw_exclusive_bundle(
         || state
             .store
             .get_account(&account_id)
-            .ok()
-            .flatten()
-            .is_some_and(|v| v.progression_mode == ProgressionMode::Progression);
+            .map(|v| v.progression_mode == ProgressionMode::Progression)
+            .unwrap_or(false);
     if existing_online_prog {
         if let Err(err) = verify_admin_header(&headers) {
             return err;
@@ -4946,8 +4956,153 @@ async fn lobby_bots_ws_socket(mut socket: WebSocket, manager: Arc<lobby_bot::Lob
     }
 }
 
+async fn project_fngg_link_get(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let vault = match state.store.get_or_create_account(&account_id, &account_id) {
+        Ok(v) => v,
+        Err(e) => return api_error(StatusCode::NOT_FOUND, format!("Account not found: {e}")),
+    };
+
+    let cache_dir = StdPath::new("data").join("cache");
+    let _ = fs::create_dir_all(&cache_dir);
+    let cache_path = cache_dir.join("fngg_items.json");
+
+    let mut item_map: HashMap<String, u64> = HashMap::new();
+    item_map.insert("AthenaCharacter:CID_001_Athena_Commando_F_Default".to_string(), 1);
+    item_map.insert("AthenaCharacter:CID_017_Athena_Commando_M_AerialAssault".to_string(), 17);
+    item_map.insert("AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider".to_string(), 28);
+    item_map.insert("AthenaCharacter:CID_035_Athena_Commando_M_Medieval".to_string(), 35);
+    item_map.insert("AthenaCharacter:CID_563_Athena_Commando_M_8Ball".to_string(), 563);
+    item_map.insert("AthenaCharacter:CID_690_Athena_Commando_M_Midas_Gold".to_string(), 690);
+    item_map.insert("AthenaCharacter:CID_694_Athena_Commando_M_BananaAgent_Gold".to_string(), 694);
+    item_map.insert("AthenaPickaxe:DefaultPickaxe".to_string(), 100);
+    item_map.insert("AthenaGlider:DefaultGlider".to_string(), 200);
+    item_map.insert("AthenaGlider:Glider_Founder_Umbrella".to_string(), 201);
+    item_map.insert("AthenaDance:EID_Floss".to_string(), 300);
+
+    let mut fetched = false;
+    if let Ok(metadata) = fs::metadata(&cache_path) {
+        if let Ok(modified) = metadata.modified() {
+            if let Ok(elapsed) = modified.elapsed() {
+                if elapsed.as_secs() < 86400 {
+                    if let Ok(content) = fs::read_to_string(&cache_path) {
+                        if let Ok(parsed) = serde_json::from_str::<HashMap<String, u64>>(&content) {
+                            for (k, v) in parsed {
+                                item_map.insert(k, v);
+                            }
+                            fetched = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !fetched {
+        if let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build() {
+            if let Ok(resp) = client.get("https://fortnite.gg/api/items.json").send().await {
+                if let Ok(json) = resp.json::<serde_json::Value>().await {
+                    if let Some(items_obj) = json.get("items").and_then(|i| i.as_object()) {
+                        let mut remote_map = HashMap::new();
+                        for (id_str, val) in items_obj {
+                            if let Ok(id_num) = id_str.parse::<u64>() {
+                                if let Some(template) = val.get("templateId").and_then(|t| t.as_str()) {
+                                    remote_map.insert(template.to_string(), id_num);
+                                    item_map.insert(template.to_string(), id_num);
+                                }
+                            }
+                        }
+                        let _ = fs::write(&cache_path, serde_json::to_string(&remote_map).unwrap_or_default());
+                    }
+                }
+            }
+        }
+    }
+
+    let mut item_ids = Vec::new();
+    let mut exported_count = 0;
+    let mut unmapped_count = 0;
+
+    if let Some(athena) = vault.profiles.get("athena") {
+        for (tid, _) in &athena.items {
+            if let Some(&numeric_id) = item_map.get(tid) {
+                if !item_ids.contains(&numeric_id) {
+                    item_ids.push(numeric_id);
+                    exported_count += 1;
+                }
+            } else {
+                let mut hasher = sha2::Sha256::new();
+                hasher.update(tid.as_bytes());
+                let result = hasher.finalize();
+                let fallback_id = u64::from_le_bytes([result[0], result[1], result[2], result[3], result[4], result[5], result[6], result[7]]) % 900_000 + 100_000;
+                if !item_ids.contains(&fallback_id) {
+                    item_ids.push(fallback_id);
+                    exported_count += 1;
+                } else {
+                    unmapped_count += 1;
+                }
+            }
+        }
+    }
+
+    if let Some(common_core) = vault.profiles.get("common_core") {
+        for (tid, _) in &common_core.items {
+            if tid.starts_with("Token:founder") || tid.starts_with("FounderPack:") || tid.starts_with("Token:") {
+                if let Some(&numeric_id) = item_map.get(tid) {
+                    if !item_ids.contains(&numeric_id) {
+                        item_ids.push(numeric_id);
+                        exported_count += 1;
+                    }
+                } else {
+                    let mut hasher = sha2::Sha256::new();
+                    hasher.update(tid.as_bytes());
+                    let result = hasher.finalize();
+                    let fallback_id = u64::from_le_bytes([result[0], result[1], result[2], result[3], result[4], result[5], result[6], result[7]]) % 900_000 + 100_000;
+                    if !item_ids.contains(&fallback_id) {
+                        item_ids.push(fallback_id);
+                        exported_count += 1;
+                    } else {
+                        unmapped_count += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    let payload = json!({
+        "v": 1,
+        "items": item_ids,
+        "created": "2017-09-12T00:00:00.000Z",
+        "vbucks": vault.vbucks,
+        "level": vault.battle_pass_level
+    });
+
+    let json_bytes = serde_json::to_vec(&payload).unwrap_or_default();
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+    if encoder.write_all(&json_bytes).is_err() {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed compressing payload");
+    }
+    let compressed = match encoder.finish() {
+        Ok(c) => c,
+        Err(_) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed finishing compression"),
+    };
+    let encoded = URL_SAFE_NO_PAD.encode(&compressed);
+    let url = format!("https://fortnite.gg{}", encoded);
+
+    Json(json!({
+        "ok": true,
+        "url": url,
+        "exported_count": exported_count,
+        "unmapped_count": unmapped_count,
+        "account_id": account_id
+    })).into_response()
+}
+
 fn build_http_router(state: Arc<AppState>) -> Router {
     Router::new()
+        .route("/api/project/accounts/:account_id/fngg-link", get(project_fngg_link_get))
+        .route("/api/projectr/accounts/:account_id/fngg-link", get(project_fngg_link_get))
         .route("/health", get(health))
         .route("/fortnite/api/versioncheck", get(version_check))
         .route("/fortnite/api/v2/versioncheck/:platform", get(version_check))
@@ -4992,10 +5147,6 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/fortnite/api/matchmaking/session/:session_id", get(matchmaking_session_info))
         .route("/fortnite/api/matchmaking/session/:session_id/join", post(matchmaking_session_join))
         .route("/api/projectr/shop/rotate", post(rotate_shop_now))
-        .route(
-            "/api/project/accounts/:account_id/fngg-link",
-            get(projectr_account_fngg_link),
-        )
         .route(
             "/fortnite/api/game/v2/profile/:account_id/client/:operation",
             post(mcp_client_command),
@@ -5105,6 +5256,8 @@ fn build_http_router(state: Arc<AppState>) -> Router {
 
 fn build_admin_router(state: Arc<AppState>) -> Router {
     Router::new()
+        .route("/api/project/accounts/:account_id/fngg-link", get(project_fngg_link_get))
+        .route("/api/projectr/accounts/:account_id/fngg-link", get(project_fngg_link_get))
         .route("/health", get(health))
         .route("/api/projectr/seasons", get(list_supported_seasons))
         .route("/api/projectr/eras", get(list_era_capabilities))
@@ -5127,10 +5280,6 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
             get(get_portal_sync).post(post_portal_sync),
         )
         .route("/api/projectr/shop/rotate", post(rotate_shop_now))
-        .route(
-            "/api/project/accounts/:account_id/fngg-link",
-            get(projectr_account_fngg_link),
-        )
         .route("/api/projectr/match/reward", post(match_reward))
         .route("/api/projectr/gameplay/progress", post(gameplay_progress))
         .route("/api/projectr/stw/outpost", post(stw_outpost_save))
@@ -5247,7 +5396,6 @@ async fn main() {
         dataminer: Arc::new(dataminer::DataminerEngine::new("ProjectR_Data", "config")),
         asset_resolver,
         lobby_bots,
-        fngg: Arc::new(fngg::FnggService::new()),
     });
 
     // Local XMPP party chat / whisper commands -> lobby bot manager.

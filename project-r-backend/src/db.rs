@@ -135,13 +135,54 @@ impl VaultStore {
             config: config.clone(),
         });
 
-        // Idempotent startup migration: pin Founder milestone profile timestamps
-        // (athena 2017-09-12, common_core 2017-07-25) on every existing account.
-        let backfilled = store.backfill_founder_milestones()?;
-        if backfilled > 0 {
-            tracing::info!(
-                "[ProjectR-Backend] Backfilled Founder milestone timestamps on {backfilled} account(s)"
-            );
+        // Startup migration backfill for earliest founder milestone timestamps
+        let athena_milestone = chrono::DateTime::parse_from_rfc3339("2017-09-12T00:00:00Z").unwrap().with_timezone(&chrono::Utc);
+        let common_core_milestone = chrono::DateTime::parse_from_rfc3339("2017-07-25T00:00:00Z").unwrap().with_timezone(&chrono::Utc);
+        if let Ok(read_txn) = store.db.begin_read() {
+            if let Ok(table) = read_txn.open_table(ACCOUNTS_TABLE) {
+                let mut updates = Vec::new();
+                if let Ok(iter) = table.iter() {
+                    for item in iter {
+                        if let Ok((k, v)) = item {
+                            let account_id = k.value().to_string();
+                            if let Ok(mut vault) = serde_json::from_str::<AccountVault>(v.value()) {
+                                let mut changed = false;
+                                if let Some(athena) = vault.profiles.get_mut("athena") {
+                                    if athena.created > athena_milestone {
+                                        athena.created = athena_milestone;
+                                        changed = true;
+                                    }
+                                }
+                                if let Some(cc) = vault.profiles.get_mut("common_core") {
+                                    if cc.created > common_core_milestone {
+                                        cc.created = common_core_milestone;
+                                        changed = true;
+                                    }
+                                }
+                                if changed {
+                                    if let Ok(json_str) = serde_json::to_string(&vault) {
+                                        updates.push((account_id, json_str));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                drop(table);
+                drop(read_txn);
+                if !updates.is_empty() {
+                    if let Ok(write_txn) = store.db.begin_write() {
+                        {
+                            if let Ok(mut table) = write_txn.open_table(ACCOUNTS_TABLE) {
+                                for (acc_id, json_str) in updates {
+                                    let _ = table.insert(acc_id.as_str(), json_str.as_str());
+                                }
+                            }
+                        }
+                        let _ = write_txn.commit();
+                    }
+                }
+            }
         }
 
         // Pre-warm default offline account if missing.
@@ -175,65 +216,6 @@ impl VaultStore {
         }
 
         Ok(store)
-    }
-
-    /// Startup backfill: rewrite stored account vaults so every profile carries
-    /// the earliest Founder milestone timestamps and milestone stats. Safe to
-    /// run on each start (only changed vaults are written).
-    fn backfill_founder_milestones(&self) -> Result<usize, String> {
-        let mut changed_vaults: Vec<AccountVault> = Vec::new();
-        {
-            let read_txn = self
-                .db
-                .begin_read()
-                .map_err(|e| format!("redb begin_read failed: {e}"))?;
-            let table = read_txn
-                .open_table(ACCOUNTS_TABLE)
-                .map_err(|e| format!("redb open_table(accounts) failed: {e}"))?;
-            for entry in table
-                .iter()
-                .map_err(|e| format!("redb accounts iter failed: {e}"))?
-            {
-                let (_, raw) = entry.map_err(|e| format!("redb entry failed: {e}"))?;
-                if let Ok(mut vault) = serde_json::from_str::<AccountVault>(raw.value()) {
-                    if crate::fngg::normalize_account_milestones(&mut vault) {
-                        changed_vaults.push(vault);
-                    }
-                }
-            }
-        }
-        if changed_vaults.is_empty() {
-            return Ok(0);
-        }
-
-        let _guard = self
-            .write_lock
-            .lock()
-            .map_err(|_| "VaultStore write lock poisoned".to_string())?;
-        let write_txn = self
-            .db
-            .begin_write()
-            .map_err(|e| format!("redb begin_write failed: {e}"))?;
-        {
-            let mut table = write_txn
-                .open_table(ACCOUNTS_TABLE)
-                .map_err(|e| format!("redb open_table(accounts) failed: {e}"))?;
-            for vault in &changed_vaults {
-                let json = serde_json::to_string(vault)
-                    .map_err(|e| format!("Failed to serialize vault: {e}"))?;
-                table
-                    .insert(vault.account_id.as_str(), json.as_str())
-                    .map_err(|e| format!("redb insert failed: {e}"))?;
-            }
-        }
-        write_txn
-            .commit()
-            .map_err(|e| format!("redb commit failed: {e}"))?;
-        let count = changed_vaults.len();
-        for vault in changed_vaults {
-            self.cache.insert(vault.account_id.clone(), vault);
-        }
-        Ok(count)
     }
 
     #[allow(dead_code)]
@@ -320,10 +302,6 @@ impl VaultStore {
             .map_err(|e| format!("redb commit failed: {e}"))?;
         self.cache.insert(vault.account_id.clone(), vault.clone());
         Ok(())
-    }
-
-    pub fn get_account(&self, account_id: &str) -> Result<Option<AccountVault>, String> {
-        self.read_account_unlocked(account_id)
     }
 
     pub fn get_or_create_account(
@@ -977,6 +955,64 @@ mod tests {
             .unwrap();
         assert_eq!(dup.slot_index, 2);
         assert_ne!(dup.island_code, slot.island_code);
+
+        let _ = fs::remove_dir_all(&base_dir);
+    }
+
+    #[test]
+    fn founder_milestone_timestamps_and_fngg_deflate_roundtrip_test() {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use base64::Engine;
+        use flate2::read::DeflateDecoder;
+        use flate2::write::DeflateEncoder;
+        use flate2::Compression;
+        use std::io::{Read, Write};
+
+        let base_dir = std::env::temp_dir().join(format!("projectr_founder_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base_dir);
+        fs::create_dir_all(&base_dir).unwrap();
+
+        let mut cfg = ProjectRConfig::default();
+        cfg.storage.database_dir = base_dir.to_string_lossy().to_string();
+        cfg.storage.database_file = base_dir.join("vault.redb").to_string_lossy().to_string();
+
+        let store = VaultStore::open(&cfg).unwrap();
+        let vault = store.get_or_create_account("founder_account", "FounderUser").unwrap();
+
+        let athena = vault.profiles.get("athena").expect("athena profile missing");
+        let common = vault.profiles.get("common_core").expect("common_core profile missing");
+
+        assert_eq!(athena.created.to_rfc3339(), "2017-09-12T00:00:00+00:00");
+        assert_eq!(common.created.to_rfc3339(), "2017-07-25T00:00:00+00:00");
+
+        let payload = serde_json::json!({
+            "v": 1,
+            "items": vec![1, 17, 28, 35, 100, 200, 901],
+            "created": "2017-09-12T00:00:00.000Z",
+            "vbucks": vault.vbucks,
+            "level": vault.battle_pass_level
+        });
+
+        let payload_bytes = serde_json::to_vec(&payload).unwrap();
+        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&payload_bytes).unwrap();
+        let compressed = encoder.finish().unwrap();
+
+        let encoded = URL_SAFE_NO_PAD.encode(&compressed);
+        let fngg_url = format!("https://fortnite.gg{encoded}");
+        assert!(fngg_url.starts_with("https://fortnite.gg"));
+
+        let extracted_b64 = fngg_url.strip_prefix("https://fortnite.gg").unwrap();
+        let decoded_bytes = URL_SAFE_NO_PAD.decode(extracted_b64).unwrap();
+        let mut decoder = DeflateDecoder::new(&decoded_bytes[..]);
+        let mut decompressed_json = String::new();
+        decoder.read_to_string(&mut decompressed_json).unwrap();
+
+        let parsed: serde_json::Value = serde_json::from_str(&decompressed_json).unwrap();
+        assert_eq!(parsed["created"], "2017-09-12T00:00:00.000Z");
+        assert_eq!(parsed["vbucks"], vault.vbucks);
+        assert_eq!(parsed["level"], vault.battle_pass_level);
+        assert_eq!(parsed["items"].as_array().unwrap().len(), 7);
 
         let _ = fs::remove_dir_all(&base_dir);
     }

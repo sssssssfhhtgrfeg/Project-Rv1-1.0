@@ -152,7 +152,7 @@ function buildCommonCoreProfile() {
       {
         changeType: 'fullProfileUpdate',
         profile: {
-          created: vault.updatedAt || now,
+          created: vault.commonCoreCreated || '2017-07-25T00:00:00.000Z',
           updated: now,
           rvn: 1,
           wipeNumber: 1,
@@ -164,6 +164,16 @@ function buildCommonCoreProfile() {
               templateId: 'Currency:MtxPurchased',
               attributes: { platform: 'EpicPC' },
               quantity: vault.vbucks,
+            },
+            'Currency:MtxGiveaway': {
+              templateId: 'Currency:MtxGiveaway',
+              attributes: { platform: 'EpicPC' },
+              quantity: 0,
+            },
+            'Currency:MtxComplimentary': {
+              templateId: 'Currency:MtxComplimentary',
+              attributes: { platform: 'EpicPC' },
+              quantity: 0,
             },
           },
           stats: {
@@ -349,7 +359,12 @@ function createHttpGameServer(port: number): Server {
             {
               changeType: 'fullProfileUpdate',
               profile: {
-                created: vault.updatedAt || now,
+                created:
+                  profileId === 'athena'
+                    ? vault.athenaCreated || '2017-09-12T00:00:00.000Z'
+                    : profileId === 'common_core'
+                    ? vault.commonCoreCreated || '2017-07-25T00:00:00.000Z'
+                    : '2017-07-25T00:00:00.000Z',
                 updated: now,
                 rvn: 1,
                 wipeNumber: 1,

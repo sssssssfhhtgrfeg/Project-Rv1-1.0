@@ -153,6 +153,8 @@ export interface PortalVaultState {
   rankedRank?: string;
   lastModifiedBy: string;
   updatedAt: string;
+  athenaCreated?: string;
+  commonCoreCreated?: string;
   stats: PlayerCareerStats;
   equipped: EquippedLoadout;
   spriteProgress?: Record<string, SpriteMasteryStatus>;
@@ -840,6 +842,8 @@ function createDefaultVault(): PortalVaultState {
     rankedRank: 'Unreal #1',
     lastModifiedBy: 'System',
     updatedAt: new Date().toISOString(),
+    athenaCreated: '2017-09-12T00:00:00.000Z',
+    commonCoreCreated: '2017-07-25T00:00:00.000Z',
     stats: {
       wins: 42,
       eliminations: 618,
@@ -1000,9 +1004,19 @@ export function getVault(): PortalVaultState {
               updatedAt: p.updatedAt || def.updatedAt,
             }))
         : [];
+      const athenaCreated =
+        typeof parsed.athenaCreated === 'string' && parsed.athenaCreated <= '2017-09-12T00:00:00.000Z'
+          ? parsed.athenaCreated
+          : '2017-09-12T00:00:00.000Z';
+      const commonCoreCreated =
+        typeof parsed.commonCoreCreated === 'string' && parsed.commonCoreCreated <= '2017-07-25T00:00:00.000Z'
+          ? parsed.commonCoreCreated
+          : '2017-07-25T00:00:00.000Z';
       vaultCache = {
         ...def,
         ...parsed,
+        athenaCreated,
+        commonCoreCreated,
         stats: { ...def.stats, ...(parsed.stats || {}) },
         equipped: rawEquipped,
         grantedItems: cleanItems.length > 0 ? cleanItems : def.grantedItems,
@@ -1601,14 +1615,18 @@ export function toggleVaultFavorite(
   const canon = canonicalizeTemplateId(String(templateId || '').trim());
   const scope = normalizeSyncScope(options?.scope);
   const actor = options?.actor || 'Web Portal';
-  if (!canon || isPhPlaceholderEntry({ templateId: canon, id: canon })) {
+  if (
+    !canon ||
+    isPhPlaceholderEntry({ templateId: canon, id: canon }) ||
+    evaluatePurgeCandidate({ id: canon, templateId: canon, name: prettifyTemplateName(canon), categoryHint: 'br' }).purged
+  ) {
     return {
       ok: false,
       templateId: canon,
       isFavorite: false,
       scope,
       vault: getVault(),
-      error: 'Invalid or placeholder templateId.',
+      error: 'Invalid, placeholder, or unreleased templateId.',
     };
   }
   const current = getVault();
@@ -1640,14 +1658,18 @@ export function toggleVaultArchive(
   const canon = canonicalizeTemplateId(String(templateId || '').trim());
   const scope = normalizeSyncScope(options?.scope);
   const actor = options?.actor || 'Web Portal';
-  if (!canon || isPhPlaceholderEntry({ templateId: canon, id: canon })) {
+  if (
+    !canon ||
+    isPhPlaceholderEntry({ templateId: canon, id: canon }) ||
+    evaluatePurgeCandidate({ id: canon, templateId: canon, name: prettifyTemplateName(canon), categoryHint: 'br' }).purged
+  ) {
     return {
       ok: false,
       templateId: canon,
       isArchived: false,
       scope,
       vault: getVault(),
-      error: 'Invalid or placeholder templateId.',
+      error: 'Invalid, placeholder, or unreleased templateId.',
     };
   }
   const current = getVault();
@@ -1758,7 +1780,15 @@ export function createCustomPreset(
   for (const slot of Object.keys(mergedLoadout) as Array<keyof EquippedLoadout>) {
     const val = mergedLoadout[slot];
     if (!val || slot === 'sprite') continue;
-    mergedLoadout[slot] = canonicalizeTemplateId(String(val));
+    const canonVal = canonicalizeTemplateId(String(val));
+    mergedLoadout[slot] = evaluatePurgeCandidate({
+      id: canonVal,
+      templateId: canonVal,
+      name: prettifyTemplateName(canonVal),
+      categoryHint: 'br',
+    }).purged
+      ? getSafeFallbackForSlot(slot)
+      : canonVal;
   }
   const preset: CustomLockerPreset = {
     id: `custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,

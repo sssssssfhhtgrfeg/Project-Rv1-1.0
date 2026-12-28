@@ -1186,10 +1186,7 @@ impl LobbyBotManager {
         };
 
         if let Some(resolver) = &self.resolver {
-            let mut entries = resolver.search_cosmetics(q, cat.as_deref(), true, limit);
-            if entries.is_empty() && !q.is_empty() {
-                entries = resolver.search_cosmetics(q, cat.as_deref(), false, limit);
-            }
+            let entries = resolver.search_cosmetics(q, cat.as_deref(), true, limit);
             for entry in entries {
                 if is_non_lobby_cosmetic_bare(&entry.bare_id) {
                     continue;

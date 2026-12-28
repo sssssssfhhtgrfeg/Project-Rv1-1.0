@@ -2194,7 +2194,7 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
       {
         changeType: 'fullProfileUpdate',
         profile: {
-          created: vault.updatedAt || now,
+          created: vault.athenaCreated || '2017-09-12T00:00:00.000Z',
           updated: now,
           rvn: 1,
           wipeNumber: 1,
@@ -2209,6 +2209,7 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
               accountLevel: effectiveLevel,
               level: effectiveLevel,
               book_level: effectiveLevel,
+              lifetime_wins: vault.stats?.wins ?? 99,
               book_purchased: true,
               xp: effectiveXp,
               battlestars: isUnlockAll ? Math.max(9999, effectiveLevel * 5) : effectiveLevel * 5,

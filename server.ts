@@ -110,7 +110,6 @@ import {
 import { rotateVaultShopLive } from './server/shopSync.ts';
 import { resolveCosmeticPngUrl } from './server/fortniteAssets.ts';
 import { getBotGatewayStatus, startDiscordBotGateway } from './server/discordGateway.ts';
-import { buildFnggLinkForAccount } from './server/fnggLink.ts';
 import { localVoiceRelay } from './server/voiceRelay.ts';
 import { setupDataminerRoutes } from './server/dataminerRoutes.ts';
 import { isOwnerDiscordUser, setupDevRoutes } from './server/devConsole.ts';
@@ -126,6 +125,7 @@ import {
   renderAppleCheckerPng,
   type OwnershipFilter,
 } from './server/appleChecker.ts';
+import { buildFnggExportPayload, getFnggItemMap } from './server/fnggExporter.ts';
 
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
@@ -150,24 +150,6 @@ interface DiscordGuildResponse {
 
 function isSnowflake(value: unknown): value is string {
   return typeof value === 'string' && /^\d{17,22}$/.test(value.trim());
-}
-
-// Discord bot tokens start with base64url(application id). Use it when DISCORD_CLIENT_ID is not set.
-function deriveDiscordClientIdFromBotToken(token: string): string {
-  const first = token.split('.')[0] || '';
-  if (!first) return '';
-  try {
-    const decoded = Buffer.from(first, 'base64url').toString('utf8').trim();
-    return isSnowflake(decoded) ? decoded : '';
-  } catch {
-    return '';
-  }
-}
-
-function configuredDiscordClientId(): string {
-  const explicit = (process.env['DISCORD_CLIENT_ID'] || '').trim();
-  if (explicit) return explicit;
-  return deriveDiscordClientIdFromBotToken((process.env['DISCORD_BOT_TOKEN'] || '').trim());
 }
 
 function canManageGuild(guild: DiscordGuildResponse): boolean {
@@ -478,21 +460,6 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
           { name: 'Unlock All (OT1 through v44.10)', value: 'unlock_all' },
           { name: 'Progression Mode', value: 'progression' },
         ],
-      },
-    ],
-  },
-  {
-    name: 'fngg',
-    description: 'Export your Project R locker to a shareable Fortnite.gg link with Founder stats',
-    type: 1,
-    category: 'Game & Locker',
-    example: '/fngg user:ProjectRUser',
-    options: [
-      {
-        name: 'user',
-        description: 'Optional: player display name or account ID',
-        type: 3,
-        required: false,
       },
     ],
   },
@@ -1375,8 +1342,7 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.method === 'GET' && req.path.startsWith('/auth/callback')) return true;
   if (req.path.startsWith('/api/vault')) return true;
   if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/checker') || req.path.startsWith('/api/catalog/unreleased') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
-  if (req.path.startsWith('/api/projectr')) return true;
-  if (req.path.startsWith('/api/project/')) return true;
+  if (req.path.startsWith('/api/projectr') || req.path.startsWith('/api/project/')) return true;
   if (req.path.startsWith('/api/voice/')) return true;
   if (req.path.startsWith('/api/dataminer')) return true;
   if (req.path.startsWith('/api/lobby-bots')) return true;
@@ -1447,7 +1413,7 @@ setupDataminerRoutes(app);
 
 // Return public setup metadata (never expose secrets)
 app.get('/api/bot/config', (_req, res) => {
-  const clientId = configuredDiscordClientId();
+  const clientId = process.env['DISCORD_CLIENT_ID'] || '';
   const clientSecret = process.env['DISCORD_CLIENT_SECRET'] || '';
   const botToken = process.env['DISCORD_BOT_TOKEN'] || '';
   res.json({
@@ -1574,93 +1540,6 @@ app.get('/api/vault', (_req, res) => {
     cacheStats: getCosmeticCacheStats(),
     ...spriteData,
   });
-});
-
-type PortalFnggLinkResult =
-  | { ok: true; body: { url: string; [key: string]: unknown } }
-  | { ok: false; status: number; error: string };
-
-/**
- * Fortnite.gg locker export resolver. The Rust backend builds the shareable
- * `https://fortnite.gg/my-locker?items=...` URL (raw DEFLATE + Base64URL)
- * with the Founder milestone timestamps and account metadata. When the backend
- * is down or lacks the route, the portal's built-in exporter builds the link.
- */
-async function resolvePortalFnggLink(requestedAccountId: string): Promise<PortalFnggLinkResult> {
-  // Flush the current portal locker (Unlock All, presets, grants) to
-  // ProjectR_Data/athena.json so the backend export uses fresh items.
-  await syncVaultAthenaFile().catch(() => {});
-  const safeAccountId =
-    requestedAccountId.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 64) || 'ProjectR_OfflineUser';
-  const accountId = requestedAccountId || safeAccountId;
-  // The web portal vault uses ProjectR_Offline_Account; the backend stores the local profile as ProjectR_OfflineUser.
-  const backendAccountId =
-    safeAccountId === 'ProjectR_Offline_Account' ? 'ProjectR_OfflineUser' : safeAccountId;
-  const adminAddr = (process.env.PROJECTR_ADMIN_ADDR || '127.0.0.1:3553').trim();
-  const secret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
-  const headers: Record<string, string> = {};
-  if (secret) headers['X-ProjectR-Admin-Secret'] = secret;
-  let backendFailure = '';
-  try {
-    const resp = await fetch(
-      `http://${adminAddr}/api/project/accounts/${encodeURIComponent(backendAccountId)}/fngg-link`,
-      { headers, signal: AbortSignal.timeout(20000) },
-    );
-    const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-    if (resp.ok && typeof body.url === 'string' && body.url) {
-      return { ok: true, body: { ...body, url: body.url, accountId } };
-    }
-    // 404/503: backend is missing, or an older/portal runtime does not have this route yet.
-    // Fall through to the portal's built-in exporter so the button always works.
-    if (resp.status !== 404 && resp.status !== 503) {
-      return {
-        ok: false,
-        status: resp.ok ? 502 : resp.status,
-        error:
-          typeof body.error === 'string'
-            ? body.error
-            : `Backend returned HTTP ${resp.status}.`,
-      };
-    }
-    backendFailure = typeof body.error === 'string' ? body.error : `Backend returned HTTP ${resp.status}.`;
-  } catch {
-    backendFailure = 'Backend is not reachable.';
-  }
-
-  const fallback = await buildFnggLinkForAccount(backendAccountId);
-  if (fallback.status === 200) {
-    return { ok: true, body: { ...fallback.body, accountId } };
-  }
-  return {
-    ok: false,
-    status: fallback.status === 404 ? 404 : 503,
-    error:
-      fallback.status === 404
-        ? String(fallback.body.error || 'Account not found.')
-        : `Could not build the Fortnite.gg link (${backendFailure || 'backend unavailable'}).`,
-  };
-}
-
-app.get('/api/project/accounts/:accountId/fngg-link', async (req, res) => {
-  const result = await resolvePortalFnggLink(String(req.params.accountId || '').trim());
-  if (result.ok) {
-    res.json(result.body);
-    return;
-  }
-  res.status(result.status).json({ ok: false, error: result.error });
-});
-
-/**
- * Same export, but opened directly in a new tab (for example from the static
- * dev site): redirects the browser to the shareable Fortnite.gg link.
- */
-app.get('/api/project/accounts/:accountId/fngg-link/redirect', async (req, res) => {
-  const result = await resolvePortalFnggLink(String(req.params.accountId || '').trim());
-  if (result.ok) {
-    res.redirect(302, result.body.url);
-    return;
-  }
-  res.status(result.status).json({ ok: false, error: result.error });
 });
 
 app.get('/api/vault/presets', (_req, res) => {
@@ -2179,6 +2058,32 @@ app.post('/api/vault/platform', (req, res) => {
   res.json({ ok: true, vault });
 });
 
+async function handleFnggLinkRequest(req: express.Request, res: express.Response) {
+  try {
+    const accountId = req.params.accountId || req.params.account_id || 'ProjectR_OfflineUser';
+    const vault = getVault();
+    const itemMap = await getFnggItemMap();
+    const result = buildFnggExportPayload(vault, itemMap);
+    res.json({
+      ok: true,
+      url: result.url,
+      exported_count: result.exported_count,
+      unmapped_count: result.unmapped_count,
+      account_id: accountId,
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+app.get('/api/project/accounts/:accountId/fngg-link', (req, res) => {
+  void handleFnggLinkRequest(req, res);
+});
+
+app.get('/api/projectr/accounts/:accountId/fngg-link', (req, res) => {
+  void handleFnggLinkRequest(req, res);
+});
+
 app.get('/api/projectr/mode', (_req, res) => {
   const vault = getVault();
   const isOnline = vault.lanHostIp !== '127.0.0.1' || vault.targetDevice === 'xbox_dev_mode' || vault.targetDevice === 'ps5_jailbroken';
@@ -2554,102 +2459,116 @@ app.get('/api/checker/:accountId', (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Unreleased, TBD, Scrapped & Dev-Only Catalog Archive (Isolated Sandbox)
+// Unreleased Cosmetics Disabled — Strictly Released Cosmetics Only
 // ---------------------------------------------------------------------------
 
-app.get('/api/catalog/unreleased/summary', (req, res) => {
-  try {
-    const accountId = typeof req.query['account_id'] === 'string' ? req.query['account_id'].trim() : 'ProjectR_OfflineUser';
-    res.json({ ok: true, ...getUnreleasedSummary(accountId) });
-  } catch (err) {
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to load summary.' });
-  }
+app.get('/api/catalog/unreleased/summary', (_req, res) => {
+  res.json({
+    ok: true,
+    disabled: true,
+    totalRawItems: 0,
+    latestPatchAdditions: 0,
+    latestBuildVersion: '44.10',
+    statusCounts: {
+      UNRELEASED_ENCRYPTED: 0,
+      UNRELEASED_DECRYPTED: 0,
+      TBD_PLACEHOLDER: 0,
+      DEV_NPC_BOSS_ONLY: 0,
+      SCRAPPED_REMOVED: 0,
+    },
+    categoryCounts: {},
+    eraCounts: {},
+    withIconCount: 0,
+    withVariantsCount: 0,
+    sandbox: {
+      lockerMode: 'clean',
+      isolatedFromCleanAll: true,
+      profileRevision: 0,
+      equippedCount: 0,
+      recentXmppEvents: [],
+      lastSyncedAt: null,
+      lastSyncSources: [],
+    },
+  });
 });
 
 app.get('/api/catalog/unreleased/diff', (req, res) => {
-  try {
-    const oldBuild = typeof req.query['old_build'] === 'string' ? req.query['old_build'] : '28.00';
-    const newBuild = typeof req.query['new_build'] === 'string' ? req.query['new_build'] : '44.10';
-    res.json({ ok: true, ...diffUnreleasedBuilds(oldBuild, newBuild) });
-  } catch (err) {
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Diff failed.' });
-  }
+  res.json({
+    ok: true,
+    disabled: true,
+    oldBuild: typeof req.query['old_build'] === 'string' ? req.query['old_build'] : '28.00',
+    newBuild: typeof req.query['new_build'] === 'string' ? req.query['new_build'] : '44.10',
+    added: [],
+    removed: [],
+  });
 });
 
 app.post('/api/catalog/unreleased/sync', (_req, res) => {
-  try {
-    res.json({ ok: true, ...triggerUnreleasedCatalogSync() });
-  } catch (err) {
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Sync failed.' });
-  }
+  setUnreleasedSandboxMode('clean');
+  res.json({
+    ok: true,
+    disabled: true,
+    totalRawItems: 0,
+    latestPatchAdditions: 0,
+    statusCounts: {
+      UNRELEASED_ENCRYPTED: 0,
+      UNRELEASED_DECRYPTED: 0,
+      TBD_PLACEHOLDER: 0,
+      DEV_NPC_BOSS_ONLY: 0,
+      SCRAPPED_REMOVED: 0,
+    },
+    categoryCounts: {},
+    eraCounts: {},
+    withIconCount: 0,
+    withVariantsCount: 0,
+    sandbox: { lockerMode: 'clean', isolatedFromCleanAll: true, equippedCount: 0, recentXmppEvents: [] },
+  });
 });
 
 app.post('/api/catalog/unreleased/sandbox-mode', (req, res) => {
-  try {
-    const raw = typeof req.body?.mode === 'string' ? req.body.mode : 'clean';
-    const mode = raw === 'unreleased_all' ? 'unreleased_all' : 'clean';
-    const state = setUnreleasedSandboxMode(mode);
-    res.json({
-      ok: true,
-      lockerMode: state.lockerMode,
+  const raw = typeof req.body?.mode === 'string' ? req.body.mode : 'clean';
+  const state = setUnreleasedSandboxMode('clean');
+  if (raw === 'unreleased_all') {
+    res.status(403).json({
+      ok: false,
+      disabled: true,
+      lockerMode: 'clean',
       isolatedFromCleanAll: true,
-      profileRevision: state.profileRevision,
+      error: 'Unreleased cosmetics are disabled across all APIs.',
     });
-  } catch (err) {
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to toggle sandbox mode.' });
+    return;
   }
+  res.json({
+    ok: true,
+    lockerMode: state.lockerMode,
+    isolatedFromCleanAll: true,
+    profileRevision: state.profileRevision,
+  });
 });
 
-app.post('/api/catalog/unreleased/equip', (req, res) => {
-  try {
-    const templateId = typeof req.body?.templateId === 'string' ? req.body.templateId.trim() : '';
-    if (!templateId) {
-      res.status(400).json({ ok: false, error: 'templateId is required.' });
-      return;
-    }
-    const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId.trim() : 'ProjectR_OfflineUser';
-    const variantTag = typeof req.body?.variantTag === 'string' ? req.body.variantTag.trim() : null;
-    res.json(equipUnreleasedSandboxItem({ accountId, templateId, variantTag }));
-  } catch (err) {
-    res.status(404).json({ ok: false, error: err instanceof Error ? err.message : 'Equip failed.' });
-  }
+app.post('/api/catalog/unreleased/equip', (_req, res) => {
+  res.status(403).json({
+    ok: false,
+    disabled: true,
+    error: 'Unreleased cosmetics are disabled across all APIs.',
+  });
 });
 
 app.get('/api/catalog/unreleased', (req, res) => {
-  try {
-    const parseBool = (val: unknown): boolean | undefined => {
-      if (val === 'true' || val === '1') return true;
-      if (val === 'false' || val === '0') return false;
-      return undefined;
-    };
-    const result = queryUnreleasedCatalog({
-      status: typeof req.query['status'] === 'string' ? req.query['status'] : undefined,
-      category: typeof req.query['category'] === 'string' ? req.query['category'] : undefined,
-      chapterEra: typeof req.query['chapter_era'] === 'string' ? req.query['chapter_era'] : undefined,
-      buildVersion: typeof req.query['build_version'] === 'string' ? req.query['build_version'] : undefined,
-      hasIcon: parseBool(req.query['has_icon']),
-      hasVariants: parseBool(req.query['has_variants']),
-      q: typeof req.query['q'] === 'string' ? req.query['q'] : undefined,
-      page: typeof req.query['page'] === 'string' ? Number(req.query['page']) : 1,
-      limit: typeof req.query['limit'] === 'string' ? Number(req.query['limit']) : 48,
-    });
-    res.json({ ok: true, ...result });
-  } catch (err) {
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Catalog query failed.' });
-  }
+  const limit = typeof req.query['limit'] === 'string' ? Number(req.query['limit']) || 48 : 48;
+  res.json({
+    ok: true,
+    disabled: true,
+    items: [],
+    total: 0,
+    page: 1,
+    limit,
+    totalPages: 0,
+  });
 });
 
-app.get('/api/catalog/unreleased/:template_id', (req, res) => {
-  try {
-    const item = getUnreleasedItemByTemplateId(req.params.template_id);
-    if (!item) {
-      res.status(404).json({ ok: false, error: 'Unreleased template not found.' });
-      return;
-    }
-    res.json({ ok: true, item });
-  } catch (err) {
-    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Lookup failed.' });
-  }
+app.get('/api/catalog/unreleased/:template_id', (_req, res) => {
+  res.status(404).json({ ok: false, disabled: true, error: 'Unreleased cosmetics are disabled.' });
 });
 
 app.get('/api/locker/catalog', async (req, res) => {
@@ -3849,7 +3768,7 @@ app.post('/api/bot/register-commands', async (req, res) => {
     return;
   }
 
-  const clientId = configuredDiscordClientId();
+  const clientId = (process.env['DISCORD_CLIENT_ID'] || '').trim();
   const botToken = (process.env['DISCORD_BOT_TOKEN'] || '').trim();
   if (!isSnowflake(clientId)) {
     res.status(400).json({ error: 'DISCORD_CLIENT_ID must be a valid Discord Application Snowflake.' });
@@ -4042,7 +3961,7 @@ export class ErrorOverlay extends HTMLElement {}
         console.warn('Could not auto-start local backend:', err instanceof Error ? err.message : err);
       });
 
-    const clientId = configuredDiscordClientId();
+    const clientId = (process.env['DISCORD_CLIENT_ID'] || '').trim();
     const botToken = (process.env['DISCORD_BOT_TOKEN'] || '').trim();
     if (botToken) {
       startDiscordBotGateway(botToken);

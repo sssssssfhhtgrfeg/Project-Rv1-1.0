@@ -5,6 +5,7 @@ import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { FORTNITE_PNGS, resolveCosmeticPngUrl } from './fortniteAssets.ts';
 import { hasPhMarker, isPhPlaceholderEntry } from './phIconDetector.ts';
+import { evaluatePurgeCandidate } from './releasePurge.ts';
 
 /**
  * Built-in Project R lobby bots that run inside the portal (no Rust backend needed).
@@ -403,6 +404,7 @@ function loadMetaEntries(): MetaEntry[] {
       const category = META_CATEGORY_DIRS[categoryRaw];
       if (!bareId || !templateId || !category) continue;
       const entryName = typeof item.name === 'string' && item.name.trim() ? item.name : bareId;
+      if (item.isReleased === false) continue;
       if (isNonLobbyBare(bareId)) continue;
       if (isPhPlaceholderEntry({
         id: bareId,
@@ -412,6 +414,20 @@ function loadMetaEntries(): MetaEntry[] {
         iconUrl: typeof item.iconUrl === 'string' ? item.iconUrl : null,
         fallbackIconUrl: typeof item.fallbackIconUrl === 'string' ? item.fallbackIconUrl : null,
       })) continue;
+      if (evaluatePurgeCandidate({
+        id: bareId,
+        templateId,
+        name: entryName,
+        description: typeof item.description === 'string' ? item.description : undefined,
+        backendType: typeof item.backendType === 'string' ? item.backendType : undefined,
+        iconUrl: typeof item.iconUrl === 'string' ? item.iconUrl : null,
+        hasIntroduction: Boolean(item.introductionText),
+        hasShopHistory: item.priceVbucks != null,
+        hasPublicProvenanceTag: Boolean(item.exclusive),
+        requireIcon: false,
+        requireProvenance: false,
+        categoryHint: 'br',
+      }).purged) continue;
       const entry: MetaEntry = {
         templateId,
         bareId,
@@ -541,8 +557,12 @@ function resolveCosmeticQuery(slot: SlotKey, raw: string): string {
     return trimmed;
   }
   const bareCheck = trimmed.split(':').pop() || trimmed;
-  if (isNonLobbyBare(bareCheck) || hasPhMarker(trimmed)) {
-    throw badRequest(`'${trimmed}' is not an item for ${slot}.`);
+  if (
+    isNonLobbyBare(bareCheck) ||
+    hasPhMarker(trimmed) ||
+    evaluatePurgeCandidate({ id: bareCheck, templateId: trimmed, name: trimmed, categoryHint: 'br' }).purged
+  ) {
+    throw badRequest(`'${trimmed}' is not an eligible released item for ${slot}.`);
   }
   const expectedPrefix = SLOT_META[slot].prefix;
   if (!hasSpace && trimmed.includes(':')) {
