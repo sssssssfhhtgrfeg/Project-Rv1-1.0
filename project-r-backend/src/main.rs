@@ -665,10 +665,10 @@ async fn projectr_account_fngg_link(
     } else {
         vault
     };
-    let Some(allowlist) = fngg::load_fngg_shop_allowlist() else {
+    let Some(allowlist) = fngg::load_fngg_export_allowlist() else {
         return api_error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "Cosmetic shop index is not available yet.",
+            "Cosmetic catalog index is not available yet.",
         );
     };
     let item_map = state.fngg.item_map().await;

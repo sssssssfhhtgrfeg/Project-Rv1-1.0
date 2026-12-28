@@ -81,23 +81,24 @@ Fortnite.gg export.
 
 ## Fortnite.gg link
 
-The Fortnite.gg export includes only officially released cosmetics that hit
-the Item Shop at least once (`shopDays > 0`). It also drops placeholder shop
-entries: 16 generic "Banner" banners, 18 Recruit defaults, 14 Prime defaults,
-6 "Blank" vehicle parts and 2 `Set_01_*` entries. The four Ranker umbrella
-variants stay excluded.
+The Fortnite.gg export includes every officially released cosmetic
+(`isReleased`), including Battle Pass, quest, exclusive and other never-shop
+items. It drops placeholder entries: 16 generic "Banner" banners, 18 Recruit
+defaults, 14 Prime defaults, 6 "Blank" vehicle parts and 2 `Set_01_*` entries.
+The four Ranker umbrella variants stay excluded.
 
 | Field | Value |
 |---|---:|
-| Exported cosmetic items | 10,620 |
+| Released catalog entries | 25,404 |
+| Released and non-placeholder items | 25,348 |
+| Exported cosmetic items (unique Fortnite.gg ids) | 20,942 |
 | Fortnite.gg bundles added | 1,914 |
-| Total ids in the link | 12,534 |
-| Eligible shop items without a Fortnite.gg id | 2 |
+| Total ids in the link | 22,856 |
+| Released non-placeholder items without a Fortnite.gg id | 1,865 |
 
-Excluded from the link: 827 unreleased entries, 9,403 released items that
-never hit the Item Shop (Battle Pass, quests, exclusives, defaults), 5,323
-entries that are not sold directly (LEGO styles, Fall Guys beans, banner
-catalog) and the placeholder shop entries listed above.
+Excluded from the link: 827 unreleased entries, the 56 placeholder entries
+listed above and 1,865 items without a Fortnite.gg id. LEGO styles share the
+Fortnite.gg id of their base outfit, so they do not add new ids.
 
 Bundles are added from the Fortnite.gg item map keys (keys containing
 `bundle`, starting with `pack_` or ending with `pack`, such as

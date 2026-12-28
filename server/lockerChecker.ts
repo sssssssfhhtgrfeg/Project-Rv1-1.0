@@ -1144,12 +1144,12 @@ const PLACEHOLDER_SHOP_NAMES = new Set([
 
 /**
  * True when a catalog entry can appear in the Fortnite.gg locker export:
- * Fortnite officially released it, it hit the Item Shop at least once
- * (`shopDays > 0`), and its name/id is not a TBD/placeholder/default entry.
+ * Fortnite officially released it (`isReleased`) and its name/id is not a
+ * TBD/placeholder/default entry. Released items that never hit the Item Shop
+ * (Battle Pass, quests, exclusives, ...) stay in the export.
  */
-export function isShopReleasedCosmetic(meta: CosmeticMetadata): boolean {
+export function isFortniteGgExportableCosmetic(meta: CosmeticMetadata): boolean {
   if (!meta.isReleased) return false;
-  if (typeof meta.shopDays !== 'number' || meta.shopDays <= 0) return false;
   const name = (meta.name || '').trim();
   const lower = name.toLowerCase();
   const idLower = (meta.id || '').trim().toLowerCase();

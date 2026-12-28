@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isShopReleasedCosmetic, type CosmeticMetadata } from './lockerChecker.ts';
+import { isFortniteGgExportableCosmetic, type CosmeticMetadata } from './lockerChecker.ts';
 import {
   ATHENA_CREATED_MILESTONE_ISO,
   buildFnggLinkForAccount,
@@ -104,7 +104,7 @@ test('fngg bundle keys cover packs and bundles but not cosmetic items', () => {
   }
 });
 
-test('fortnite.gg export keeps only released shop items and drops placeholders', () => {
+test('fortnite.gg export keeps released items and drops placeholders', () => {
   const base: CosmeticMetadata = {
     id: 'cid_028_athena_commando_f',
     templateId: 'AthenaCharacter:CID_028_Athena_Commando_F',
@@ -126,16 +126,17 @@ test('fortnite.gg export keeps only released shop items and drops placeholders',
     lastShopDate: '2026-12-01T00:00:00Z',
   };
   const make = (patch: Partial<CosmeticMetadata>) => ({ ...base, ...patch });
-  assert.equal(isShopReleasedCosmetic(base), true);
-  assert.equal(isShopReleasedCosmetic(make({ shopDays: 0 })), false);
-  assert.equal(isShopReleasedCosmetic(make({ isReleased: false })), false);
-  assert.equal(isShopReleasedCosmetic(make({ name: 'Recruit', id: 'cid_556_athena_commando_f_rebirthdefaulta' })), false);
-  assert.equal(isShopReleasedCosmetic(make({ name: 'Blank', id: 'carskin_mapledefaulta', backendType: 'VehicleCosmetics_Skin', shopDays: 10 })), false);
-  assert.equal(isShopReleasedCosmetic(make({ name: 'Banner', id: 'bannertoken_075_s20_journeymmentor', backendType: 'BannerToken', shopDays: 4 })), false);
-  assert.equal(isShopReleasedCosmetic(make({ name: 'Set_01_OA', id: 'cid_636_athena_commando_m_galileogondola_78mfz' })), false);
-  assert.equal(isShopReleasedCosmetic(make({ name: 'Recon Raider', id: 'cid_a_272_athena_commando_f_prime' })), false);
-  assert.equal(isShopReleasedCosmetic(make({ name: 'TBD', shopDays: 5 })), false);
-  assert.equal(isShopReleasedCosmetic(make({ name: 'Heavy Elite Legionnaire', id: 'character_echonyx', shopDays: 10 })), true);
-  assert.equal(isShopReleasedCosmetic(make({ name: "Let's Go Back", id: 'eid_mannequin', backendType: 'AthenaDance', shopDays: 3 })), true);
-  assert.equal(isShopReleasedCosmetic(make({ name: 'Test of Will', shopDays: 3 })), true);
+  assert.equal(isFortniteGgExportableCosmetic(base), true);
+  assert.equal(isFortniteGgExportableCosmetic(make({ shopDays: 0, name: 'Drift', id: 'cid_161_athena_commando_m_drift' })), true);
+  assert.equal(isFortniteGgExportableCosmetic(make({ shopDays: undefined, id: 'jido_character_accentwall' })), true);
+  assert.equal(isFortniteGgExportableCosmetic(make({ isReleased: false })), false);
+  assert.equal(isFortniteGgExportableCosmetic(make({ name: 'Recruit', id: 'cid_556_athena_commando_f_rebirthdefaulta' })), false);
+  assert.equal(isFortniteGgExportableCosmetic(make({ name: 'Blank', id: 'carskin_mapledefaulta', backendType: 'VehicleCosmetics_Skin', shopDays: 10 })), false);
+  assert.equal(isFortniteGgExportableCosmetic(make({ name: 'Banner', id: 'bannertoken_075_s20_journeymmentor', backendType: 'BannerToken', shopDays: 4 })), false);
+  assert.equal(isFortniteGgExportableCosmetic(make({ name: 'Set_01_OA', id: 'cid_636_athena_commando_m_galileogondola_78mfz' })), false);
+  assert.equal(isFortniteGgExportableCosmetic(make({ name: 'Recon Raider', id: 'cid_a_272_athena_commando_f_prime' })), false);
+  assert.equal(isFortniteGgExportableCosmetic(make({ name: 'TBD', shopDays: 5 })), false);
+  assert.equal(isFortniteGgExportableCosmetic(make({ name: 'Heavy Elite Legionnaire', id: 'character_echonyx', shopDays: 10 })), true);
+  assert.equal(isFortniteGgExportableCosmetic(make({ name: "Let's Go Back", id: 'eid_mannequin', backendType: 'AthenaDance', shopDays: 3 })), true);
+  assert.equal(isFortniteGgExportableCosmetic(make({ name: 'Test of Will', shopDays: 3 })), true);
 });

@@ -840,17 +840,9 @@ fn is_placeholder_cosmetic_id(id: &str) -> bool {
         || id == "cid_defaultoutfit"
 }
 
-/// Mirrors `isShopReleasedCosmetic` in `server/lockerChecker.ts`.
-fn is_shop_released_meta_value(id_key: &str, value: &Value) -> bool {
+/// Mirrors `isFortniteGgExportableCosmetic` in `server/lockerChecker.ts`.
+fn is_fngg_exportable_meta_value(id_key: &str, value: &Value) -> bool {
     if value.get("isReleased").and_then(Value::as_bool) != Some(true) {
-        return false;
-    }
-    if value
-        .get("shopDays")
-        .and_then(Value::as_u64)
-        .unwrap_or(0)
-        == 0
-    {
         return false;
     }
     let id = value
@@ -895,9 +887,9 @@ fn is_shop_released_meta_value(id_key: &str, value: &Value) -> bool {
     !is_placeholder_cosmetic_id(&id)
 }
 
-/// Bare lowercase ids of official shop-released cosmetics from the portal
-/// metadata index. Returns `None` when the index is missing or empty.
-pub fn load_fngg_shop_allowlist() -> Option<HashSet<String>> {
+/// Bare lowercase ids of officially released, non-placeholder cosmetics from
+/// the portal metadata index. Returns `None` when the index is missing or empty.
+pub fn load_fngg_export_allowlist() -> Option<HashSet<String>> {
     let path = std::env::var("PROJECTR_COSMETIC_META_INDEX")
         .ok()
         .map(|p| p.trim().to_string())
@@ -908,7 +900,7 @@ pub fn load_fngg_shop_allowlist() -> Option<HashSet<String>> {
     let items = root.get("itemsById")?.as_object()?;
     let mut allow = HashSet::new();
     for (key, value) in items {
-        if is_shop_released_meta_value(key, value) {
+        if is_fngg_exportable_meta_value(key, value) {
             allow.insert(key.trim().to_ascii_lowercase());
         }
     }
@@ -1073,7 +1065,7 @@ pub fn build_fngg_link(
                 .unwrap_or("")
                 .trim()
                 .to_ascii_lowercase();
-            // Fortnite.gg shows only officially released items that hit the Item Shop.
+            // Fortnite.gg shows officially released items, except TBD/placeholder entries.
             if !allowlist.contains(&bare) {
                 continue;
             }
@@ -1355,10 +1347,15 @@ mod tests {
         });
 
         assert_eq!(merge_portal_athena_json(&mut vault, &athena_json), 3);
-        // Drift never hit the Item Shop, so the allowlist leaves it out.
-        let allow = allowlist(&["cid_028_athena_commando_f", "eid_takethel"]);
+        // Drift never hit the Item Shop, but it is officially released, so it stays.
+        let allow = allowlist(&[
+            "cid_028_athena_commando_f",
+            "eid_takethel",
+            "cid_161_athena_commando_m_drift",
+            "cid_999_custom_unmapped",
+        ]);
         let export = build_fngg_link(&vault, &bundled_items_map(), &allow).unwrap();
-        assert_eq!(export.exported_count, 2);
+        assert_eq!(export.exported_count, 3);
         assert_eq!(export.unmapped_count, 0);
         assert_eq!(export.total_owned, 3);
         let decoded = decode_fngg_payload(
@@ -1368,7 +1365,7 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(decoded.item_ids, vec![899, 4032]);
+        assert_eq!(decoded.item_ids, vec![766, 899, 4032]);
     }
 
     #[test]
@@ -1504,31 +1501,31 @@ mod tests {
     }
 
     #[test]
-    fn fngg_shop_metadata_filter_keeps_shop_items_and_drops_placeholders() {
+    fn fngg_export_metadata_filter_keeps_released_items_and_drops_placeholders() {
         let item = |id: &str, name: &str, days: u64, released: bool| {
             json!({"id": id, "name": name, "isReleased": released, "shopDays": days})
         };
-        assert!(is_shop_released_meta_value(
+        assert!(is_fngg_exportable_meta_value(
             "cid_028_athena_commando_f",
             &item("CID_028_Athena_Commando_F", "Renegade Raider", 84, true)
         ));
-        assert!(is_shop_released_meta_value(
+        assert!(is_fngg_exportable_meta_value(
             "character_echonyx",
             &item("Character_EchoNyx", "Heavy Elite Legionnaire", 10, true)
         ));
-        assert!(is_shop_released_meta_value(
+        assert!(is_fngg_exportable_meta_value(
             "eid_mannequin",
             &item("EID_Mannequin", "Let's Go Back", 3, true)
         ));
-        assert!(is_shop_released_meta_value(
+        assert!(is_fngg_exportable_meta_value(
             "eid_testofwill",
             &item("EID_TestOfWill", "Test of Will", 3, true)
         ));
-        assert!(!is_shop_released_meta_value(
+        assert!(is_fngg_exportable_meta_value(
             "cid_161_athena_commando_m_drift",
             &item("CID_161_Athena_Commando_M_Drift", "Drift", 0, true)
         ));
-        assert!(!is_shop_released_meta_value(
+        assert!(!is_fngg_exportable_meta_value(
             "cid_556_athena_commando_f_rebirthdefaulta",
             &item(
                 "CID_556_Athena_Commando_F_RebirthDefaultA",
@@ -1537,15 +1534,15 @@ mod tests {
                 true
             )
         ));
-        assert!(!is_shop_released_meta_value(
+        assert!(!is_fngg_exportable_meta_value(
             "bannertoken_075_s20_journeymmentor",
             &item("BannerToken_075_S20_JourneyMentor", "Banner", 4, true)
         ));
-        assert!(!is_shop_released_meta_value(
+        assert!(!is_fngg_exportable_meta_value(
             "carskin_mapledefaulta",
             &item("CarSkin_MapleDefaultA", "Blank", 10, true)
         ));
-        assert!(!is_shop_released_meta_value(
+        assert!(!is_fngg_exportable_meta_value(
             "cid_636_athena_commando_m_galileogondola_78mfz",
             &item(
                 "CID_636_Athena_Commando_M_GalileoGondola_78MFZ",
@@ -1554,15 +1551,15 @@ mod tests {
                 true
             )
         ));
-        assert!(!is_shop_released_meta_value(
+        assert!(!is_fngg_exportable_meta_value(
             "cid_a_272_athena_commando_f_prime",
             &item("CID_A_272_Athena_Commando_F_Prime", "Recon Raider", 1, true)
         ));
-        assert!(!is_shop_released_meta_value(
+        assert!(!is_fngg_exportable_meta_value(
             "x_tbd",
             &item("X_TBD", "TBD", 5, true)
         ));
-        assert!(!is_shop_released_meta_value(
+        assert!(!is_fngg_exportable_meta_value(
             "x_unreleased",
             &item("X_Unreleased", "Some Outfit", 5, false)
         ));
