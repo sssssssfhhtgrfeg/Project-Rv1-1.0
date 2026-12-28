@@ -1126,6 +1126,52 @@ function isCosmeticReleased(
   return hasAdded || hasIntro || section !== 'lego' ? true : Boolean(raw.cosmeticId);
 }
 
+const PLACEHOLDER_SHOP_NAMES = new Set([
+  'tbd',
+  'placeholder',
+  'null',
+  'none',
+  'npc',
+  'test',
+  'unnamed',
+  'unknown',
+  'banner',
+  'blank',
+  'default',
+  'default outfit',
+  'recruit',
+]);
+
+/**
+ * True when a catalog entry can appear in the Fortnite.gg locker export:
+ * Fortnite officially released it, it hit the Item Shop at least once
+ * (`shopDays > 0`), and its name/id is not a TBD/placeholder/default entry.
+ */
+export function isShopReleasedCosmetic(meta: CosmeticMetadata): boolean {
+  if (!meta.isReleased) return false;
+  if (typeof meta.shopDays !== 'number' || meta.shopDays <= 0) return false;
+  const name = (meta.name || '').trim();
+  const lower = name.toLowerCase();
+  const idLower = (meta.id || '').trim().toLowerCase();
+  if (!lower || !idLower || lower === idLower) return false;
+  if (PLACEHOLDER_SHOP_NAMES.has(lower) || /^recruit\s*\(/.test(lower)) return false;
+  if (/^set_\d+_[a-z]{2}$/.test(lower)) return false;
+  if (/(^|[^a-z])(tbd|placeholder|unreleased)([^a-z]|$)/.test(lower)) return false;
+  // Default Recruit / mannequin outfits and Prime default skins.
+  if (/^cid_(00[1-8]|55[6-9]|56[0-3]|87[3-9]|88[0-2])_/.test(idLower)) return false;
+  if (
+    idLower.includes('rebirthdefault') ||
+    idLower.startsWith('cid_creative_mannequin_') ||
+    idLower.startsWith('cid_mannequin_') ||
+    idLower.startsWith('cid_recruit_') ||
+    idLower === 'cid_defaultoutfit' ||
+    /^cid_a_2(7[2-9]|8[0-5])_athena_commando_/.test(idLower)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 const SEASON_DATE_RANGES: Array<[string, number]> = [
   ['2026-06-01', 41],
   ['2026-03-19', 40],

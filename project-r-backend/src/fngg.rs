@@ -25,7 +25,7 @@ use flate2::Compression;
 use project_r_shared::{AccountVault, McpItem, McpProfile, McpProfileId};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -40,6 +40,8 @@ pub const COMMON_CORE_CREATED_MILESTONE_ISO: &str = "2017-07-25T00:00:00.000Z";
 
 pub const FORTNITE_GG_ITEMS_API_URL: &str = "https://fortnite.gg/api/items.json";
 pub const FORTNITE_GG_ITEMS_CACHE_PATH: &str = "./data/cache/fngg_items.json";
+/// Portal cosmetic metadata index (contains `isReleased` and Item Shop `shopDays`).
+pub const FNGG_META_INDEX_PATH: &str = "./cache/cosmetics/metadata_index.json";
 /// Portal-generated locker profile (`portal_vault` -> `syncVaultAthenaFile()`).
 /// In Unlock All this holds every released cosmetic (unreleased excluded).
 pub const PORTAL_ATHENA_JSON_PATH: &str = "ProjectR_Data/athena.json";
@@ -789,6 +791,134 @@ fn is_fortnite_gg_bundle_key(raw_key: &str) -> bool {
     true
 }
 
+fn is_placeholder_set_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("set_") else {
+        return false;
+    };
+    let Some((num, suffix)) = rest.split_once('_') else {
+        return false;
+    };
+    !num.is_empty()
+        && num.bytes().all(|b| b.is_ascii_digit())
+        && suffix.len() == 2
+        && suffix.bytes().all(|b| b.is_ascii_alphabetic())
+}
+
+fn has_word(name: &str, word: &str) -> bool {
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|token| token == word)
+}
+
+fn is_placeholder_cosmetic_id(id: &str) -> bool {
+    if let Some(rest) = id.strip_prefix("cid_") {
+        if let Some((num, _)) = rest.split_once('_') {
+            if num.len() == 3 {
+                if let Ok(n) = num.parse::<u32>() {
+                    if (1..=8).contains(&n)
+                        || (556..=563).contains(&n)
+                        || (873..=882).contains(&n)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(rest) = id.strip_prefix("cid_a_2") {
+        let bytes = rest.as_bytes();
+        if bytes.len() > 2 && bytes[0].is_ascii_digit() && bytes[1].is_ascii_digit() {
+            let n = u32::from(bytes[0] - b'0') * 10 + u32::from(bytes[1] - b'0');
+            if (72..=85).contains(&n) && rest[2..].starts_with("_athena_commando_") {
+                return true;
+            }
+        }
+    }
+    id.contains("rebirthdefault")
+        || id.starts_with("cid_creative_mannequin_")
+        || id.starts_with("cid_mannequin_")
+        || id.starts_with("cid_recruit_")
+        || id == "cid_defaultoutfit"
+}
+
+/// Mirrors `isShopReleasedCosmetic` in `server/lockerChecker.ts`.
+fn is_shop_released_meta_value(id_key: &str, value: &Value) -> bool {
+    if value.get("isReleased").and_then(Value::as_bool) != Some(true) {
+        return false;
+    }
+    if value
+        .get("shopDays")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        == 0
+    {
+        return false;
+    }
+    let id = value
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or(id_key)
+        .trim()
+        .to_ascii_lowercase();
+    let name = value
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if name.is_empty() || name == id {
+        return false;
+    }
+    const EXACT: &[&str] = &[
+        "tbd",
+        "placeholder",
+        "null",
+        "none",
+        "npc",
+        "test",
+        "unnamed",
+        "unknown",
+        "banner",
+        "blank",
+        "default",
+        "default outfit",
+        "recruit",
+    ];
+    if EXACT.contains(&name.as_str())
+        || name.starts_with("recruit (")
+        || is_placeholder_set_name(&name)
+        || ["tbd", "placeholder", "unreleased"]
+            .iter()
+            .any(|word| has_word(&name, word))
+    {
+        return false;
+    }
+    !is_placeholder_cosmetic_id(&id)
+}
+
+/// Bare lowercase ids of official shop-released cosmetics from the portal
+/// metadata index. Returns `None` when the index is missing or empty.
+pub fn load_fngg_shop_allowlist() -> Option<HashSet<String>> {
+    let path = std::env::var("PROJECTR_COSMETIC_META_INDEX")
+        .ok()
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| FNGG_META_INDEX_PATH.to_string());
+    let raw = fs::read_to_string(path).ok()?;
+    let root: Value = serde_json::from_str(&raw).ok()?;
+    let items = root.get("itemsById")?.as_object()?;
+    let mut allow = HashSet::new();
+    for (key, value) in items {
+        if is_shop_released_meta_value(key, value) {
+            allow.insert(key.trim().to_ascii_lowercase());
+        }
+    }
+    if allow.is_empty() {
+        None
+    } else {
+        Some(allow)
+    }
+}
+
 fn is_common_core_export_candidate(template_id: &str, prefix: &str) -> bool {
     if ATHENA_EXPORT_PREFIXES.contains(&prefix) || COMMON_CORE_TOKEN_PREFIXES.contains(&prefix) {
         return true;
@@ -912,7 +1042,11 @@ pub fn merged_vault_with_portal_locker(vault: &AccountVault) -> AccountVault {
 }
 
 /// Build the full Fortnite.gg locker export (URL + counts + metadata).
-pub fn build_fngg_link(vault: &AccountVault, map: &FnggItemMap) -> Result<FnggLockerExport, String> {
+pub fn build_fngg_link(
+    vault: &AccountVault,
+    map: &FnggItemMap,
+    allowlist: &HashSet<String>,
+) -> Result<FnggLockerExport, String> {
     let mut exported_ids: BTreeSet<u64> = BTreeSet::new();
     let mut unmapped = 0usize;
     let mut total_owned = 0usize;
@@ -932,6 +1066,17 @@ pub fn build_fngg_link(vault: &AccountVault, map: &FnggItemMap) -> Result<FnggLo
                 continue;
             }
             total_owned += 1;
+            let bare = item
+                .template_id
+                .split(':')
+                .last()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            // Fortnite.gg shows only officially released items that hit the Item Shop.
+            if !allowlist.contains(&bare) {
+                continue;
+            }
             match lookup_fngg_numeric_id(map, &item.template_id) {
                 Some(id) => {
                     exported_ids.insert(id);
@@ -956,6 +1101,16 @@ pub fn build_fngg_link(vault: &AccountVault, map: &FnggItemMap) -> Result<FnggLo
                 continue;
             }
             total_owned += 1;
+            let bare = item
+                .template_id
+                .split(':')
+                .last()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            if !allowlist.contains(&bare) {
+                continue;
+            }
             match lookup_fngg_numeric_id(map, &item.template_id) {
                 Some(id) => {
                     exported_ids.insert(id);
@@ -1028,6 +1183,10 @@ pub fn build_fngg_link(vault: &AccountVault, map: &FnggItemMap) -> Result<FnggLo
 mod tests {
     use super::*;
     use project_r_shared::ProgressionMode;
+
+    fn allowlist(ids: &[&str]) -> HashSet<String> {
+        ids.iter().map(|id| id.to_ascii_lowercase()).collect()
+    }
 
     fn progression_vault() -> AccountVault {
         crate::catalog::build_default_vault(
@@ -1130,7 +1289,13 @@ mod tests {
         add_athena_item(&mut vault, "AthenaCharacter:CID_999_Custom_Unmapped");
 
         let map = bundled_items_map();
-        let export = build_fngg_link(&vault, &map).unwrap();
+        let allow = allowlist(&[
+            "cid_694_athena_commando_m_catburglar",
+            "cid_028_athena_commando_f",
+            "eid_takethel",
+            "cid_999_custom_unmapped",
+        ]);
+        let export = build_fngg_link(&vault, &map, &allow).unwrap();
 
         assert!(export.url.starts_with("https://fortnite.gg/"));
         assert_eq!(export.created, "2017-09-12T00:00:00.000Z");
@@ -1169,13 +1334,18 @@ mod tests {
                 "profile": {
                     "profileId": "athena",
                     "items": {
-                        "AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider": {
-                            "templateId": "AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider",
+                        "AthenaCharacter:CID_028_Athena_Commando_F": {
+                            "templateId": "AthenaCharacter:CID_028_Athena_Commando_F",
                             "attributes": {},
                             "quantity": 1
                         },
                         "AthenaDance:EID_TakeTheL": {
                             "templateId": "AthenaDance:EID_TakeTheL",
+                            "attributes": {},
+                            "quantity": 1
+                        },
+                        "AthenaCharacter:CID_161_Athena_Commando_M_Drift": {
+                            "templateId": "AthenaCharacter:CID_161_Athena_Commando_M_Drift",
                             "attributes": {},
                             "quantity": 1
                         }
@@ -1184,8 +1354,13 @@ mod tests {
             }]
         });
 
-        assert_eq!(merge_portal_athena_json(&mut vault, &athena_json), 2);
-        let export = build_fngg_link(&vault, &bundled_items_map()).unwrap();
+        assert_eq!(merge_portal_athena_json(&mut vault, &athena_json), 3);
+        // Drift never hit the Item Shop, so the allowlist leaves it out.
+        let allow = allowlist(&["cid_028_athena_commando_f", "eid_takethel"]);
+        let export = build_fngg_link(&vault, &bundled_items_map(), &allow).unwrap();
+        assert_eq!(export.exported_count, 2);
+        assert_eq!(export.unmapped_count, 0);
+        assert_eq!(export.total_owned, 3);
         let decoded = decode_fngg_payload(
             export
                 .url
@@ -1193,8 +1368,7 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert!(decoded.item_ids.contains(&899));
-        assert!(decoded.item_ids.contains(&4032));
+        assert_eq!(decoded.item_ids, vec![899, 4032]);
     }
 
     #[test]
@@ -1219,7 +1393,16 @@ mod tests {
         .map(|(key, value)| (key.to_string(), value.to_string()))
         .collect();
 
-        let export = build_fngg_link(&vault, &map).unwrap();
+        let allow = allowlist(&[
+            "id_skin_octane",
+            "sid_flake",
+            "jido_character_accentwall",
+            "brs12_braziltoucan",
+            "companion_louis",
+            "bean_60shippiea",
+            "cid_999_custom_unmapped",
+        ]);
+        let export = build_fngg_link(&vault, &map, &allow).unwrap();
         assert_eq!(export.exported_count, 5);
         assert_eq!(export.unmapped_count, 2);
         assert_eq!(export.total_owned, 7);
@@ -1255,7 +1438,15 @@ mod tests {
         .map(|(key, value)| (key.to_string(), value.to_string()))
         .collect();
 
-        let export = build_fngg_link(&vault, &map).unwrap();
+        let allow = allowlist(&[
+            "umbrella_bronze",
+            "umbrella_silver",
+            "umbrella_gold",
+            "umbrella_platinum",
+            "solo_umbrella",
+            "defaultglider",
+        ]);
+        let export = build_fngg_link(&vault, &map, &allow).unwrap();
         assert_eq!(export.exported_count, 2);
         assert_eq!(export.unmapped_count, 0);
         assert_eq!(export.total_owned, 2);
@@ -1291,7 +1482,11 @@ mod tests {
         .map(|(key, value)| (key.to_string(), value.to_string()))
         .collect();
 
-        let export = build_fngg_link(&vault, &map).unwrap();
+        let allow = allowlist(&[
+            "cid_694_athena_commando_m_catburglar",
+            "backpack_pinetrimpack",
+        ]);
+        let export = build_fngg_link(&vault, &map, &allow).unwrap();
         assert_eq!(export.exported_count, 2);
         assert_eq!(export.bundle_count, 5);
         assert_eq!(export.total_owned, 2);
@@ -1306,6 +1501,71 @@ mod tests {
             decoded.item_ids,
             vec![261, 7530, 7578, 9203, 15225, 19977, 20479]
         );
+    }
+
+    #[test]
+    fn fngg_shop_metadata_filter_keeps_shop_items_and_drops_placeholders() {
+        let item = |id: &str, name: &str, days: u64, released: bool| {
+            json!({"id": id, "name": name, "isReleased": released, "shopDays": days})
+        };
+        assert!(is_shop_released_meta_value(
+            "cid_028_athena_commando_f",
+            &item("CID_028_Athena_Commando_F", "Renegade Raider", 84, true)
+        ));
+        assert!(is_shop_released_meta_value(
+            "character_echonyx",
+            &item("Character_EchoNyx", "Heavy Elite Legionnaire", 10, true)
+        ));
+        assert!(is_shop_released_meta_value(
+            "eid_mannequin",
+            &item("EID_Mannequin", "Let's Go Back", 3, true)
+        ));
+        assert!(is_shop_released_meta_value(
+            "eid_testofwill",
+            &item("EID_TestOfWill", "Test of Will", 3, true)
+        ));
+        assert!(!is_shop_released_meta_value(
+            "cid_161_athena_commando_m_drift",
+            &item("CID_161_Athena_Commando_M_Drift", "Drift", 0, true)
+        ));
+        assert!(!is_shop_released_meta_value(
+            "cid_556_athena_commando_f_rebirthdefaulta",
+            &item(
+                "CID_556_Athena_Commando_F_RebirthDefaultA",
+                "Recruit",
+                1,
+                true
+            )
+        ));
+        assert!(!is_shop_released_meta_value(
+            "bannertoken_075_s20_journeymmentor",
+            &item("BannerToken_075_S20_JourneyMentor", "Banner", 4, true)
+        ));
+        assert!(!is_shop_released_meta_value(
+            "carskin_mapledefaulta",
+            &item("CarSkin_MapleDefaultA", "Blank", 10, true)
+        ));
+        assert!(!is_shop_released_meta_value(
+            "cid_636_athena_commando_m_galileogondola_78mfz",
+            &item(
+                "CID_636_Athena_Commando_M_GalileoGondola_78MFZ",
+                "Set_01_OA",
+                1,
+                true
+            )
+        ));
+        assert!(!is_shop_released_meta_value(
+            "cid_a_272_athena_commando_f_prime",
+            &item("CID_A_272_Athena_Commando_F_Prime", "Recon Raider", 1, true)
+        ));
+        assert!(!is_shop_released_meta_value(
+            "x_tbd",
+            &item("X_TBD", "TBD", 5, true)
+        ));
+        assert!(!is_shop_released_meta_value(
+            "x_unreleased",
+            &item("X_Unreleased", "Some Outfit", 5, false)
+        ));
     }
 
     #[test]

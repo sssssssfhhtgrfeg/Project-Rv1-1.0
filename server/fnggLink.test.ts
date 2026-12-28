@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { isShopReleasedCosmetic, type CosmeticMetadata } from './lockerChecker.ts';
 import {
   ATHENA_CREATED_MILESTONE_ISO,
   buildFnggLinkForAccount,
@@ -32,7 +33,8 @@ test('built-in fngg exporter builds a Fortnite.gg link for the local portal lock
   assert.equal(result.body.ok, true);
   assert.ok(result.body.url.startsWith(FORTNITE_GG_LOCKER_URL_PREFIX));
   assert.equal(result.body.created, ATHENA_CREATED_MILESTONE_ISO);
-  assert.ok(result.body.exportedCount > 0);
+  assert.ok(result.body.exportedCount > 5000);
+  assert.ok(result.body.exportedCount < result.body.totalOwned);
   assert.ok(result.body.bundleCount > 0);
   const decoded = decodeFnggPayload(result.body.url.slice(FORTNITE_GG_LOCKER_URL_PREFIX.length));
   const [created, vb, al, lw, bl] = decoded.split(',');
@@ -42,6 +44,11 @@ test('built-in fngg exporter builds a Fortnite.gg link for the local portal lock
   assert.match(lw, /^lw=\d+$/);
   assert.match(bl, /^bl=\d+$/);
   assert.ok(decoded.includes('nm='));
+  const flattened = decoded
+    .split(',')
+    .slice(6)
+    .map((token) => Number(token));
+  assert.equal(flattened.length, result.body.exportedCount + result.body.bundleCount);
 
   const unknown = await buildFnggLinkForAccount('SomeUnknownAccount');
   assert.equal(unknown.status, 404);
@@ -95,4 +102,40 @@ test('fngg bundle keys cover packs and bundles but not cosmetic items', () => {
   ]) {
     assert.equal(isFortniteGgBundleKey(key), false, `${key} should not be a bundle`);
   }
+});
+
+test('fortnite.gg export keeps only released shop items and drops placeholders', () => {
+  const base: CosmeticMetadata = {
+    id: 'cid_028_athena_commando_f',
+    templateId: 'AthenaCharacter:CID_028_Athena_Commando_F',
+    name: 'Renegade Raider',
+    backendType: 'AthenaCharacter',
+    category: 'Outfits',
+    rarity: 'legendary',
+    series: null,
+    iconUrl: null,
+    fallbackIconUrl: null,
+    seasonNum: 1,
+    introductionText: 'Season 1',
+    priceVbucks: 1200,
+    styleCount: 0,
+    exclusive: true,
+    ogReason: null,
+    isReleased: true,
+    shopDays: 84,
+    lastShopDate: '2026-12-01T00:00:00Z',
+  };
+  const make = (patch: Partial<CosmeticMetadata>) => ({ ...base, ...patch });
+  assert.equal(isShopReleasedCosmetic(base), true);
+  assert.equal(isShopReleasedCosmetic(make({ shopDays: 0 })), false);
+  assert.equal(isShopReleasedCosmetic(make({ isReleased: false })), false);
+  assert.equal(isShopReleasedCosmetic(make({ name: 'Recruit', id: 'cid_556_athena_commando_f_rebirthdefaulta' })), false);
+  assert.equal(isShopReleasedCosmetic(make({ name: 'Blank', id: 'carskin_mapledefaulta', backendType: 'VehicleCosmetics_Skin', shopDays: 10 })), false);
+  assert.equal(isShopReleasedCosmetic(make({ name: 'Banner', id: 'bannertoken_075_s20_journeymmentor', backendType: 'BannerToken', shopDays: 4 })), false);
+  assert.equal(isShopReleasedCosmetic(make({ name: 'Set_01_OA', id: 'cid_636_athena_commando_m_galileogondola_78mfz' })), false);
+  assert.equal(isShopReleasedCosmetic(make({ name: 'Recon Raider', id: 'cid_a_272_athena_commando_f_prime' })), false);
+  assert.equal(isShopReleasedCosmetic(make({ name: 'TBD', shopDays: 5 })), false);
+  assert.equal(isShopReleasedCosmetic(make({ name: 'Heavy Elite Legionnaire', id: 'character_echonyx', shopDays: 10 })), true);
+  assert.equal(isShopReleasedCosmetic(make({ name: "Let's Go Back", id: 'eid_mannequin', backendType: 'AthenaDance', shopDays: 3 })), true);
+  assert.equal(isShopReleasedCosmetic(make({ name: 'Test of Will', shopDays: 3 })), true);
 });

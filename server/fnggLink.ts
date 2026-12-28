@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { getFortniteGgItemsMap, LEGACY_ID_ALIASES } from './fortniteAssets.ts';
-import { buildVaultAthenaProfile, getCosmeticIndex } from './lockerChecker.ts';
+import { buildVaultAthenaProfile, getCosmeticIndex, isShopReleasedCosmetic } from './lockerChecker.ts';
 import { getVault } from './vaultStore.ts';
 
 /**
@@ -263,6 +263,10 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
     if (seenTemplates.has(key)) return;
     seenTemplates.add(key);
     totalOwned += 1;
+    // Fortnite.gg shows only officially released items that hit the Item Shop.
+    const bare = (templateId.split(':').pop() || '').trim().toLowerCase();
+    const meta = index.itemsById[bare];
+    if (!meta || !isShopReleasedCosmetic(meta)) return;
     const numericId = lookupFnggItemId(map, templateId);
     if (numericId !== null) exportedIds.add(numericId);
     else unmapped += 1;
