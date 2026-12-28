@@ -8,6 +8,8 @@ import {
   encodeFnggPayload,
   FORTNITE_GG_LOCKER_URL_PREFIX,
   isExcludedFnggTemplate,
+  isFnggUnreleasedBundleKey,
+  isFnggUnreleasedItemId,
   isFortniteGgBundleKey,
   lookupFnggItemId,
 } from './fnggLink.ts';
@@ -49,6 +51,18 @@ test('built-in fngg exporter builds a Fortnite.gg link for the local portal lock
     .slice(6)
     .map((token) => Number(token));
   assert.equal(flattened.length, result.body.exportedCount + result.body.bundleCount);
+  // Swept unreleased items and bundles stay out of the link.
+  const ids = new Set<number>();
+  let running = 0;
+  for (const token of flattened) {
+    running += token;
+    ids.add(running);
+  }
+  for (const excluded of [25375, 25502, 25685, 20048, 23552]) {
+    assert.equal(ids.has(excluded), false, `${excluded} is unreleased and must not be exported`);
+  }
+  // Released items that share an id with an old unreleased alias stay in.
+  assert.equal(ids.has(9902), true);
 
   const unknown = await buildFnggLinkForAccount('SomeUnknownAccount');
   assert.equal(unknown.status, 404);
@@ -102,6 +116,17 @@ test('fngg bundle keys cover packs and bundles but not cosmetic items', () => {
   ]) {
     assert.equal(isFortniteGgBundleKey(key), false, `${key} should not be a bundle`);
   }
+});
+
+test('swept unreleased list drops unreleased items and bundles but keeps aliases', () => {
+  assert.equal(isFnggUnreleasedItemId('Backpack_BlankSlate'), true);
+  assert.equal(isFnggUnreleasedItemId('CarBody_Grain'), true);
+  assert.equal(isFnggUnreleasedItemId('JBPID_WiRS_Decor_Floor_M_Chessboard_01'), true);
+  assert.equal(isFnggUnreleasedItemId('JBPID_AA_Brown'), false);
+  assert.equal(isFnggUnreleasedItemId('Backpack_HawtChamp'), false);
+  assert.equal(isFnggUnreleasedItemId('CID_694_Athena_Commando_M_CatBurglar'), false);
+  assert.equal(isFnggUnreleasedBundleKey('bananasplit_bundle'), true);
+  assert.equal(isFnggUnreleasedBundleKey('darkminionbundle'), false);
 });
 
 test('fortnite.gg export keeps released items and drops placeholders', () => {

@@ -85,20 +85,40 @@ The Fortnite.gg export includes every officially released cosmetic
 (`isReleased`), including Battle Pass, quest, exclusive and other never-shop
 items. It drops placeholder entries: 16 generic "Banner" banners, 18 Recruit
 defaults, 14 Prime defaults, 6 "Blank" vehicle parts and 2 `Set_01_*` entries.
-The four Ranker umbrella variants stay excluded.
+It also drops the swept unreleased list in `data/fngg_unreleased.json`
+(547 Fortnite.gg ids, 492 catalog item ids, 51 bundle keys). The sweep used:
+
+- Fortnite.gg's unreleased list (`/cosmetics?tag=unreleased`, 526 ids);
+- Osirion Fortnite API `/v1/cosmetics/upcoming` (627 ids);
+- fnbr.co `/upcoming` (640 entries);
+- Fortnite-API.com `/v2/cosmetics` gameplay tags and Item Shop history;
+- a Fortnite.gg item page release-date cross-check for every flagged item and
+  for 7,094 more exported items without shop or source proof.
+
+Unreleased-list entries that Fortnite.gg shows with a release date or shop
+history stay in the link (for example Nanner Buddy, id 9902). The four Ranker
+umbrella variants stay excluded.
 
 | Field | Value |
 |---|---:|
 | Released catalog entries | 25,404 |
 | Released and non-placeholder items | 25,348 |
-| Exported cosmetic items (unique Fortnite.gg ids) | 20,942 |
-| Fortnite.gg bundles added | 1,914 |
-| Total ids in the link | 22,856 |
+| Swept unreleased items dropped (exportable) | 482 |
+| Exported cosmetic items (unique Fortnite.gg ids) | 20,470 |
+| Fortnite.gg bundles added | 1,863 |
+| Total ids in the link | 22,333 |
 | Released non-placeholder items without a Fortnite.gg id | 1,865 |
 
-Excluded from the link: 827 unreleased entries, the 56 placeholder entries
-listed above and 1,865 items without a Fortnite.gg id. LEGO styles share the
-Fortnite.gg id of their base outfit, so they do not add new ids.
+Dropped swept unreleased items (482): 111 banners, 86 sprays, 68 loading
+screens, 47 emojis, 29 wraps, 28 emotes, 16 back blings, 15 pickaxes, 12 car
+decals, 11 music packs, 10 boosts, 9 wheels, 8 outfits, 7 gliders, 6 LEGO
+styles, 5 LEGO sets, 4 kicks, 4 LEGO props, 2 sidekicks, 2 keytars, 1
+contrail and 1 car body. 51 unreleased bundles are dropped too.
+
+Excluded from the link: 827 unreleased entries, 482 swept unreleased items,
+the 56 placeholder entries listed above, 51 unreleased bundles and 1,865
+items without a Fortnite.gg id. LEGO styles share the Fortnite.gg id of their
+base outfit, so they do not add new ids.
 
 Bundles are added from the Fortnite.gg item map keys (keys containing
 `bundle`, starting with `pack_` or ending with `pack`, such as

@@ -85,6 +85,43 @@ export function isExcludedFnggTemplate(templateId: string): boolean {
   return EXCLUDED_FNGG_BARE_IDS.has(bare);
 }
 
+interface FnggUnreleasedData {
+  itemIds?: string[];
+  bundleKeys?: string[];
+}
+
+let fnggUnreleasedCache: { itemIds: Set<string>; bundleKeys: Set<string> } | null = null;
+
+/**
+ * Swept unreleased catalog ids and bundle keys from `data/fngg_unreleased.json`.
+ * The list combines Fortnite.gg's unreleased (leaks) list, the Osirion upcoming
+ * API, the fnbr.co upcoming list and a release-date cross-check.
+ */
+export function getFnggUnreleasedSets(): { itemIds: Set<string>; bundleKeys: Set<string> } {
+  if (fnggUnreleasedCache) return fnggUnreleasedCache;
+  const itemIds = new Set<string>();
+  const bundleKeys = new Set<string>();
+  try {
+    const raw = JSON.parse(
+      fs.readFileSync(path.resolve('data', 'fngg_unreleased.json'), 'utf8'),
+    ) as FnggUnreleasedData;
+    for (const id of raw.itemIds || []) itemIds.add(String(id).trim().toLowerCase());
+    for (const key of raw.bundleKeys || []) bundleKeys.add(String(key).trim().toLowerCase());
+  } catch {
+    // Missing list: fall back to metadata release flags only.
+  }
+  fnggUnreleasedCache = { itemIds, bundleKeys };
+  return fnggUnreleasedCache;
+}
+
+export function isFnggUnreleasedItemId(id: string): boolean {
+  return getFnggUnreleasedSets().itemIds.has(id.trim().toLowerCase());
+}
+
+export function isFnggUnreleasedBundleKey(key: string): boolean {
+  return getFnggUnreleasedSets().bundleKeys.has(key.trim().toLowerCase());
+}
+
 /**
  * Real cosmetic item keys that happen to contain "pack" (for example
  * `character_pinetrimpack` = MrSavage outfit, `backpack_zoneolive_pack` =
@@ -267,6 +304,7 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
     const bare = (templateId.split(':').pop() || '').trim().toLowerCase();
     const meta = index.itemsById[bare];
     if (!meta || !isFortniteGgExportableCosmetic(meta)) return;
+    if (isFnggUnreleasedItemId(meta.id)) return;
     const numericId = lookupFnggItemId(map, templateId);
     if (numericId !== null) exportedIds.add(numericId);
     else unmapped += 1;
@@ -285,7 +323,7 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
   // already holds the owned cosmetics, so an overlapping id is not counted twice.
   let bundleCount = 0;
   for (const [key, value] of map) {
-    if (!isFortniteGgBundleKey(key)) continue;
+    if (!isFortniteGgBundleKey(key) || isFnggUnreleasedBundleKey(key)) continue;
     const numericId = parseNumericId(value);
     if (numericId === null || exportedIds.has(numericId)) continue;
     exportedIds.add(numericId);

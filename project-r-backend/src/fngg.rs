@@ -42,6 +42,8 @@ pub const FORTNITE_GG_ITEMS_API_URL: &str = "https://fortnite.gg/api/items.json"
 pub const FORTNITE_GG_ITEMS_CACHE_PATH: &str = "./data/cache/fngg_items.json";
 /// Portal cosmetic metadata index (contains `isReleased` and Item Shop `shopDays`).
 pub const FNGG_META_INDEX_PATH: &str = "./cache/cosmetics/metadata_index.json";
+/// Swept unreleased catalog ids and Fortnite.gg bundle keys (`itemIds`, `bundleKeys`).
+pub const FNGG_UNRELEASED_PATH: &str = "./data/fngg_unreleased.json";
 /// Portal-generated locker profile (`portal_vault` -> `syncVaultAthenaFile()`).
 /// In Unlock All this holds every released cosmetic (unreleased excluded).
 pub const PORTAL_ATHENA_JSON_PATH: &str = "ProjectR_Data/athena.json";
@@ -887,8 +889,61 @@ fn is_fngg_exportable_meta_value(id_key: &str, value: &Value) -> bool {
     !is_placeholder_cosmetic_id(&id)
 }
 
+/// Swept unreleased cosmetics and Fortnite.gg bundle keys from
+/// `data/fngg_unreleased.json` (Fortnite.gg leaks list, Osirion upcoming API,
+/// fnbr.co upcoming list and a release-date cross-check).
+#[derive(Default)]
+pub struct FnggUnreleased {
+    pub item_ids: HashSet<String>,
+    pub bundle_keys: HashSet<String>,
+}
+
+/// Loads the swept unreleased lists. Missing or invalid file yields empty sets.
+pub fn load_fngg_unreleased() -> FnggUnreleased {
+    let path = std::env::var("PROJECTR_FNGG_UNRELEASED")
+        .ok()
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| FNGG_UNRELEASED_PATH.to_string());
+    let mut out = FnggUnreleased::default();
+    let Ok(raw) = fs::read_to_string(path) else {
+        return out;
+    };
+    let Ok(root) = serde_json::from_str::<Value>(&raw) else {
+        return out;
+    };
+    if let Some(list) = root.get("itemIds").and_then(Value::as_array) {
+        for value in list {
+            if let Some(id) = value.as_str() {
+                let id = id.trim().to_ascii_lowercase();
+                if !id.is_empty() {
+                    out.item_ids.insert(id);
+                }
+            }
+        }
+    }
+    if let Some(list) = root.get("bundleKeys").and_then(Value::as_array) {
+        for value in list {
+            if let Some(key) = value.as_str() {
+                let key = key.trim().to_ascii_lowercase();
+                if !key.is_empty() {
+                    out.bundle_keys.insert(key);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn filter_fngg_unreleased_allowlist(allow: &mut HashSet<String>, unreleased: &FnggUnreleased) {
+    if !unreleased.item_ids.is_empty() {
+        allow.retain(|id| !unreleased.item_ids.contains(id));
+    }
+}
+
 /// Bare lowercase ids of officially released, non-placeholder cosmetics from
-/// the portal metadata index. Returns `None` when the index is missing or empty.
+/// the portal metadata index, without swept unreleased entries. Returns `None`
+/// when the index is missing or empty.
 pub fn load_fngg_export_allowlist() -> Option<HashSet<String>> {
     let path = std::env::var("PROJECTR_COSMETIC_META_INDEX")
         .ok()
@@ -904,6 +959,8 @@ pub fn load_fngg_export_allowlist() -> Option<HashSet<String>> {
             allow.insert(key.trim().to_ascii_lowercase());
         }
     }
+    let unreleased = load_fngg_unreleased();
+    filter_fngg_unreleased_allowlist(&mut allow, &unreleased);
     if allow.is_empty() {
         None
     } else {
@@ -1038,6 +1095,7 @@ pub fn build_fngg_link(
     vault: &AccountVault,
     map: &FnggItemMap,
     allowlist: &HashSet<String>,
+    unreleased: &FnggUnreleased,
 ) -> Result<FnggLockerExport, String> {
     let mut exported_ids: BTreeSet<u64> = BTreeSet::new();
     let mut unmapped = 0usize;
@@ -1118,7 +1176,11 @@ pub fn build_fngg_link(
     // are already owned cosmetics are not counted twice.
     let mut bundle_count = 0usize;
     for (key, value) in map {
-        if !is_fortnite_gg_bundle_key(key) {
+        if !is_fortnite_gg_bundle_key(key)
+            || unreleased
+                .bundle_keys
+                .contains(&key.trim().to_ascii_lowercase())
+        {
             continue;
         }
         let Ok(id) = value.trim().parse::<u64>() else {
@@ -1287,7 +1349,7 @@ mod tests {
             "eid_takethel",
             "cid_999_custom_unmapped",
         ]);
-        let export = build_fngg_link(&vault, &map, &allow).unwrap();
+        let export = build_fngg_link(&vault, &map, &allow, &FnggUnreleased::default()).unwrap();
 
         assert!(export.url.starts_with("https://fortnite.gg/"));
         assert_eq!(export.created, "2017-09-12T00:00:00.000Z");
@@ -1354,7 +1416,13 @@ mod tests {
             "cid_161_athena_commando_m_drift",
             "cid_999_custom_unmapped",
         ]);
-        let export = build_fngg_link(&vault, &bundled_items_map(), &allow).unwrap();
+        let export = build_fngg_link(
+            &vault,
+            &bundled_items_map(),
+            &allow,
+            &FnggUnreleased::default(),
+        )
+        .unwrap();
         assert_eq!(export.exported_count, 3);
         assert_eq!(export.unmapped_count, 0);
         assert_eq!(export.total_owned, 3);
@@ -1399,7 +1467,7 @@ mod tests {
             "bean_60shippiea",
             "cid_999_custom_unmapped",
         ]);
-        let export = build_fngg_link(&vault, &map, &allow).unwrap();
+        let export = build_fngg_link(&vault, &map, &allow, &FnggUnreleased::default()).unwrap();
         assert_eq!(export.exported_count, 5);
         assert_eq!(export.unmapped_count, 2);
         assert_eq!(export.total_owned, 7);
@@ -1443,7 +1511,7 @@ mod tests {
             "solo_umbrella",
             "defaultglider",
         ]);
-        let export = build_fngg_link(&vault, &map, &allow).unwrap();
+        let export = build_fngg_link(&vault, &map, &allow, &FnggUnreleased::default()).unwrap();
         assert_eq!(export.exported_count, 2);
         assert_eq!(export.unmapped_count, 0);
         assert_eq!(export.total_owned, 2);
@@ -1483,7 +1551,7 @@ mod tests {
             "cid_694_athena_commando_m_catburglar",
             "backpack_pinetrimpack",
         ]);
-        let export = build_fngg_link(&vault, &map, &allow).unwrap();
+        let export = build_fngg_link(&vault, &map, &allow, &FnggUnreleased::default()).unwrap();
         assert_eq!(export.exported_count, 2);
         assert_eq!(export.bundle_count, 5);
         assert_eq!(export.total_owned, 2);
@@ -1563,6 +1631,42 @@ mod tests {
             "x_unreleased",
             &item("X_Unreleased", "Some Outfit", 5, false)
         ));
+    }
+
+    #[test]
+    fn fngg_export_drops_unreleased_items_and_bundles_but_keeps_aliases() {
+        let mut vault = progression_vault();
+        add_athena_item(&mut vault, "AthenaBackpack:Backpack_BlankSlate");
+        add_athena_item(&mut vault, "AthenaBackpack:Backpack_HawtChamp");
+
+        let map: FnggItemMap = [
+            ("backpack_blankslate", "25375"),
+            ("backpack_hawtchamp", "9902"),
+            ("darkminionbundle", "7578"),
+            ("bananasplit_bundle", "20048"),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect();
+
+        let unreleased = FnggUnreleased {
+            item_ids: allowlist(&["backpack_blankslate"]),
+            bundle_keys: allowlist(&["bananasplit_bundle"]),
+        };
+        let mut allow = allowlist(&["backpack_blankslate", "backpack_hawtchamp"]);
+        filter_fngg_unreleased_allowlist(&mut allow, &unreleased);
+        let export = build_fngg_link(&vault, &map, &allow, &unreleased).unwrap();
+        assert_eq!(export.exported_count, 1);
+        assert_eq!(export.bundle_count, 1);
+        assert_eq!(export.total_owned, 2);
+        let decoded = decode_fngg_payload(
+            export
+                .url
+                .strip_prefix(FORTNITE_GG_LOCKER_URL_PREFIX)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded.item_ids, vec![7578, 9902]);
     }
 
     #[test]

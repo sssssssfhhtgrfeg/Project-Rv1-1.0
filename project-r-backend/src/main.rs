@@ -672,7 +672,8 @@ async fn projectr_account_fngg_link(
         );
     };
     let item_map = state.fngg.item_map().await;
-    match fngg::build_fngg_link(&export_vault, &item_map, &allowlist) {
+    let unreleased = fngg::load_fngg_unreleased();
+    match fngg::build_fngg_link(&export_vault, &item_map, &allowlist, &unreleased) {
         Ok(export) => (
             StatusCode::OK,
             Json(serde_json::to_value(export).unwrap_or_default()),
