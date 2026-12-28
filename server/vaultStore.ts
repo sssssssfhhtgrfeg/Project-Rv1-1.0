@@ -811,7 +811,7 @@ export function normalizeDeviceId(raw: string): string | null {
 
 export function applyUnlockAllMax(draft: PortalVaultState): void {
   draft.progressionMode = 'unlock_all';
-  draft.vbucks = 1_000_000;
+  draft.vbucks = 250_000;
   draft.returnTickets = 3;
   draft.battlePassLevel = 1000;
   draft.xp = 80_000_000;
@@ -828,7 +828,7 @@ function createDefaultVault(): PortalVaultState {
     displayName: '[EPIC] mcarmiela',
     buildVersion: '44.10',
     progressionMode: 'unlock_all',
-    vbucks: 1_000_000,
+    vbucks: 250_000,
     returnTickets: 3,
     battlePassLevel: 1000,
     xp: 80_000_000,
@@ -846,16 +846,16 @@ function createDefaultVault(): PortalVaultState {
     secondaryLauncherActive: false,
     disableMarks: false,
     classicEmoteWheel: false,
-    victoryCrowns: 99,
+    victoryCrowns: 2840,
     rankedRank: 'Unreal #1',
     lastModifiedBy: 'System',
     updatedAt: new Date().toISOString(),
     athenaCreated: '2017-09-12T00:00:00.000Z',
     commonCoreCreated: '2017-07-25T00:00:00.000Z',
     stats: {
-      wins: 42,
-      eliminations: 618,
-      matchesPlayed: 114,
+      wins: 10640,
+      eliminations: 163620,
+      matchesPlayed: 37334,
       stwMissionsCompleted: 29,
       creativeMinutes: 240,
     },

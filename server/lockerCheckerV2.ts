@@ -637,13 +637,14 @@ function getRankedBadges(defaultRank: string): RankedModeBadge[] {
       : /elite/i.test(rank)
         ? '#f59e0b'
         : '#3b82f6';
+  const peak = /unreal/i.test(rank) ? rank : 'Unreal #1';
   return [
-    { mode: 'Battle Royale', current: rank, peak: 'Unreal', color },
-    { mode: 'Zero Build', current: 'Unreal', peak: 'Unreal', color: '#a855f7' },
-    { mode: 'Reload', current: 'Unreal', peak: 'Unreal', color: '#a855f7' },
-    { mode: 'OG', current: 'Champion', peak: 'Unreal', color: '#ef4444' },
-    { mode: 'Rocket Racing', current: 'Unreal', peak: 'Unreal', color: '#a855f7' },
-    { mode: 'Ballistic', current: 'Unreal', peak: 'Unreal', color: '#a855f7' },
+    { mode: 'Battle Royale', current: rank, peak, color },
+    { mode: 'Zero Build', current: rank, peak, color },
+    { mode: 'Reload', current: rank, peak, color },
+    { mode: 'OG', current: rank, peak, color },
+    { mode: 'Rocket Racing', current: rank, peak, color },
+    { mode: 'Ballistic', current: rank, peak, color },
   ];
 }
 
@@ -942,7 +943,7 @@ export function buildFullCheckerReport(options?: {
       seasonLevel: Math.min(1000, vault.battlePassLevel),
       battlePassPurchased: true,
       battlePassTier: Math.min(200, vault.battlePassLevel),
-      crownWins: vault.victoryCrowns ?? 99,
+      crownWins: vault.victoryCrowns ?? 2840,
       vbucks: privacy.hideVbucks ? 0 : vault.vbucks,
       vbucksPlatform: activeAcct.platform,
       founderEdition: stw.founderEdition,
