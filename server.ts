@@ -126,6 +126,11 @@ import {
   type OwnershipFilter,
 } from './server/appleChecker.ts';
 import { buildFnggLinkForAccount } from './server/fnggLink.ts';
+import {
+  getOfficialReleaseSyncState,
+  runOfficialReleaseSync,
+  startOfficialReleaseWatcher,
+} from './server/officialReleaseWatcher.ts';
 
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
@@ -2670,6 +2675,35 @@ app.post('/api/locker/cache-warm', async (_req, res) => {
   }
 });
 
+app.get('/api/catalog/official-sync', (_req, res) => {
+  res.json({ ok: true, sync: getOfficialReleaseSyncState() });
+});
+
+app.post('/api/catalog/official-sync', async (req, res) => {
+  if (req.body !== undefined && !hasExactJsonKeys(req.body, ['forceCatalogRefresh'])) {
+    res.status(400).json({ ok: false, error: 'Invalid request payload.' });
+    return;
+  }
+  const body = (req.body || {}) as { forceCatalogRefresh?: unknown };
+  if (body.forceCatalogRefresh !== undefined && typeof body.forceCatalogRefresh !== 'boolean') {
+    res.status(400).json({ ok: false, error: 'forceCatalogRefresh must be a boolean.' });
+    return;
+  }
+  try {
+    const sync = await runOfficialReleaseSync({
+      forceCatalogRefresh: Boolean(body.forceCatalogRefresh),
+      reason: 'manual',
+      onSynced: () => forwardPortalSyncToBackend({ ...getVault(), syncScope: 'both' }),
+    });
+    res.json({ ok: true, sync });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to run official release sync.',
+    });
+  }
+});
+
 app.post('/api/locker/render', async (req, res) => {
   try {
     const body = (req.body || {}) as Record<string, unknown>;
@@ -3997,6 +4031,9 @@ export class ErrorOverlay extends HTMLElement {}
   const httpServer = app.listen(port, bindHost, () => {
     console.log(`Project R Discord Portal listening on http://${bindHost}:${port}`);
     void syncVaultAthenaFile().catch(() => {});
+    startOfficialReleaseWatcher({
+      onSynced: () => forwardPortalSyncToBackend({ ...getVault(), syncScope: 'both' }),
+    });
     void startLocalBackendRuntime()
       .then((status) => {
         console.log(

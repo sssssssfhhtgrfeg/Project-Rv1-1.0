@@ -90,7 +90,16 @@ interface FnggUnreleasedData {
   bundleKeys?: string[];
 }
 
-let fnggUnreleasedCache: { itemIds: Set<string>; bundleKeys: Set<string> } | null = null;
+let fnggUnreleasedCache: {
+  mtimeMs: number;
+  itemIds: Set<string>;
+  bundleKeys: Set<string>;
+} | null = null;
+
+/** Clear the in-memory `fngg_unreleased.json` cache after auto-graduation updates it. */
+export function invalidateFnggUnreleasedCache(): void {
+  fnggUnreleasedCache = null;
+}
 
 /**
  * Swept unreleased catalog ids and bundle keys from `data/fngg_unreleased.json`.
@@ -98,20 +107,26 @@ let fnggUnreleasedCache: { itemIds: Set<string>; bundleKeys: Set<string> } | nul
  * API, the fnbr.co upcoming list and a release-date cross-check.
  */
 export function getFnggUnreleasedSets(): { itemIds: Set<string>; bundleKeys: Set<string> } {
-  if (fnggUnreleasedCache) return fnggUnreleasedCache;
-  const itemIds = new Set<string>();
-  const bundleKeys = new Set<string>();
+  const filePath = path.resolve('data', 'fngg_unreleased.json');
   try {
-    const raw = JSON.parse(
-      fs.readFileSync(path.resolve('data', 'fngg_unreleased.json'), 'utf8'),
-    ) as FnggUnreleasedData;
+    const stat = fs.statSync(filePath);
+    if (fnggUnreleasedCache && fnggUnreleasedCache.mtimeMs === stat.mtimeMs) {
+      return {
+        itemIds: fnggUnreleasedCache.itemIds,
+        bundleKeys: fnggUnreleasedCache.bundleKeys,
+      };
+    }
+    const itemIds = new Set<string>();
+    const bundleKeys = new Set<string>();
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as FnggUnreleasedData;
     for (const id of raw.itemIds || []) itemIds.add(String(id).trim().toLowerCase());
     for (const key of raw.bundleKeys || []) bundleKeys.add(String(key).trim().toLowerCase());
+    fnggUnreleasedCache = { mtimeMs: stat.mtimeMs, itemIds, bundleKeys };
+    return { itemIds, bundleKeys };
   } catch {
     // Missing list: fall back to metadata release flags only.
+    return { itemIds: new Set<string>(), bundleKeys: new Set<string>() };
   }
-  fnggUnreleasedCache = { itemIds, bundleKeys };
-  return fnggUnreleasedCache;
 }
 
 export function isFnggUnreleasedItemId(id: string): boolean {
