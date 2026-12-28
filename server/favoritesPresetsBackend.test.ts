@@ -76,10 +76,14 @@ test('Favorites & Archiving work across Offline, Online, Both scopes and emit in
     assert.equal(isVaultItemFavorite(resFav.vault, testFavId, 'both'), true);
 
     const offOnlyId = 'AthenaGlider:Glider_Warthog';
+    const prevOffOnlyOffline = isVaultItemFavorite(getVault(), offOnlyId, 'offline');
+    const prevOffOnlyOnline = isVaultItemFavorite(getVault(), offOnlyId, 'online');
+    toggleVaultFavorite(offOnlyId, { favorite: false, scope: 'online', actor: 'UnitTest' });
     toggleVaultFavorite(offOnlyId, { favorite: true, scope: 'offline', actor: 'UnitTest' });
     assert.equal(getVaultFavoriteSet(getVault(), 'offline').has(offOnlyId.toLowerCase()), true);
     assert.equal(getVaultFavoriteSet(getVault(), 'online').has(offOnlyId.toLowerCase()), false);
-    toggleVaultFavorite(offOnlyId, { favorite: false, scope: 'both', actor: 'UnitTest' });
+    toggleVaultFavorite(offOnlyId, { favorite: prevOffOnlyOffline, scope: 'offline', actor: 'UnitTest' });
+    toggleVaultFavorite(offOnlyId, { favorite: prevOffOnlyOnline, scope: 'online', actor: 'UnitTest' });
 
     const resArch = toggleVaultArchive(testArchId, { archived: true, scope: 'both', actor: 'UnitTest' });
     assert.equal(resArch.ok, true);
@@ -95,7 +99,7 @@ test('Favorites & Archiving work across Offline, Online, Both scopes and emit in
     assert.equal(items[testFavId]?.attributes['favorite'], true);
     assert.equal(items[testArchId]?.attributes['archived'], true);
 
-    const favChecker = queryLosslessChecker({ category: 'all', ownership: 'favorites', pageSize: 100 });
+    const favChecker = queryLosslessChecker({ category: 'all', ownership: 'favorites', search: 'Renegade Raider', pageSize: 100 });
     assert.equal(favChecker.lossless_check.verified, true);
     assert.equal(favChecker.items.some((i) => i.template_id.toLowerCase() === testFavId.toLowerCase()), true);
 

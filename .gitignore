@@ -102,6 +102,7 @@ ProjectR.toml
 athena.json
 portal_vault.json
 oauth_states.json
+oauth_sessions.json
 discord_sync_state.json
 
 # Packaging outputs & temporary reference clones

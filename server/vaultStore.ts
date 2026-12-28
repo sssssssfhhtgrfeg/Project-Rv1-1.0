@@ -167,6 +167,14 @@ export interface PortalVaultState {
   onlineArchivedTemplateIds?: string[];
   customPresets?: CustomLockerPreset[];
   activePresetId?: string | null;
+  linkedDiscord?: {
+    userId: string;
+    username: string;
+    linkedAt: string;
+    guildId?: string;
+    guildName?: string;
+    botClientId?: string;
+  };
   shopRotationId: string;
   shopRotatedAt: string;
   shopRotationCounter?: number;
@@ -817,7 +825,7 @@ function createDefaultVault(): PortalVaultState {
   const shop = buildShopRotation(0);
   return {
     accountId: 'ProjectR_Offline_Account',
-    displayName: 'ProjectRPlayer',
+    displayName: '[EPIC] mcarmiela',
     buildVersion: '44.10',
     progressionMode: 'unlock_all',
     vbucks: 1_000_000,
@@ -1701,21 +1709,29 @@ export function setVaultItemsFavoriteBatch(
   actor = 'MCP',
 ): PortalVaultState {
   const scope = normalizeSyncScope(scopeRaw);
-  const cleaned = templateIds
-    .map((t) => canonicalizeTemplateId(String(t || '').trim()))
-    .filter((t) => Boolean(t) && !isPhPlaceholderEntry({ templateId: t, id: t }));
+  const cleaned = unionIdLists(
+    templateIds
+      .map((t) => canonicalizeTemplateId(String(t || '').trim()))
+      .filter(
+        (t) =>
+          Boolean(t) &&
+          !isPhPlaceholderEntry({ templateId: t, id: t }) &&
+          !evaluatePurgeCandidate({ id: t, templateId: t, name: prettifyTemplateName(t), categoryHint: 'br' }).purged,
+      ),
+  );
+  const removeKeys = new Set(cleaned.map((t) => t.toLowerCase()));
+  const apply = (current: string[] | undefined): string[] =>
+    favorite
+      ? unionIdLists(current, cleaned)
+      : (Array.isArray(current) ? current : []).filter(
+          (existing) => !removeKeys.has(canonicalizeTemplateId(String(existing || '').trim()).toLowerCase()),
+        );
   return updateVault((v) => {
-    for (const canon of cleaned) {
-      if (scope === 'offline' || scope === 'both') {
-        v.offlineFavoriteTemplateIds = favorite
-          ? addIdToList(v.offlineFavoriteTemplateIds, canon)
-          : removeIdFromList(v.offlineFavoriteTemplateIds, canon);
-      }
-      if (scope === 'online' || scope === 'both') {
-        v.onlineFavoriteTemplateIds = favorite
-          ? addIdToList(v.onlineFavoriteTemplateIds, canon)
-          : removeIdFromList(v.onlineFavoriteTemplateIds, canon);
-      }
+    if (scope === 'offline' || scope === 'both') {
+      v.offlineFavoriteTemplateIds = apply(v.offlineFavoriteTemplateIds);
+    }
+    if (scope === 'online' || scope === 'both') {
+      v.onlineFavoriteTemplateIds = apply(v.onlineFavoriteTemplateIds);
     }
     v.favoriteTemplateIds = unionIdLists(
       v.offlineFavoriteTemplateIds,
@@ -1731,21 +1747,29 @@ export function setVaultItemsArchivedBatch(
   actor = 'MCP',
 ): PortalVaultState {
   const scope = normalizeSyncScope(scopeRaw);
-  const cleaned = templateIds
-    .map((t) => canonicalizeTemplateId(String(t || '').trim()))
-    .filter((t) => Boolean(t) && !isPhPlaceholderEntry({ templateId: t, id: t }));
+  const cleaned = unionIdLists(
+    templateIds
+      .map((t) => canonicalizeTemplateId(String(t || '').trim()))
+      .filter(
+        (t) =>
+          Boolean(t) &&
+          !isPhPlaceholderEntry({ templateId: t, id: t }) &&
+          !evaluatePurgeCandidate({ id: t, templateId: t, name: prettifyTemplateName(t), categoryHint: 'br' }).purged,
+      ),
+  );
+  const removeKeys = new Set(cleaned.map((t) => t.toLowerCase()));
+  const apply = (current: string[] | undefined): string[] =>
+    archived
+      ? unionIdLists(current, cleaned)
+      : (Array.isArray(current) ? current : []).filter(
+          (existing) => !removeKeys.has(canonicalizeTemplateId(String(existing || '').trim()).toLowerCase()),
+        );
   return updateVault((v) => {
-    for (const canon of cleaned) {
-      if (scope === 'offline' || scope === 'both') {
-        v.offlineArchivedTemplateIds = archived
-          ? addIdToList(v.offlineArchivedTemplateIds, canon)
-          : removeIdFromList(v.offlineArchivedTemplateIds, canon);
-      }
-      if (scope === 'online' || scope === 'both') {
-        v.onlineArchivedTemplateIds = archived
-          ? addIdToList(v.onlineArchivedTemplateIds, canon)
-          : removeIdFromList(v.onlineArchivedTemplateIds, canon);
-      }
+    if (scope === 'offline' || scope === 'both') {
+      v.offlineArchivedTemplateIds = apply(v.offlineArchivedTemplateIds);
+    }
+    if (scope === 'online' || scope === 'both') {
+      v.onlineArchivedTemplateIds = apply(v.onlineArchivedTemplateIds);
     }
     v.archivedTemplateIds = unionIdLists(
       v.offlineArchivedTemplateIds,

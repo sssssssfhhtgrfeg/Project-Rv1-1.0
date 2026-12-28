@@ -125,7 +125,7 @@ import {
   renderAppleCheckerPng,
   type OwnershipFilter,
 } from './server/appleChecker.ts';
-import { buildFnggExportPayload, getFnggItemMap } from './server/fnggExporter.ts';
+import { buildFnggLinkForAccount } from './server/fnggLink.ts';
 
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
@@ -2061,16 +2061,8 @@ app.post('/api/vault/platform', (req, res) => {
 async function handleFnggLinkRequest(req: express.Request, res: express.Response) {
   try {
     const accountId = req.params.accountId || req.params.account_id || 'ProjectR_OfflineUser';
-    const vault = getVault();
-    const itemMap = await getFnggItemMap();
-    const result = buildFnggExportPayload(vault, itemMap);
-    res.json({
-      ok: true,
-      url: result.url,
-      exported_count: result.exported_count,
-      unmapped_count: result.unmapped_count,
-      account_id: accountId,
-    });
+    const outcome = await buildFnggLinkForAccount(accountId);
+    res.status(outcome.status).json(outcome.body);
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
   }
@@ -2082,6 +2074,28 @@ app.get('/api/project/accounts/:accountId/fngg-link', (req, res) => {
 
 app.get('/api/projectr/accounts/:accountId/fngg-link', (req, res) => {
   void handleFnggLinkRequest(req, res);
+});
+
+async function handleFnggRedirectRequest(req: express.Request, res: express.Response) {
+  try {
+    const accountId = req.params.accountId || req.params.account_id || 'ProjectR_OfflineUser';
+    const outcome = await buildFnggLinkForAccount(accountId);
+    if (outcome.status === 200 && outcome.body.ok && outcome.body.url.startsWith('https://fortnite.gg/')) {
+      res.redirect(302, outcome.body.url);
+      return;
+    }
+    res.status(outcome.status).json(outcome.body);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+app.get('/api/project/accounts/:accountId/fngg-link/redirect', (req, res) => {
+  void handleFnggRedirectRequest(req, res);
+});
+
+app.get('/api/projectr/accounts/:accountId/fngg-link/redirect', (req, res) => {
+  void handleFnggRedirectRequest(req, res);
 });
 
 app.get('/api/projectr/mode', (_req, res) => {
@@ -3430,7 +3444,16 @@ app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
       });
       if (meResp.ok) {
         const me = (await meResp.json()) as DiscordUserResponse;
-        setSessionIdentity(sessionId, me.id, me.global_name || me.username);
+        const discordName = me.global_name || me.username;
+        setSessionIdentity(sessionId, me.id, discordName);
+        updateVault((v) => {
+          v.linkedDiscord = {
+            ...(v.linkedDiscord || {}),
+            userId: me.id,
+            username: discordName,
+            linkedAt: new Date().toISOString(),
+          };
+        }, 'Discord Link');
       }
     } catch {
       // Identity will also be refreshed on /api/auth/status
@@ -3536,7 +3559,19 @@ app.get('/api/auth/status', async (req, res) => {
       }))
       .sort((a, b) => Number(b.canManage) - Number(a.canManage) || a.name.localeCompare(b.name));
 
-    setSessionIdentity(sid, user.id, user.global_name || user.username);
+    const discordDisplayName = user.global_name || user.username;
+    setSessionIdentity(sid, user.id, discordDisplayName);
+    const existingLink = getVault().linkedDiscord;
+    if (!existingLink || existingLink.userId !== user.id || existingLink.username !== discordDisplayName) {
+      updateVault((v) => {
+        v.linkedDiscord = {
+          ...(v.linkedDiscord || {}),
+          userId: user.id,
+          username: discordDisplayName,
+          linkedAt: new Date().toISOString(),
+        };
+      }, 'Discord Link');
+    }
     const ownerCheck = isOwnerDiscordUser(user.id);
 
     const avatarUrl = user.avatar
@@ -3619,6 +3654,17 @@ app.post('/api/discord/link', (req, res) => {
   };
 
   setSessionBinding(sid, binding);
+  const currentSession = getSessionEntry(sid);
+  updateVault((v) => {
+    v.linkedDiscord = {
+      userId: currentSession?.discordUserId || v.linkedDiscord?.userId || '',
+      username: currentSession?.discordUsername || v.linkedDiscord?.username || '',
+      linkedAt: binding.linkedAt,
+      guildId: binding.guildId,
+      guildName: binding.guildName,
+      botClientId: binding.botClientId,
+    };
+  }, 'Discord Link');
   res.json({ ok: true, linkedBinding: binding });
 });
 

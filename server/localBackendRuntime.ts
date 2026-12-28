@@ -504,6 +504,24 @@ function createAdminServer(port: number): Server {
 
       if (req.method === 'POST' && pathname === '/api/projectr/portal/sync') {
         const body = await readJsonBody(req);
+        const asStringArray = (val: unknown): string[] | undefined =>
+          Array.isArray(val)
+            ? val.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+            : undefined;
+        const mergeUnique = (...lists: Array<string[] | undefined>): string[] => {
+          const seen = new Set<string>();
+          const out: string[] = [];
+          for (const list of lists) {
+            if (!list) continue;
+            for (const id of list) {
+              const key = id.trim().toLowerCase();
+              if (!key || seen.has(key)) continue;
+              seen.add(key);
+              out.push(id.trim());
+            }
+          }
+          return out;
+        };
         updateVault((v) => {
           if (typeof body['disableMarks'] === 'boolean') v.disableMarks = body['disableMarks'];
           if (typeof body['classicEmoteWheel'] === 'boolean') v.classicEmoteWheel = body['classicEmoteWheel'];
@@ -513,8 +531,53 @@ function createAdminServer(port: number): Server {
           if (typeof body['rankedRank'] === 'string' && body['rankedRank'].trim()) {
             v.rankedRank = body['rankedRank'].trim().slice(0, 32);
           }
-          if (body['syncScope'] !== undefined) {
-            normalizeSyncScope(body['syncScope']);
+          const scope = normalizeSyncScope(body['syncScope']);
+          const offFav = asStringArray(body['offlineFavoriteTemplateIds']);
+          const onFav = asStringArray(body['onlineFavoriteTemplateIds']);
+          const allFav = asStringArray(body['favoriteTemplateIds']);
+          if (offFav || onFav || allFav) {
+            if (scope === 'both') {
+              const combined = mergeUnique(allFav, offFav, onFav);
+              v.offlineFavoriteTemplateIds = combined;
+              v.onlineFavoriteTemplateIds = combined;
+              v.favoriteTemplateIds = combined;
+            } else {
+              if (offFav) v.offlineFavoriteTemplateIds = offFav;
+              if (onFav) v.onlineFavoriteTemplateIds = onFav;
+              v.favoriteTemplateIds = mergeUnique(
+                v.offlineFavoriteTemplateIds,
+                v.onlineFavoriteTemplateIds,
+                allFav,
+              );
+            }
+          }
+          const offArch = asStringArray(body['offlineArchivedTemplateIds']);
+          const onArch = asStringArray(body['onlineArchivedTemplateIds']);
+          const allArch = asStringArray(body['archivedTemplateIds']);
+          if (offArch || onArch || allArch) {
+            if (scope === 'both') {
+              const combined = mergeUnique(allArch, offArch, onArch);
+              v.offlineArchivedTemplateIds = combined;
+              v.onlineArchivedTemplateIds = combined;
+              v.archivedTemplateIds = combined;
+            } else {
+              if (offArch) v.offlineArchivedTemplateIds = offArch;
+              if (onArch) v.onlineArchivedTemplateIds = onArch;
+              v.archivedTemplateIds = mergeUnique(
+                v.offlineArchivedTemplateIds,
+                v.onlineArchivedTemplateIds,
+                allArch,
+              );
+            }
+          }
+          if (Array.isArray(body['customPresets'])) {
+            const incomingPresets = body['customPresets'].filter(
+              (p): p is Record<string, unknown> =>
+                Boolean(p && typeof p === 'object' && typeof (p as Record<string, unknown>)['id'] === 'string' && typeof (p as Record<string, unknown>)['name'] === 'string'),
+            );
+            if (incomingPresets.length > 0) {
+              v.customPresets = incomingPresets as unknown as typeof v.customPresets;
+            }
           }
         }, 'Backend Sync');
         sendJson(res, 200, { ok: true, syncedAt: new Date().toISOString() });

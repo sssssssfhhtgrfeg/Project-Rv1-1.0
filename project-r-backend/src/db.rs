@@ -961,13 +961,6 @@ mod tests {
 
     #[test]
     fn founder_milestone_timestamps_and_fngg_deflate_roundtrip_test() {
-        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-        use base64::Engine;
-        use flate2::read::DeflateDecoder;
-        use flate2::write::DeflateEncoder;
-        use flate2::Compression;
-        use std::io::{Read, Write};
-
         let base_dir = std::env::temp_dir().join(format!("projectr_founder_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base_dir);
         fs::create_dir_all(&base_dir).unwrap();
@@ -985,34 +978,22 @@ mod tests {
         assert_eq!(athena.created.to_rfc3339(), "2017-09-12T00:00:00+00:00");
         assert_eq!(common.created.to_rfc3339(), "2017-07-25T00:00:00+00:00");
 
-        let payload = serde_json::json!({
-            "v": 1,
-            "items": vec![1, 17, 28, 35, 100, 200, 901],
-            "created": "2017-09-12T00:00:00.000Z",
-            "vbucks": vault.vbucks,
-            "level": vault.battle_pass_level
-        });
+        let payload = format!(
+            "2017-09-12T00:00:00.000Z,vb={},al={},lw=0,bl={},nm=FounderUser,1,16,11,7,65,100,701",
+            vault.vbucks, vault.battle_pass_level, vault.battle_pass_level
+        );
+        let encoded = crate::fngg::encode_for_fortnite_gg(&payload).unwrap();
+        let fngg_url = format!("{}{encoded}", crate::fngg::FORTNITE_GG_LOCKER_URL_PREFIX);
+        assert!(fngg_url.starts_with("https://fortnite.gg/my-locker?items="));
 
-        let payload_bytes = serde_json::to_vec(&payload).unwrap();
-        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
-        encoder.write_all(&payload_bytes).unwrap();
-        let compressed = encoder.finish().unwrap();
-
-        let encoded = URL_SAFE_NO_PAD.encode(&compressed);
-        let fngg_url = format!("https://fortnite.gg{encoded}");
-        assert!(fngg_url.starts_with("https://fortnite.gg"));
-
-        let extracted_b64 = fngg_url.strip_prefix("https://fortnite.gg").unwrap();
-        let decoded_bytes = URL_SAFE_NO_PAD.decode(extracted_b64).unwrap();
-        let mut decoder = DeflateDecoder::new(&decoded_bytes[..]);
-        let mut decompressed_json = String::new();
-        decoder.read_to_string(&mut decompressed_json).unwrap();
-
-        let parsed: serde_json::Value = serde_json::from_str(&decompressed_json).unwrap();
-        assert_eq!(parsed["created"], "2017-09-12T00:00:00.000Z");
-        assert_eq!(parsed["vbucks"], vault.vbucks);
-        assert_eq!(parsed["level"], vault.battle_pass_level);
-        assert_eq!(parsed["items"].as_array().unwrap().len(), 7);
+        let extracted_b64 = fngg_url
+            .strip_prefix(crate::fngg::FORTNITE_GG_LOCKER_URL_PREFIX)
+            .unwrap();
+        let parsed = crate::fngg::decode_fngg_payload(extracted_b64).unwrap();
+        assert_eq!(parsed.created, "2017-09-12T00:00:00.000Z");
+        assert_eq!(parsed.vbucks, Some(vault.vbucks));
+        assert_eq!(parsed.book_level, Some(vault.battle_pass_level as u64));
+        assert_eq!(parsed.item_ids, vec![1, 17, 28, 35, 100, 200, 901]);
 
         let _ = fs::remove_dir_all(&base_dir);
     }

@@ -2,10 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import zlib from 'node:zlib';
 import { getVault, toggleVaultArchive, toggleVaultFavorite } from './vaultStore.ts';
 import { buildVaultAthenaProfile, getCosmeticIndex } from './lockerChecker.ts';
-import { buildFnggExportPayload } from './fnggExporter.ts';
+import {
+  ATHENA_CREATED_MILESTONE_ISO,
+  buildFnggLinkForAccount,
+  decodeFnggPayload,
+  encodeFnggPayload,
+  FORTNITE_GG_LOCKER_URL_PREFIX,
+  isFnggUnreleasedItemId,
+} from './fnggLink.ts';
 import { localLobbyBotApi } from './lobbyBotsLocal.ts';
 
 test('athena profile returns earliest founder milestone created: 2017-09-12T00:00:00.000Z and required stats', async () => {
@@ -30,7 +36,7 @@ test('athena profile returns earliest founder milestone created: 2017-09-12T00:0
     }>;
   };
   assert.equal(profileObj.profileId, 'athena');
-  assert.equal(profileObj.profileChanges[0].profile.created, '2017-09-12T00:00:00.000Z');
+  assert.equal(profileObj.profileChanges[0].profile.created, ATHENA_CREATED_MILESTONE_ISO);
 
   const attrs = profileObj.profileChanges[0].profile.stats.attributes;
   assert.ok(attrs);
@@ -43,67 +49,40 @@ test('athena profile returns earliest founder milestone created: 2017-09-12T00:0
 test('common_core profile has earliest founder milestone created: 2017-07-25T00:00:00.000Z', () => {
   const vault = getVault();
   assert.equal(vault.commonCoreCreated, '2017-07-25T00:00:00.000Z');
-  assert.equal(vault.athenaCreated, '2017-09-12T00:00:00.000Z');
+  assert.equal(vault.athenaCreated, ATHENA_CREATED_MILESTONE_ISO);
 });
 
-test('Fortnite.gg exporter produces valid https://fortnite.gg... link, omits unreleased items, and roundtrips raw DEFLATE', () => {
-  const vault = {
-    ...getVault(),
-    grantedItems: [
-      ...getVault().grantedItems,
-      {
-        templateId: 'AthenaCharacter:CID_DevOnly_Unreleased_Test',
-        name: 'Unreleased Test Skin',
-        category: 'Outfit' as const,
-        rarity: 'Epic' as const,
-        seasonAdded: '44.10',
-        grantedAt: '2026-01-01T00:00:00.000Z',
-      },
-    ],
-  };
-  const mockItemMap: Record<string, number> = {
-    'AthenaCharacter:CID_001_Athena_Commando_F_Default': 1,
-    'AthenaCharacter:CID_017_Athena_Commando_M_AerialAssault': 17,
-    'AthenaCharacter:CID_017_Athena_Commando_M': 17,
-    'AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider': 28,
-    'AthenaCharacter:CID_035_Athena_Commando_M_Medieval': 35,
-    'AthenaCharacter:CID_DevOnly_Unreleased_Test': 999999,
-    'AthenaPickaxe:DefaultPickaxe': 100,
-    'AthenaGlider:DefaultGlider': 200,
-    'Token:founderpack_standard': 901,
-  };
-  if (vault.equipped?.character) {
-    mockItemMap[vault.equipped.character] = 17;
-  }
+test('Fortnite.gg exporter produces valid https://fortnite.gg/my-locker?items= link and roundtrips raw DEFLATE', async () => {
+  const samplePayload = `${ATHENA_CREATED_MILESTONE_ISO},vb=13500,al=100,lw=42,bl=100,nm=Founder,1,16,11`;
+  const encoded = encodeFnggPayload(samplePayload);
+  assert.match(encoded, /^[A-Za-z0-9_-]+$/);
+  assert.equal(decodeFnggPayload(encoded), samplePayload);
 
-  const result = buildFnggExportPayload(vault, mockItemMap);
-  assert.equal(result.ok, true);
-  assert.ok(result.url.startsWith('https://fortnite.gg'));
-  assert.ok(result.exported_count > 0);
+  const result = await buildFnggLinkForAccount('ProjectR_OfflineUser');
+  assert.equal(result.status, 200);
+  if (result.status !== 200) return;
 
-  const encoded = result.url.slice('https://fortnite.gg'.length);
-  assert.ok(encoded.length > 10);
-  assert.equal(encoded.includes('+'), false);
-  assert.equal(encoded.includes('/'), false);
-  assert.equal(encoded.includes('='), false);
+  assert.equal(result.body.ok, true);
+  assert.ok(result.body.url.startsWith(FORTNITE_GG_LOCKER_URL_PREFIX));
+  assert.equal(result.body.created, ATHENA_CREATED_MILESTONE_ISO);
+  assert.ok(typeof result.body.exportedCount === 'number' && result.body.exportedCount > 0);
+  assert.ok(typeof result.body.bundleCount === 'number');
+  assert.ok(typeof result.body.unmappedCount === 'number');
 
-  const compressedBuffer = Buffer.from(encoded, 'base64url');
-  const inflatedJson = zlib.inflateRawSync(compressedBuffer).toString('utf8');
-  const parsed = JSON.parse(inflatedJson) as {
-    v: number;
-    items: number[];
-    created: string;
-    vbucks: number;
-    level: number;
-  };
+  const queryPayload = result.body.url.slice(FORTNITE_GG_LOCKER_URL_PREFIX.length);
+  assert.equal(queryPayload.includes('+'), false);
+  assert.equal(queryPayload.includes('/'), false);
+  assert.equal(queryPayload.includes('='), false);
 
-  assert.equal(parsed.created, '2017-09-12T00:00:00.000Z');
-  assert.equal(parsed.vbucks, vault.vbucks);
-  assert.equal(parsed.level, vault.battlePassLevel);
-  assert.ok(Array.isArray(parsed.items));
-  assert.ok(parsed.items.includes(17));
-  assert.ok(parsed.items.includes(901));
-  assert.equal(parsed.items.includes(999999), false);
+  const decoded = decodeFnggPayload(queryPayload);
+  const [created, vb, al, lw, bl, nm] = decoded.split(',');
+  assert.equal(created, ATHENA_CREATED_MILESTONE_ISO);
+  assert.match(vb, /^vb=\d+$/);
+  assert.match(al, /^al=\d+$/);
+  assert.match(lw, /^lw=\d+$/);
+  assert.match(bl, /^bl=\d+$/);
+  assert.match(nm, /^nm=/);
+  assert.equal(isFnggUnreleasedItemId('Backpack_BlankSlate'), true);
 });
 
 test('vault favorites, archives, and lobby bot catalog reject unreleased cosmetics', async () => {

@@ -2109,34 +2109,91 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
   const seen = new Set<string>();
   let unreleasedExcluded = 0;
 
+  let unreleasedIds = new Set<string>();
+  try {
+    const raw = JSON.parse(
+      fs.readFileSync(path.resolve('data', 'fngg_unreleased.json'), 'utf8'),
+    ) as { itemIds?: string[] };
+    unreleasedIds = new Set((raw.itemIds || []).map((id) => String(id).trim().toLowerCase()));
+  } catch {
+    // Missing list: rely on metadata release flags and placeholder detection.
+  }
+
+  const pushVariant = (
+    variants: Array<{ channel: string; active: string; owned: string[] }>,
+    channel: string,
+    active: string,
+    owned: string[],
+  ) => {
+    if (variants.some((v) => v.channel.toLowerCase() === channel.toLowerCase())) return;
+    variants.push({ channel, active, owned });
+  };
+
   const insertCosmetic = (meta: CosmeticMetadata) => {
-    if (isPhPlaceholderEntry(meta)) {
+    const key = meta.id.toLowerCase();
+    if (isPhPlaceholderEntry(meta) || unreleasedIds.has(key)) {
       unreleasedExcluded += 1;
       return;
     }
-    const key = meta.id.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
 
     const variants: Array<{ channel: string; active: string; owned: string[] }> = [];
+    const rule = EXCLUSIVE_STYLE_RULES.find((r) => r.id === key);
+    if (rule) {
+      const grouped = new Map<string, string[]>();
+      for (const rawTag of rule.tags) {
+        const dotIdx = rawTag.indexOf('.');
+        if (dotIdx <= 0) continue;
+        const ch = rawTag.slice(0, dotIdx);
+        const channelName =
+          ch === 'clothingcolor'
+            ? 'ClothingColor'
+            : ch === 'material'
+              ? 'Material'
+              : ch === 'parts'
+                ? 'Parts'
+                : ch === 'particle'
+                  ? 'Particle'
+                  : ch === 'emissive'
+                    ? 'Emissive'
+                    : ch === 'progressive'
+                      ? 'Progressive'
+                      : ch;
+        const stage = rawTag.slice(dotIdx + 1);
+        const normalizedStage = `${channelName}.${stage.charAt(0).toUpperCase()}${stage.slice(1)}`;
+        const existing = grouped.get(channelName) || [];
+        if (!existing.includes(normalizedStage)) existing.push(normalizedStage);
+        grouped.set(channelName, existing);
+      }
+      for (const [channelName, owned] of grouped.entries()) {
+        if (owned.length > 0) {
+          pushVariant(variants, channelName, owned[owned.length - 1], owned);
+        }
+      }
+    }
     if (key.includes('cid_030') && key.includes('halloween')) {
-      variants.push({
-        channel: 'ClothingColor',
-        active: 'ClothingColor.Mat1',
-        owned: ['ClothingColor.Mat0', 'ClothingColor.Mat1', 'ClothingColor.Mat2'],
-      });
+      variants.length = 0;
+      pushVariant(variants, 'ClothingColor', 'ClothingColor.Mat1', [
+        'ClothingColor.Mat0',
+        'ClothingColor.Mat1',
+        'ClothingColor.Mat2',
+      ]);
     } else if (key.includes('cid_029') && key.includes('halloween')) {
-      variants.push({
-        channel: 'Material',
-        active: 'Material.Mat3',
-        owned: ['Material.Mat1', 'Material.Mat2', 'Material.Mat3'],
-      });
-    } else if (meta.styleCount > 1) {
-      variants.push({
-        channel: 'Progressive',
-        active: `Stage${meta.styleCount}`,
-        owned: Array.from({ length: meta.styleCount }, (_, i) => `Stage${i + 1}`),
-      });
+      variants.length = 0;
+      pushVariant(variants, 'Material', 'Material.Mat3', [
+        'Material.Mat1',
+        'Material.Mat2',
+        'Material.Mat3',
+      ]);
+    }
+    if (meta.styleCount > 1) {
+      pushVariant(
+        variants,
+        'Progressive',
+        `Stage${meta.styleCount}`,
+        Array.from({ length: meta.styleCount }, (_, i) => `Stage${i + 1}`),
+      );
     }
 
     const tidLower = meta.templateId.toLowerCase();
@@ -2157,7 +2214,7 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
 
   if (isUnlockAll) {
     for (const meta of Object.values(index.itemsById)) {
-      if (!meta.isReleased || isPhPlaceholderEntry(meta)) {
+      if (!meta.isReleased || isPhPlaceholderEntry(meta) || unreleasedIds.has(meta.id.toLowerCase())) {
         unreleasedExcluded += 1;
         continue;
       }
@@ -2171,7 +2228,7 @@ export function buildVaultAthenaProfile(index: CompactMetaIndex): {
       continue;
     }
     const meta = lookupCosmetic(index, item.templateId, item);
-    if (!meta.isReleased || isPhPlaceholderEntry(meta)) {
+    if (!meta.isReleased || isPhPlaceholderEntry(meta) || unreleasedIds.has(meta.id.toLowerCase())) {
       unreleasedExcluded += 1;
       continue;
     }

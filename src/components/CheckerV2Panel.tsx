@@ -274,9 +274,23 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
     try {
       const targetId = activeAccountId || report?.account.accountId || 'ProjectR_OfflineUser';
       const resp = await fetch(`/api/project/accounts/${encodeURIComponent(targetId)}/fngg-link`);
-      const data = (await resp.json()) as { ok?: boolean; url?: string; error?: string };
-      if (resp.ok && data.url) {
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        url?: string;
+        exportedCount?: number;
+        bundleCount?: number;
+        unmappedCount?: number;
+        error?: string;
+      };
+      if (resp.ok && data.url && data.url.startsWith('https://fortnite.gg/')) {
         window.open(data.url, '_blank', 'noopener,noreferrer');
+        setStatusMsg(
+          `Opened Fortnite.gg (${data.exportedCount ?? 0} items, ${data.bundleCount ?? 0} bundles).`,
+        );
+        setTimeout(() => setStatusMsg(null), 3500);
+      } else if (resp.ok && data.url) {
+        setStatusMsg('The backend returned an unexpected Fortnite.gg link.');
+        setTimeout(() => setStatusMsg(null), 3500);
       } else {
         setStatusMsg(data.error || 'Failed to export Fortnite.gg link.');
         setTimeout(() => setStatusMsg(null), 3000);

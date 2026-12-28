@@ -8,6 +8,7 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const MAX_SESSIONS = 5000;
 const STATE_STORE_DIR = path.resolve('ProjectR_Data');
 const STATE_STORE_FILE = path.join(STATE_STORE_DIR, 'oauth_states.json');
+const SESSION_STORE_FILE = path.join(STATE_STORE_DIR, 'oauth_sessions.json');
 
 export interface LinkedServerBinding {
   guildId: string;
@@ -112,7 +113,45 @@ function persistPendingStates(): void {
   }
 }
 
+function loadPersistedSessions(): void {
+  try {
+    if (!fs.existsSync(SESSION_STORE_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(SESSION_STORE_FILE, 'utf8')) as Record<string, SessionEntry>;
+    const now = Date.now();
+    for (const [key, entry] of Object.entries(raw)) {
+      if (
+        entry &&
+        typeof entry.accessToken === 'string' &&
+        entry.accessToken.length > 0 &&
+        typeof entry.expiresAt === 'number' &&
+        entry.expiresAt > now
+      ) {
+        sessions.set(key, entry);
+      }
+    }
+  } catch {
+    // Ignore unreadable cache file
+  }
+}
+
+function persistSessions(): void {
+  try {
+    fs.mkdirSync(STATE_STORE_DIR, { recursive: true });
+    const obj: Record<string, SessionEntry> = {};
+    const now = Date.now();
+    for (const [key, entry] of sessions.entries()) {
+      if (entry.expiresAt > now) {
+        obj[key] = entry;
+      }
+    }
+    fs.writeFileSync(SESSION_STORE_FILE, JSON.stringify(obj), { encoding: 'utf8', mode: 0o600 });
+  } catch {
+    // Non-fatal; in-memory map remains active
+  }
+}
+
 loadPersistedStates();
+loadPersistedSessions();
 
 export function createOAuthState(): { state: string; nonce: string } {
   const now = Date.now();
@@ -185,14 +224,19 @@ export function saveSessionToken(sessionId: string, accessToken: string): void {
     sessions.delete(oldestKey);
   }
   sessions.set(sessionId, { accessToken, expiresAt: now + SESSION_TTL_MS });
+  persistSessions();
 }
 
 export function getSessionEntry(sessionId: string | undefined): SessionEntry | null {
   if (!sessionId) return null;
+  if (!sessions.has(sessionId)) {
+    loadPersistedSessions();
+  }
   const entry = sessions.get(sessionId);
   if (!entry) return null;
   if (entry.expiresAt <= Date.now()) {
     sessions.delete(sessionId);
+    persistSessions();
     return null;
   }
   return entry;
@@ -209,6 +253,7 @@ export function setSessionBinding(
   const entry = getSessionEntry(sessionId);
   if (!entry) return false;
   entry.linkedBinding = binding;
+  persistSessions();
   return true;
 }
 
@@ -221,11 +266,15 @@ export function setSessionIdentity(
   if (!entry) return false;
   entry.discordUserId = discordUserId.trim();
   entry.discordUsername = discordUsername.trim();
+  persistSessions();
   return true;
 }
 
 export function deleteSessionToken(sessionId: string | undefined): void {
-  if (sessionId) sessions.delete(sessionId);
+  if (sessionId) {
+    sessions.delete(sessionId);
+    persistSessions();
+  }
 }
 
 export function renderOAuthCallbackHtml(

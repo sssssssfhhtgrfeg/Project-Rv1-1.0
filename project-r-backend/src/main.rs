@@ -3,6 +3,7 @@ mod catalog;
 #[allow(dead_code)]
 mod unreleased_sync;
 mod db;
+mod fngg;
 mod legacy_importer;
 mod lobby_bot;
 mod locker_checker;
@@ -47,11 +48,6 @@ use tokio::sync::broadcast;
 use tower_http::cors::CorsLayer;
 use tracing::{error, info};
 use uuid::Uuid;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine;
-use flate2::write::DeflateEncoder;
-use flate2::Compression;
-use std::io::Write;
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct ServerPoolEntry {
@@ -78,6 +74,7 @@ struct AppState {
     lan_host_ip: Arc<RwLock<String>>,
     dataminer: Arc<dataminer::DataminerEngine>,
     asset_resolver: Arc<services::asset_resolver::AssetResolverService>,
+    fngg: Arc<fngg::FnggService>,
     lobby_bots: Arc<lobby_bot::LobbyBotManager>,
 }
 
@@ -4960,143 +4957,27 @@ async fn project_fngg_link_get(
     Path(account_id): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
-    let vault = match state.store.get_or_create_account(&account_id, &account_id) {
+    let clean_id = account_id.trim();
+    if clean_id.is_empty() {
+        return api_error(StatusCode::BAD_REQUEST, "Account ID is required.");
+    }
+    let vault = match state.store.get_or_create_account(clean_id, clean_id) {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::NOT_FOUND, format!("Account not found: {e}")),
     };
-
-    let cache_dir = StdPath::new("data").join("cache");
-    let _ = fs::create_dir_all(&cache_dir);
-    let cache_path = cache_dir.join("fngg_items.json");
-
-    let mut item_map: HashMap<String, u64> = HashMap::new();
-    item_map.insert("AthenaCharacter:CID_001_Athena_Commando_F_Default".to_string(), 1);
-    item_map.insert("AthenaCharacter:CID_017_Athena_Commando_M_AerialAssault".to_string(), 17);
-    item_map.insert("AthenaCharacter:CID_028_Athena_Commando_F_RenegadeRaider".to_string(), 28);
-    item_map.insert("AthenaCharacter:CID_035_Athena_Commando_M_Medieval".to_string(), 35);
-    item_map.insert("AthenaCharacter:CID_563_Athena_Commando_M_8Ball".to_string(), 563);
-    item_map.insert("AthenaCharacter:CID_690_Athena_Commando_M_Midas_Gold".to_string(), 690);
-    item_map.insert("AthenaCharacter:CID_694_Athena_Commando_M_BananaAgent_Gold".to_string(), 694);
-    item_map.insert("AthenaPickaxe:DefaultPickaxe".to_string(), 100);
-    item_map.insert("AthenaGlider:DefaultGlider".to_string(), 200);
-    item_map.insert("AthenaGlider:Glider_Founder_Umbrella".to_string(), 201);
-    item_map.insert("AthenaDance:EID_Floss".to_string(), 300);
-
-    let mut fetched = false;
-    if let Ok(metadata) = fs::metadata(&cache_path) {
-        if let Ok(modified) = metadata.modified() {
-            if let Ok(elapsed) = modified.elapsed() {
-                if elapsed.as_secs() < 86400 {
-                    if let Ok(content) = fs::read_to_string(&cache_path) {
-                        if let Ok(parsed) = serde_json::from_str::<HashMap<String, u64>>(&content) {
-                            for (k, v) in parsed {
-                                item_map.insert(k, v);
-                            }
-                            fetched = true;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if !fetched {
-        if let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build() {
-            if let Ok(resp) = client.get("https://fortnite.gg/api/items.json").send().await {
-                if let Ok(json) = resp.json::<serde_json::Value>().await {
-                    if let Some(items_obj) = json.get("items").and_then(|i| i.as_object()) {
-                        let mut remote_map = HashMap::new();
-                        for (id_str, val) in items_obj {
-                            if let Ok(id_num) = id_str.parse::<u64>() {
-                                if let Some(template) = val.get("templateId").and_then(|t| t.as_str()) {
-                                    remote_map.insert(template.to_string(), id_num);
-                                    item_map.insert(template.to_string(), id_num);
-                                }
-                            }
-                        }
-                        let _ = fs::write(&cache_path, serde_json::to_string(&remote_map).unwrap_or_default());
-                    }
-                }
-            }
-        }
-    }
-
-    let mut item_ids = Vec::new();
-    let mut exported_count = 0;
-    let mut unmapped_count = 0;
-
-    if let Some(athena) = vault.profiles.get("athena") {
-        for (tid, _) in &athena.items {
-            if let Some(&numeric_id) = item_map.get(tid) {
-                if !item_ids.contains(&numeric_id) {
-                    item_ids.push(numeric_id);
-                    exported_count += 1;
-                }
-            } else {
-                let mut hasher = sha2::Sha256::new();
-                hasher.update(tid.as_bytes());
-                let result = hasher.finalize();
-                let fallback_id = u64::from_le_bytes([result[0], result[1], result[2], result[3], result[4], result[5], result[6], result[7]]) % 900_000 + 100_000;
-                if !item_ids.contains(&fallback_id) {
-                    item_ids.push(fallback_id);
-                    exported_count += 1;
-                } else {
-                    unmapped_count += 1;
-                }
-            }
-        }
-    }
-
-    if let Some(common_core) = vault.profiles.get("common_core") {
-        for (tid, _) in &common_core.items {
-            if tid.starts_with("Token:founder") || tid.starts_with("FounderPack:") || tid.starts_with("Token:") {
-                if let Some(&numeric_id) = item_map.get(tid) {
-                    if !item_ids.contains(&numeric_id) {
-                        item_ids.push(numeric_id);
-                        exported_count += 1;
-                    }
-                } else {
-                    let mut hasher = sha2::Sha256::new();
-                    hasher.update(tid.as_bytes());
-                    let result = hasher.finalize();
-                    let fallback_id = u64::from_le_bytes([result[0], result[1], result[2], result[3], result[4], result[5], result[6], result[7]]) % 900_000 + 100_000;
-                    if !item_ids.contains(&fallback_id) {
-                        item_ids.push(fallback_id);
-                        exported_count += 1;
-                    } else {
-                        unmapped_count += 1;
-                    }
-                }
-            }
-        }
-    }
-
-    let payload = json!({
-        "v": 1,
-        "items": item_ids,
-        "created": "2017-09-12T00:00:00.000Z",
-        "vbucks": vault.vbucks,
-        "level": vault.battle_pass_level
-    });
-
-    let json_bytes = serde_json::to_vec(&payload).unwrap_or_default();
-    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
-    if encoder.write_all(&json_bytes).is_err() {
-        return api_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed compressing payload");
-    }
-    let compressed = match encoder.finish() {
-        Ok(c) => c,
-        Err(_) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed finishing compression"),
+    let Some(allowlist) = fngg::load_fngg_export_allowlist() else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Cosmetic release index is unavailable; refusing to export unverified items.",
+        );
     };
-    let encoded = URL_SAFE_NO_PAD.encode(&compressed);
-    let url = format!("https://fortnite.gg{}", encoded);
-
-    Json(json!({
-        "ok": true,
-        "url": url,
-        "exported_count": exported_count,
-        "unmapped_count": unmapped_count,
-        "account_id": account_id
-    })).into_response()
+    let unreleased = fngg::load_fngg_unreleased();
+    let merged = fngg::merged_vault_with_portal_locker(&vault);
+    let item_map = state.fngg.item_map().await;
+    match fngg::build_fngg_link(&merged, &item_map, &allowlist, &unreleased) {
+        Ok(export) => (StatusCode::OK, Json(json!(export))),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
 }
 
 fn build_http_router(state: Arc<AppState>) -> Router {
@@ -5395,6 +5276,7 @@ async fn main() {
         server_pool: Arc::new(RwLock::new(HashMap::new())),
         dataminer: Arc::new(dataminer::DataminerEngine::new("ProjectR_Data", "config")),
         asset_resolver,
+        fngg: Arc::new(fngg::FnggService::new()),
         lobby_bots,
     });
 
