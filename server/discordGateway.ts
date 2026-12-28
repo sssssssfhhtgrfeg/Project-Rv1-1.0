@@ -1507,7 +1507,8 @@ export function startDiscordBotGateway(token: string) {
         } else if (eventType === 'INTERACTION_CREATE' && data['type'] === 2) {
           const interactionId = String(data['id'] || '');
           const interactionToken = String(data['token'] || '');
-          const applicationId = String(data['application_id'] || '');
+          const rawAppId = String(data['application_id'] || '').trim();
+          const applicationId = (rawAppId && !/^0+$/.test(rawAppId)) ? rawAppId : (process.env['DISCORD_CLIENT_ID'] || '').trim();
           const cmdData = (data['data'] || {}) as {
             name?: string;
             options?: InteractionOption[];
