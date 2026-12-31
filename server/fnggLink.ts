@@ -81,9 +81,18 @@ const EXCLUDED_FNGG_BARE_IDS = new Set([
   'umbrella_platinum',
 ]);
 
+/**
+ * Save the World "Search for Survivors" creator banners (2017).
+ * A player chose one commander and got only that commander's banner.
+ * Drop the creator banners and keep only the Unreal Engine banner
+ * (`InfluencerBanner38`).
+ */
+const KEPT_STW_COMMANDER_BANNER = 'influencerbanner38';
+
 export function isExcludedFnggTemplate(templateId: string): boolean {
   const bare = (templateId.split(':').pop() || '').trim().toLowerCase();
-  return EXCLUDED_FNGG_BARE_IDS.has(bare);
+  if (EXCLUDED_FNGG_BARE_IDS.has(bare)) return true;
+  return /^influencerbanner\d+$/.test(bare) && bare !== KEPT_STW_COMMANDER_BANNER;
 }
 
 interface FnggUnreleasedData {
