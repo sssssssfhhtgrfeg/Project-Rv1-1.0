@@ -727,9 +727,10 @@ const EXCLUDED_FNGG_BARE_IDS: &[&str] = &[
 
 /// Save the World "Search for Survivors" creator banners (2017).
 /// A player chose one commander and got only that commander's banner.
-/// Drop the creator banners and keep only the Unreal Engine banner
-/// (`InfluencerBanner38`).
-const KEPT_STW_COMMANDER_BANNER: &str = "influencerbanner38";
+/// Drop the other creator banners and keep the Unreal Engine banner
+/// (`InfluencerBanner38`) and the Super Beard Bros B banner
+/// (`InfluencerBanner36`).
+const KEPT_STW_COMMANDER_BANNERS: &[&str] = &["influencerbanner36", "influencerbanner38"];
 
 fn is_excluded_fngg_template(template_id: &str) -> bool {
     let bare = template_id
@@ -744,7 +745,7 @@ fn is_excluded_fngg_template(template_id: &str) -> bool {
     let is_creator_banner = bare.strip_prefix("influencerbanner").is_some_and(|n| {
         !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
     });
-    is_creator_banner && bare != KEPT_STW_COMMANDER_BANNER
+    is_creator_banner && !KEPT_STW_COMMANDER_BANNERS.contains(&bare.as_str())
 }
 
 /// Real cosmetic item keys that happen to contain "pack" (for example
