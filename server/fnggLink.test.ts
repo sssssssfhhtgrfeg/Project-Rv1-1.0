@@ -93,12 +93,11 @@ test('fngg export drops the four Ranker umbrella variants and keeps the default 
   assert.equal(isExcludedFnggTemplate('AthenaGlider:FounderUmbrella'), false);
 });
 
-test('fngg export drops the STW Search for Survivors creator banners and keeps the Unreal Engine and Super Beard Bros B banners', () => {
-  for (const n of [1, 2, 11, 13, 35, 37, 39, 57, 58]) {
+test('fngg export drops the STW Search for Survivors creator banners and keeps the Unreal Engine banner', () => {
+  for (const n of [1, 2, 11, 13, 35, 36, 37, 39, 57, 58]) {
     assert.equal(isExcludedFnggTemplate(`BannerToken:InfluencerBanner${n}`), true, `creator banner ${n} must not be exported`);
   }
   assert.equal(isExcludedFnggTemplate('BannerToken:InfluencerBanner38'), false);
-  assert.equal(isExcludedFnggTemplate('BannerToken:InfluencerBanner36'), false);
   assert.equal(isExcludedFnggTemplate('BannerToken:BRS18_ScienceDungeonSTW'), false);
   assert.equal(isExcludedFnggTemplate('BannerToken:OtherBanner59'), false);
 });

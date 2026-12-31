@@ -727,10 +727,9 @@ const EXCLUDED_FNGG_BARE_IDS: &[&str] = &[
 
 /// Save the World "Search for Survivors" creator banners (2017).
 /// A player chose one commander and got only that commander's banner.
-/// Drop the other creator banners and keep the Unreal Engine banner
-/// (`InfluencerBanner38`) and the Super Beard Bros B banner
-/// (`InfluencerBanner36`).
-const KEPT_STW_COMMANDER_BANNERS: &[&str] = &["influencerbanner36", "influencerbanner38"];
+/// Drop the creator banners and keep only the Unreal Engine banner
+/// (`InfluencerBanner38`).
+const KEPT_STW_COMMANDER_BANNERS: &[&str] = &["influencerbanner38"];
 
 fn is_excluded_fngg_template(template_id: &str) -> bool {
     let bare = template_id
