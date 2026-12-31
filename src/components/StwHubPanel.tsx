@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Shield } from 'lucide-react';
-import { StwMaxArmoryPanel } from './StwMaxArmoryPanel';
 import { AppleCheckerView } from './AppleCheckerView';
 import {
   AppleCategoryPills,
@@ -38,16 +37,6 @@ interface StwHubPanelProps {
 
 type StwTab = 'overview' | 'inventory' | 'checker' | 'missions';
 
-const BUNDLES: Array<{ id: string; label: string; desc: string }> = [
-  { id: 'founders_ultimate', label: "Founder's Ultimate", desc: 'Nocturno, Limited weapon sets, Defenders & bonuses' },
-  { id: 'founders_limited', label: "Founder's Limited", desc: 'Drumroll, Deconstructor, Quickshot, Masamune & Revolt' },
-  { id: 'storm_king_mythics', label: 'Storm King Mythics', desc: 'All 5 mythic schematics including Wrath & Ravager' },
-  { id: 'platform_ps_xbox', label: 'Platform Packs', desc: 'PlayStation, Xbox, Twitch Prime & promo heroes' },
-  { id: 'starter_packs_all', label: 'Starter Packs', desc: 'Metal Team Leader through Vinderman 2.0' },
-  { id: 'battle_breakers', label: 'Battle Breakers', desc: 'Razor, Kurohomura & Arcade Banner' },
-  { id: 'birthday_heroes', label: 'Birthday Brigade', desc: 'Ramirez, Jonesy, Penny & event rewards' },
-];
-
 const EXCLUSIVE_CATEGORIES: Array<{ id: string; label: string }> = [
   { id: 'all', label: 'All Types' },
   { id: 'founders', label: "Founder's" },
@@ -67,7 +56,6 @@ export function StwHubPanel({
   const [exclusiveCategory, setExclusiveCategory] = useState('all');
   const [items, setItems] = useState<StwExclusiveItem[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
-  const [grantingBundle, setGrantingBundle] = useState<string | null>(null);
   const [bundleNotice, setBundleNotice] = useState<string | null>(null);
   const [bundleError, setBundleError] = useState<string | null>(null);
   const [selectedExclusive, setSelectedExclusive] = useState<StwExclusiveItem | null>(null);
@@ -96,36 +84,6 @@ export function StwHubPanel({
     };
   }, [exclusiveCategory]);
 
-  const handleGrantBundle = async (bundleId: string) => {
-    setGrantingBundle(bundleId);
-    setBundleNotice(null);
-    setBundleError(null);
-    try {
-      const res = await fetch('/api/stw/exclusives/grant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bundle: bundleId }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        error?: string;
-        grantedCount?: number;
-        skippedDuplicates?: number;
-      };
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Could not add bundle.');
-      }
-      setBundleNotice(
-        `Added ${data.grantedCount ?? 0} new item(s) to your Armory.`,
-      );
-      await onRefreshVault?.();
-    } catch (err) {
-      setBundleError(err instanceof Error ? err.message : 'Bundle could not be added.');
-    } finally {
-      setGrantingBundle(null);
-    }
-  };
-
   const [busyQuickStw, setBusyQuickStw] = useState(false);
 
   const handleUnlockAllPlusStw = async () => {
@@ -142,12 +100,14 @@ export function StwHubPanel({
         ok?: boolean;
         error?: string;
         stwCounts?: { schematics?: number; heroes?: number; survivors?: number };
+        lockerItemCount?: number;
+        lockerUnreleasedExcluded?: number;
       };
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'Failed to enable Unlock All + STW.');
       }
       setBundleNotice(
-        `Unlock All + STW applied: ${data.stwCounts?.schematics ?? 0} schematics, ${data.stwCounts?.heroes ?? 0} heroes, ${data.stwCounts?.survivors ?? 0} survivors (1 of each).`,
+        `Unlock All + STW applied: ${typeof data.lockerItemCount === 'number' ? `${data.lockerItemCount.toLocaleString()} official released items from your locker` : 'official released items from your locker'} + ${data.stwCounts?.schematics ?? 0} schematics, ${data.stwCounts?.heroes ?? 0} heroes, ${data.stwCounts?.survivors ?? 0} survivors (1 of each, unreleased/TBD excluded).`,
       );
       await onRefreshVault?.();
     } catch (err) {
@@ -207,65 +167,24 @@ export function StwHubPanel({
       {/* OVERVIEW — Bento Summary + Bundles */}
       {tab === 'overview' ? (
         <div className="space-y-4 apple-fade-enter">
+          {bundleNotice ? (
+            <div className="rounded-xl bg-[#30D158]/15 border border-[#30D158]/30 px-3.5 py-2.5 text-[13px] text-[#30D158]">
+              {bundleNotice}
+            </div>
+          ) : null}
+          {bundleError ? (
+            <div className="rounded-xl bg-[#FF453A]/15 border border-[#FF453A]/30 px-3.5 py-2.5 text-[13px] text-[#FF453A]">
+              {bundleError}
+            </div>
+          ) : null}
+
           <AppleCheckerView scope="stw" hideHeaderStats refreshKey={`${stwPowerLevel}-${bundleNotice || ''}`} />
-
-          {/* Clean Exclusive Bundle Cards */}
-          <div className="rounded-2xl bg-[#1C1C1E] border border-white/[0.08] p-4 sm:p-5 space-y-4 shadow-[0_2px_12px_rgba(0,0,0,0.24)]">
-            <div className="flex items-baseline justify-between gap-2">
-              <div>
-                <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-[#F5F5F7]">
-                  Exclusives &amp; Collections
-                </h2>
-                <p className="text-[13px] text-[#8E8E93]">
-                  Add official Founder&apos;s, Mythic, and Starter Pack collections.
-                </p>
-              </div>
-              <span className="text-[12px] text-[#8E8E93] tabular-nums shrink-0">
-                {items.length} items
-              </span>
-            </div>
-
-            {bundleNotice ? (
-              <div className="rounded-xl bg-[#30D158]/15 border border-[#30D158]/30 px-3.5 py-2.5 text-[13px] text-[#30D158]">
-                {bundleNotice}
-              </div>
-            ) : null}
-            {bundleError ? (
-              <div className="rounded-xl bg-[#FF453A]/15 border border-[#FF453A]/30 px-3.5 py-2.5 text-[13px] text-[#FF453A]">
-                {bundleError}
-              </div>
-            ) : null}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {BUNDLES.map((b) => (
-                <div
-                  key={b.id}
-                  className="rounded-2xl bg-[#2C2C2E]/60 border border-white/[0.06] p-4 flex flex-col justify-between gap-3"
-                >
-                  <div>
-                    <div className="text-[14px] font-semibold text-[#F5F5F7]">{b.label}</div>
-                    <div className="mt-1 text-[12px] leading-relaxed text-[#8E8E93]">{b.desc}</div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={grantingBundle !== null}
-                    onClick={() => void handleGrantBundle(b.id)}
-                    className="h-9 px-3.5 rounded-xl bg-[#3A3A3C] hover:bg-[#48484A] disabled:opacity-50 text-[13px] font-medium text-[#F5F5F7] transition-colors cursor-pointer"
-                  >
-                    {grantingBundle === b.id ? 'Adding…' : 'Add Collection'}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
       ) : null}
 
-      {/* INVENTORY — Max Armory Controls + Exclusives Grid */}
+      {/* INVENTORY — Special Editions Grid (view only) */}
       {tab === 'inventory' ? (
         <div className="space-y-4 apple-fade-enter">
-          <StwMaxArmoryPanel />
-
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2 px-1">
               <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-[#F5F5F7]">

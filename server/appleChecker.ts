@@ -9,6 +9,7 @@ import {
   isPinkPlaceholderIconBuffer,
 } from './phIconDetector.ts';
 import { getVerifiedReleasedStwCatalog, type StwMaxEntry } from './stwCrossEraMax.ts';
+import { getMyLockerItemKeys, isInMyLocker } from './myLockerAllowlist.ts';
 
 export type LosslessGroup = 'locker' | 'stw';
 
@@ -321,6 +322,7 @@ let cachedAllItems: { at: number; signature: string; records: CheckerItemRecord[
 function buildAllRecordsForAccount(): CheckerItemRecord[] {
   const vault = getVault();
   const isUnlockAll = vault.progressionMode === 'unlock_all';
+  const lockerKeys = isUnlockAll ? getMyLockerItemKeys() : null;
   const ownedTemplateSet = new Set(vault.grantedItems.map((i) => i.templateId.toLowerCase()));
   const stwSnap = vault.stwCrossEraSnapshot;
 
@@ -356,7 +358,8 @@ function buildAllRecordsForAccount(): CheckerItemRecord[] {
         const category = classifyLockerTemplate(m.templateId, m.backendType, [], m.category);
         const profileSource: CheckerItemRecord['profile_source'] =
           category === 'banners' ? 'common_core' : 'athena';
-        const owned = isUnlockAll || ownedTemplateSet.has(key);
+        const owned =
+          (isUnlockAll && (!lockerKeys || isInMyLocker(lockerKeys, m.templateId))) || ownedTemplateSet.has(key);
 
         uniqueRecords.set(key, {
           id: m.id,

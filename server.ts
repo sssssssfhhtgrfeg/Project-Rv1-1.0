@@ -51,6 +51,7 @@ import {
   getChapterSpritesCatalog,
   getCosmeticCacheStats,
   getCosmeticIndex,
+  getUnlockAllOfficialIds,
   queryCosmeticCatalog,
   renderLockerCollage,
   syncVaultAthenaFile,
@@ -358,7 +359,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'locker',
-    description: 'Generate an AK47 × Fortnite.gg locker collage PNG (or toggle unlock_all/progression)',
+    description: 'Generate an AK47 × Fortnite.gg locker collage PNG (or apply Unlock All + STW)',
     type: 1,
     category: 'Game & Locker',
     example: '/locker source:Account theme:AK47 (1:1) category:All sort:Rarity',
@@ -471,12 +472,11 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
       },
       {
         name: 'mode',
-        description: 'Optional: toggle vault mode without generating an image',
+        description: 'Optional: apply Unlock All + STW without generating an image (My Locker official released items only)',
         type: 3,
         required: false,
         choices: [
-          { name: 'Unlock All (OT1 through v44.10)', value: 'unlock_all' },
-          { name: 'Progression Mode', value: 'progression' },
+          { name: 'Unlock All + STW (My Locker official released items)', value: 'unlock_all' },
         ],
       },
     ],
@@ -2063,56 +2063,7 @@ app.post('/api/vault/hybrid-config', (req, res) => {
   res.json({ ok: true, vault: enrichVaultWithIcons(updated) });
 });
 
-app.post('/api/vault/mode', (req, res) => {
-  if (!isAllowedRequestOrigin(req.headers.origin)) {
-    res.status(403).json({ error: 'Forbidden origin' });
-    return;
-  }
-  if (!hasExactJsonKeys(req.body, ['progressionMode']) ||
-      typeof req.body.progressionMode !== 'string') {
-    res.status(400).json({ error: 'Invalid request payload.' });
-    return;
-  }
-  if (!['unlock_all', 'progression'].includes(req.body.progressionMode)) {
-    res.status(400).json({ error: 'Invalid progression mode.' });
-    return;
-  }
-  const mode = req.body?.progressionMode === 'progression' ? 'progression' : 'unlock_all';
-  const vault = updateVault((v) => {
-    if (mode === 'unlock_all') {
-      applyUnlockAllMax(v);
-    } else {
-      v.progressionMode = 'progression';
-    }
-  }, 'Web Portal');
-  let stwCounts: Record<string, unknown> | undefined;
-  if (mode === 'unlock_all') {
-    const snapshot = applyStwCrossEraMaxToVault({
-      accountId: vault.accountId,
-      tierMode: vault.stwTierMode || 'auto_era_max',
-      perkMode: vault.stwPerkMode || 'standard_godroll',
-      includeFounders: true,
-      fillBackpack: true,
-      fillStorage: true,
-      buildVersion: vault.buildVersion || '44.10',
-    });
-    stwCounts = snapshot.counts;
-  }
-  const latest = getVault();
-  void syncVaultAthenaFile().catch(() => {});
-  res.json({
-    ok: true,
-    vault: enrichVaultWithIcons(latest),
-    ...buildSpritePayload(latest),
-    ...(stwCounts ? { stwCounts } : {}),
-  });
-});
-
-app.post('/api/vault/unlock-all-stw', (req, res) => {
-  if (!isAllowedRequestOrigin(req.headers.origin)) {
-    res.status(403).json({ error: 'Forbidden origin' });
-    return;
-  }
+async function applyUnlockAllPlusStw(res: express.Response): Promise<void> {
   const updated = updateVault((v) => {
     applyUnlockAllMax(v);
   }, 'Unlock All + STW');
@@ -2125,14 +2076,62 @@ app.post('/api/vault/unlock-all-stw', (req, res) => {
     fillStorage: true,
     buildVersion: updated.buildVersion || '44.10',
   });
+  let lockerItemCount: number | undefined;
+  let lockerUnreleasedExcluded: number | undefined;
+  try {
+    const synced = await syncVaultAthenaFile();
+    lockerItemCount = synced.itemCount;
+    lockerUnreleasedExcluded = synced.unreleasedExcluded;
+  } catch {
+    // Non-fatal: vault state is already saved.
+  }
   const latest = getVault();
-  void syncVaultAthenaFile().catch(() => {});
   res.json({
     ok: true,
     vault: enrichVaultWithIcons(latest),
     ...buildSpritePayload(latest),
     stwCounts: snapshot.counts,
+    lockerItemCount,
+    lockerUnreleasedExcluded,
   });
+}
+
+app.post('/api/vault/mode', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (!hasExactJsonKeys(req.body, ['progressionMode']) ||
+      typeof req.body.progressionMode !== 'string') {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  if (req.body.progressionMode !== 'unlock_all') {
+    res.status(400).json({ error: 'Progression mode was removed. Use Unlock All + STW.' });
+    return;
+  }
+  void applyUnlockAllPlusStw(res);
+});
+
+app.post('/api/vault/unlock-all-stw', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  void applyUnlockAllPlusStw(res);
+});
+
+app.get('/api/vault/unlock-all-ids', async (_req, res) => {
+  try {
+    const index = await getCosmeticIndex(false);
+    const ids = getUnlockAllOfficialIds(index);
+    res.json({ ok: true, ids, total: ids.length });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to load Unlock All item ids.',
+    });
+  }
 });
 
 app.get('/api/vault/athena', async (req, res) => {

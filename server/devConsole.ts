@@ -15,6 +15,7 @@ import {
   updateVault,
 } from './vaultStore.ts';
 import { syncVaultAthenaFile } from './lockerChecker.ts';
+import { applyStwCrossEraMaxToVault } from './stwCrossEraMax.ts';
 import {
   getHardwareProfile,
   loadKeyring,
@@ -70,7 +71,7 @@ export const DEV_COMMAND_SPECS: DevCommandSpec[] = [
   },
   {
     id: 'set_mode',
-    usage: '/mode <unlock_all|progression>',
+    usage: '/mode unlock_all',
     category: 'Economy & Locker',
     description: 'Switch between Unlock All and Progression mode.',
   },
@@ -316,18 +317,24 @@ export function executeDevCommand(
 
     case 'set_mode': {
       const mode = String(safeArgs['mode'] || '').trim().toLowerCase();
-      if (mode !== 'unlock_all' && mode !== 'progression') {
-        const error = 'Mode must be "unlock_all" or "progression".';
+      if (mode !== 'unlock_all') {
+        const error = 'Progression mode was removed. Only "unlock_all" (Unlock All + STW) is available.';
         return { ok: false, error, auditEntry: recordAudit(actor, 'set_mode', error, false) };
       }
-      updateVault((draft) => {
-        if (mode === 'unlock_all') {
-          applyUnlockAllMax(draft);
-        } else {
-          draft.progressionMode = 'progression';
-        }
+      const updated = updateVault((draft) => {
+        applyUnlockAllMax(draft);
       }, actor);
-      const msg = `Switched progression mode to ${mode}.`;
+      applyStwCrossEraMaxToVault({
+        accountId: updated.accountId,
+        tierMode: 'auto_era_max',
+        perkMode: 'standard_godroll',
+        includeFounders: true,
+        fillBackpack: true,
+        fillStorage: true,
+        buildVersion: updated.buildVersion || '44.10',
+      });
+      void syncVaultAthenaFile().catch(() => {});
+      const msg = 'Applied Unlock All + STW (official released items from My Locker only).';
       return { ok: true, message: msg, auditEntry: recordAudit(actor, 'set_mode', msg, true) };
     }
 

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
 import { getVault } from './vaultStore.ts';
+import { getMyLockerItemKeys, isInMyLocker } from './myLockerAllowlist.ts';
 import { evaluatePurgeCandidate } from './releasePurge.ts';
 import {
   isGreenEmPlaceholderIconBuffer,
@@ -802,9 +803,16 @@ export function buildFullCheckerReport(options?: {
   };
 
   const { released, purgedExcluded } = loadRawCatalogItems();
+  const lockerKeys = vault.progressionMode === 'unlock_all' ? getMyLockerItemKeys() : null;
   const ownedSet =
     vault.progressionMode === 'unlock_all'
-      ? null
+      ? lockerKeys
+        ? new Set(
+            released
+              .filter((raw) => isInMyLocker(lockerKeys, raw.templateId))
+              .map((raw) => raw.templateId.toLowerCase()),
+          )
+        : null
       : new Set([
           ...vault.grantedItems.map((i) => i.templateId.toLowerCase()),
           ...(activeAcct?.epicSyncedTemplateIds || []).map((t) => t.toLowerCase()),

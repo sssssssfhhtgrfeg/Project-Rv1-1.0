@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { StwCrossEraProfileSnapshot, StwPerkMode, StwTierMode } from './stwCrossEraMax.ts';
 import { evaluatePurgeCandidate, getSafeFallbackForSlot } from './releasePurge.ts';
 import { isPhPlaceholderEntry } from './phIconDetector.ts';
+import { getMyLockerItemKeys, isInMyLocker } from './myLockerAllowlist.ts';
 
 export type SpriteMasteryStatus = 'uncollected' | 'collected' | 'fully_mastered';
 export type SyncProfileScope = 'both' | 'offline' | 'online';
@@ -685,8 +686,12 @@ export function findOwnedVaultItem(vault: PortalVaultState, templateId: string):
 
 export function isVaultItemOwned(vault: PortalVaultState, templateId: string): boolean {
   if (!templateId.trim()) return false;
-  if (vault.progressionMode === 'unlock_all') return true;
-  return Boolean(findOwnedVaultItem(vault, templateId));
+  if (findOwnedVaultItem(vault, templateId)) return true;
+  if (vault.progressionMode === 'unlock_all') {
+    const lockerKeys = getMyLockerItemKeys();
+    return !lockerKeys || isInMyLocker(lockerKeys, templateId);
+  }
+  return false;
 }
 
 function deduplicateLockerItems(items: LockerItem[]): LockerItem[] {
@@ -1097,7 +1102,7 @@ export function grantVaultItem(
       item: existing,
     };
   }
-  if (current.progressionMode === 'unlock_all') {
+  if (current.progressionMode === 'unlock_all' && isVaultItemOwned(current, cleanId)) {
     const label = options?.name?.trim() || prettifyTemplateName(cleanId);
     const placeholder: LockerItem = {
       templateId: cleanId,
@@ -1110,7 +1115,7 @@ export function grantVaultItem(
     return {
       ok: false,
       alreadyOwned: true,
-      error: `Unlock All is active — you already own ${label} (${cleanId}). Duplicate cosmetics cannot be granted.`,
+      error: `Unlock All + STW is active — you already own ${label} (${cleanId}) from your locker. Duplicate cosmetics cannot be granted.`,
       vault: current,
       item: placeholder,
     };

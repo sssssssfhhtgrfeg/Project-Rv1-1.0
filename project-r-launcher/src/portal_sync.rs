@@ -301,15 +301,11 @@ pub fn push_portal_config(
 
     match post_portal_json(portal_url, "/api/vault/hybrid-config", &hybrid_payload) {
         Ok(mut last_resp) => {
-            let mode_val = if snap.progression_mode == "progression" {
-                "progression"
-            } else {
-                "unlock_all"
-            };
+            // Unlock All + STW is the only unlock option.
             if let Ok(r) = post_portal_json(
                 portal_url,
                 "/api/vault/mode",
-                &json!({ "progressionMode": mode_val }),
+                &json!({ "progressionMode": "unlock_all" }),
             ) {
                 last_resp = r;
             }

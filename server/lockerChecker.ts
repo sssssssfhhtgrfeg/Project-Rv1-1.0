@@ -23,6 +23,7 @@ import {
   isPinkPlaceholderIconBuffer,
   isPlaceholderIconUrl,
 } from './phIconDetector.ts';
+import { getMyLockerItemKeys, getUnreleasedItemIds, isInMyLocker } from './myLockerAllowlist.ts';
 import {
   evaluatePurgeCandidate,
   sanitizeCosmeticVariants,
@@ -1174,6 +1175,52 @@ export function isFortniteGgExportableCosmetic(meta: CosmeticMetadata): boolean 
   return true;
 }
 
+/**
+ * Strict "official released by Epic / Fortnite" check used by Unlock All + STW.
+ * Rejects unreleased flags, PH placeholders, the swept unreleased list and
+ * TBD / placeholder / coming-soon names.
+ */
+export function isOfficialReleasedCosmetic(
+  meta: Pick<CosmeticMetadata, 'id' | 'name' | 'isReleased' | 'backendType' | 'rarity'>,
+  unreleasedIds: Set<string> = getUnreleasedItemIds(),
+): boolean {
+  if (!meta.isReleased) return false;
+  const idLower = (meta.id || '').trim().toLowerCase();
+  const name = (meta.name || '').trim().toLowerCase();
+  if (!idLower || !name) return false;
+  if (isPhPlaceholderEntry(meta)) return false;
+  if (unreleasedIds.has(idLower)) return false;
+  if (/(^|[^a-z])(tbd|tba|placeholder|unreleased|coming soon)([^a-z]|$)/.test(name)) {
+    return false;
+  }
+  if (isUnreleasedBlacklisted(meta.id, meta.name, '', meta.backendType || '', meta.rarity || '')) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Official released catalogue entries that Unlock All + STW may unlock:
+ * only items already present in the owner's Fortnite.gg My Locker link.
+ */
+export function getOfficialUnlockAllMetas(index: CompactMetaIndex): CosmeticMetadata[] {
+  const lockerKeys = getMyLockerItemKeys();
+  const unreleasedIds = getUnreleasedItemIds();
+  const out: CosmeticMetadata[] = [];
+  for (const meta of Object.values(index.itemsById)) {
+    if (!isOfficialReleasedCosmetic(meta, unreleasedIds)) continue;
+    if (!isFortniteGgExportableCosmetic(meta)) continue;
+    if (lockerKeys && !isInMyLocker(lockerKeys, meta.id)) continue;
+    out.push(meta);
+  }
+  return out;
+}
+
+/** Bare ids unlocked by Unlock All + STW (My Locker official released items only). */
+export function getUnlockAllOfficialIds(index: CompactMetaIndex): string[] {
+  return getOfficialUnlockAllMetas(index).map((m) => m.id.toLowerCase());
+}
+
 const SEASON_DATE_RANGES: Array<[string, number]> = [
   ['2026-06-01', 41],
   ['2026-03-19', 40],
@@ -2154,15 +2201,7 @@ export function buildVaultAthenaProfile(
   const seen = new Set<string>();
   let unreleasedExcluded = 0;
 
-  let unreleasedIds = new Set<string>();
-  try {
-    const raw = JSON.parse(
-      fs.readFileSync(path.resolve('data', 'fngg_unreleased.json'), 'utf8'),
-    ) as { itemIds?: string[] };
-    unreleasedIds = new Set((raw.itemIds || []).map((id) => String(id).trim().toLowerCase()));
-  } catch {
-    // Missing list: rely on metadata release flags and placeholder detection.
-  }
+  const unreleasedIds = getUnreleasedItemIds();
 
   const pushVariant = (
     variants: Array<{ channel: string; active: string; owned: string[] }>,
@@ -2257,12 +2296,15 @@ export function buildVaultAthenaProfile(
     };
   };
 
+  // Unlock All + STW: ONLY official released cosmetics that are already in My Locker.
   if (isUnlockAll) {
+    const lockerKeys = getMyLockerItemKeys();
     for (const meta of Object.values(index.itemsById)) {
-      if (!meta.isReleased || isPhPlaceholderEntry(meta) || unreleasedIds.has(meta.id.toLowerCase())) {
+      if (!isOfficialReleasedCosmetic(meta, unreleasedIds) || !isFortniteGgExportableCosmetic(meta)) {
         unreleasedExcluded += 1;
         continue;
       }
+      if (lockerKeys && !isInMyLocker(lockerKeys, meta.id)) continue;
       insertCosmetic(meta);
     }
   }
@@ -2273,7 +2315,7 @@ export function buildVaultAthenaProfile(
       continue;
     }
     const meta = lookupCosmetic(index, item.templateId, item);
-    if (!meta.isReleased || isPhPlaceholderEntry(meta) || unreleasedIds.has(meta.id.toLowerCase())) {
+    if (!isOfficialReleasedCosmetic(meta, unreleasedIds)) {
       unreleasedExcluded += 1;
       continue;
     }
@@ -2286,7 +2328,7 @@ export function buildVaultAthenaProfile(
       continue;
     }
     const meta = lookupCosmetic(index, tid);
-    if (!meta.isReleased || isPhPlaceholderEntry(meta) || unreleasedIds.has(meta.id.toLowerCase())) {
+    if (!isOfficialReleasedCosmetic(meta, unreleasedIds)) {
       unreleasedExcluded += 1;
       continue;
     }
@@ -2526,13 +2568,16 @@ function importFromAccountVault(index: CompactMetaIndex): {
   if (vault.progressionMode === 'unlock_all') {
     const allIndexed = Object.values(index.itemsById);
     if (allIndexed.length > 100) {
+      const lockerKeys = getMyLockerItemKeys();
+      const unreleasedIds = getUnreleasedItemIds();
       const seen = new Set<string>();
       const entries: ResolvedLockerEntry[] = [];
       for (const meta of allIndexed) {
-        if (!meta.isReleased) {
+        if (!isOfficialReleasedCosmetic(meta, unreleasedIds) || !isFortniteGgExportableCosmetic(meta)) {
           unreleasedExcluded += 1;
           continue;
         }
+        if (lockerKeys && !isInMyLocker(lockerKeys, meta.id)) continue;
         const key = meta.id.toLowerCase();
         seen.add(key);
         entries.push({
@@ -3219,7 +3264,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
       const vault = getVault();
       sourceLabel =
         vault.progressionMode === 'unlock_all'
-          ? 'athena.json (Released OT1–v44.10)'
+          ? 'athena.json (My Locker · Official Released)'
           : 'Vault athena.json';
       imported = importFromAthenaJson(built.profile, index);
     } else {
@@ -3230,7 +3275,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     const vault = getVault();
     sourceLabel =
       vault.progressionMode === 'unlock_all'
-        ? 'Unlock All (Released OT1–v44.10)'
+        ? 'Unlock All + STW (My Locker · Official Released)'
         : 'Project R Account Vault';
     imported = importFromAccountVault(index);
   }

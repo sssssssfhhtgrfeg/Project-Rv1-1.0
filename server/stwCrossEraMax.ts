@@ -530,13 +530,6 @@ function buildCuratedFallbackEntries(): StwMaxEntry[] {
     { itemType: 'survivor', baseArchetypeId: 'survivor_mythic_joel', schematicTemplateId: 'Worker:worker_halloween_sr_joel', displayName: 'Joel', assetPath: '/Game/Items/Workers/Mythic', rarity: 'mythic', tier: 5, evolutionPath: 'none', supportsCrystalOreSplit: false, supportsLegacyDoubleElement: false, isFounder: false, isMythic: true, retailReleased: true, introducedCl: CL_HERO_LOADOUT, squadHint: 'squad_attribute_armsdeal_fireteamalpha', personalityHint: 'Dreamer', perkHint: ['Bonus:TrapDurability'] },
     { itemType: 'survivor', baseArchetypeId: 'survivor_mythic_karolina', schematicTemplateId: 'Worker:worker_halloween_sr_karolina', displayName: 'Karolina', assetPath: '/Game/Items/Workers/Mythic', rarity: 'mythic', tier: 5, evolutionPath: 'none', supportsCrystalOreSplit: false, supportsLegacyDoubleElement: false, isFounder: false, isMythic: true, retailReleased: true, introducedCl: CL_HERO_LOADOUT, squadHint: 'squad_attribute_armsdeal_fireteamalpha', personalityHint: 'Adventurous', perkHint: ['Bonus:TrapDurability'] },
   );
-  for (let i = 1; i <= 54; i++) {
-    const [, sqId, pers] = squads[(i - 1) % squads.length];
-    list.push({
-      itemType: 'survivor', baseArchetypeId: `surv_${String(i).padStart(2, '0')}`, schematicTemplateId: `Worker:worker_sr_leg_${String(i).padStart(2, '0')}`, displayName: `Matched Legendary Survivor #${i}`, assetPath: '/Game/Items/Workers/Legendary', rarity: 'legendary', tier: 5, evolutionPath: 'none', supportsCrystalOreSplit: false, supportsLegacyDoubleElement: false, isFounder: false, isMythic: false, retailReleased: true, introducedCl: CL_EARLY_ACCESS, squadHint: sqId, personalityHint: pers, perkHint: ['Bonus:TrapDurability'],
-    });
-  }
-
   const defenders: Array<[string, string, string, 'epic' | 'legendary', boolean]> = [
     ['def_assault', 'Defender:DID_Assault_M_SR_T05', 'Valiant Rifleman (Assault Defender)', 'legendary', false],
     ['def_pistol', 'Defender:DID_Pistol_F_SR_T05', 'Deadeye Gunslinger (Pistol Defender)', 'legendary', false],
@@ -673,54 +666,6 @@ export function getVerifiedReleasedStwCatalog(): StwMaxEntry[] {
         squadHint: curMatch?.squadHint,
         personalityHint: curMatch?.personalityHint,
         perkHint,
-      });
-    }
-
-    const squads: Array<[string, string, string]> = [
-      ['emts', 'squad_attribute_medicine_emtsquad', 'Analytical'],
-      ['fireteam', 'squad_attribute_armsdeal_fireteamalpha', 'Competitive'],
-      ['corps', 'squad_attribute_synthesis_corpsofengineering', 'Analytical'],
-      ['scouting', 'squad_attribute_scavenging_scoutingparty', 'Adventurous'],
-      ['gadgeteers', 'squad_attribute_synthesis_gadgeteers', 'Curious'],
-      ['training', 'squad_attribute_medicine_trainingteam', 'Dependable'],
-      ['closeassault', 'squad_attribute_armsdeal_closeassaultsquad', 'Pragmatic'],
-      ['thinktank', 'squad_attribute_synthesis_thethinktank', 'Dreamer'],
-    ];
-
-    const workerIcons = entries
-      .filter((e) => (e.itemType === 'survivor' || e.itemType === 'lead_survivor') && e.iconUrl)
-      .map((e) => e.iconUrl as string);
-    const defaultWorkerIcon =
-      iconByTypeAndName.get('survivor::survivor') ||
-      workerIcons[0] ||
-      'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/ExportedImages/GenericWorker.png';
-
-    // Fill matched squad survivors so PL 145 squad slotting stays complete with real PNG portraits
-    for (let i = 1; i <= 54; i++) {
-      const [, sqId, pers] = squads[(i - 1) % squads.length];
-      const baseArchetypeId = `survivor:surv_${String(i).padStart(2, '0')}`;
-      if (seenArchetypes.has(baseArchetypeId)) continue;
-      seenArchetypes.add(baseArchetypeId);
-      entries.push({
-        itemType: 'survivor',
-        baseArchetypeId,
-        schematicTemplateId: `Worker:worker_sr_leg_${String(i).padStart(2, '0')}`,
-        displayName: `Matched Legendary Survivor #${i}`,
-        assetPath: '/Game/Items/Workers/Legendary',
-        iconUrl: workerIcons[i % Math.max(1, workerIcons.length)] || defaultWorkerIcon,
-        subType: 'Squad Survivor',
-        rarity: 'legendary',
-        tier: 5,
-        evolutionPath: 'none',
-        supportsCrystalOreSplit: false,
-        supportsLegacyDoubleElement: false,
-        isFounder: false,
-        isMythic: false,
-        retailReleased: true,
-        introducedCl: CL_EARLY_ACCESS,
-        squadHint: sqId,
-        personalityHint: pers,
-        perkHint: ['Bonus:TrapDurability'],
       });
     }
 
@@ -1168,7 +1113,7 @@ export async function renderStwSummaryCardPng(accountIdOverride?: string): Promi
   <text x="80" y="622" fill="#e2e8f0" font-family="sans-serif" font-size="22" font-weight="700">• Founders: Drumroll, Deconstructor, Quickshot, Revolt, Masamune</text>
   <text x="80" y="676" fill="#e2e8f0" font-family="sans-serif" font-size="22" font-weight="700">• Legacy / Meta: Grave Digger, Jack-O, Xenon, Plasmatic Discharger</text>
   <text x="80" y="730" fill="#e2e8f0" font-family="sans-serif" font-size="22" font-weight="700">• 15 Canonical T5 Traps (Sound Wall, Tar Pit, Broadside, Drop, CEF)</text>
-  <text x="80" y="784" fill="#e2e8f0" font-family="sans-serif" font-size="22" font-weight="700">• ${snap.counts.survivors} Survivors (24 Mythic Leads + Joel &amp; Karolina + 54 Matched)</text>
+  <text x="80" y="784" fill="#e2e8f0" font-family="sans-serif" font-size="22" font-weight="700">• ${snap.counts.survivors} Survivors (Official Released Leads &amp; Survivors Only)</text>
   <text x="80" y="838" fill="#e2e8f0" font-family="sans-serif" font-size="22" font-weight="700">• ${snap.counts.heroes} Heroes  •  ${snap.counts.defenders} Defenders  •  ${snap.counts.gadgets}/8 Gadgets Maxed</text>
   <text x="80" y="892" fill="#34d399" font-family="sans-serif" font-size="21" font-weight="700">✓ ZERO TBD • ZERO DEV/TEST • ZERO DUPES • ZERO PINK PH ICONS</text>
   <text x="80" y="944" fill="#94a3b8" font-family="monospace" font-size="18">Collection Book: ${snap.counts.collectionBookSchematics} Schematics | ${snap.counts.collectionBookPeople} People (cb: UUIDv5)</text>

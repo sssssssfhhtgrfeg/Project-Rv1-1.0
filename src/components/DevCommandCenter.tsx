@@ -512,19 +512,10 @@ export const DevCommandCenter: React.FC<DevCommandCenterProps> = ({
                 <button
                   type="button"
                   disabled={running}
-                  onClick={() =>
-                    void runCommand({
-                      command: 'set_mode',
-                      args: {
-                        mode:
-                          overview.vaultSummary.progressionMode === 'unlock_all' ? 'progression' : 'unlock_all',
-                      },
-                    })
-                  }
+                  onClick={() => void runCommand({ command: 'set_mode', args: { mode: 'unlock_all' } })}
                   className="px-2.5 py-1 rounded border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[11px] text-[#F5F5F7]"
                 >
-                  Switch to{' '}
-                  {overview.vaultSummary.progressionMode === 'unlock_all' ? 'Progression' : 'Unlock All'}
+                  Unlock All + STW
                 </button>
                 <button
                   type="button"

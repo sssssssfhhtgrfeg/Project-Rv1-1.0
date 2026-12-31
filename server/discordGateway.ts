@@ -13,11 +13,11 @@ import {
   resolveVaultPath,
   revokeVaultItem,
   rotateVaultShop,
+  isVaultItemOwned,
   updateVault,
   type EquippedLoadout,
 } from './vaultStore.ts';
 import {
-  getCosmeticCacheStats,
   renderLockerCollage,
   syncVaultAthenaFile,
   type LockerCategoryFilter,
@@ -130,11 +130,7 @@ function formatBuildLabel(version: string): string {
 
 function formatLockerCountLabel(v: ReturnType<typeof getVault>): string {
   if (v.progressionMode === 'unlock_all') {
-    const cache = getCosmeticCacheStats();
-    if (cache.releasedCount > 100) {
-      return `${cache.releasedCount.toLocaleString()} Released Cosmetics (${cache.unreleasedExcluded.toLocaleString()} unreleased excluded)`;
-    }
-    return 'All Released OT1–v44.10 Cosmetics (syncing index…)';
+    return 'Official released Epic/Fortnite items from My Locker (unreleased/TBD excluded)';
   }
   return `${v.grantedItems.length.toLocaleString()} Locker Items`;
 }
@@ -513,21 +509,24 @@ export function runCommandAgainstVault(
     }
 
     case 'locker': {
-      const modeRaw = optStr(options, 'mode') === 'progression' ? 'progression' : 'unlock_all';
       const updated = updateVault((v) => {
-        if (modeRaw === 'unlock_all') {
-          applyUnlockAllMax(v);
-        } else {
-          v.progressionMode = 'progression';
-        }
+        applyUnlockAllMax(v);
       }, actor);
+      applyStwCrossEraMaxToVault({
+        accountId: updated.accountId,
+        tierMode: 'auto_era_max',
+        perkMode: 'standard_godroll',
+        includeFounders: true,
+        fillBackpack: true,
+        fillStorage: true,
+        buildVersion: updated.buildVersion || '44.10',
+      });
+      void syncVaultAthenaFile().catch(() => {});
       const thumb = resolveCosmeticPngUrl(updated.equipped.character, undefined, FORTNITE_PNGS.blackKnight);
       return {
-        title: `Locker Mode Updated: ${updated.progressionMode}`,
+        title: 'Locker Mode Updated: Unlock All + STW',
         description:
-          modeRaw === 'unlock_all'
-            ? `**Maxed Everything (OT1–v44.10+, Unreleased Excluded):**\n• **Locker:** ${formatLockerCountLabel(updated)}\n• **Unified Index:** 25k+ (\`br\`, \`tracks\`, \`instruments\`, \`cars\`, \`lego\`, \`legoKits\`, \`beans\`)\n• **V-Bucks:** \`1,000,000\` | **BP Level:** \`1,000\` (\`80M XP\`)\n• **STW:** \`PL 145\` (Twine Peaks + 144s) | **Refunds:** \`3/3\`\n• **Golden Peely & 8-Ball:** \`100%\``
-            : `Progression mode saved without launching Fortnite (**${updated.grantedItems.length}** tracked items, duplicate protection active).`,
+          `**Unlock All + STW Applied:**\n• **Locker:** ${formatLockerCountLabel(updated)}\n• **V-Bucks:** \`1,000,000\` | **BP Level:** \`1,000\` (\`80M XP\`)\n• **STW:** \`PL 145\` (Twine Peaks + 144s) | **Refunds:** \`3/3\`\n• **Golden Peely & 8-Ball:** \`100%\``,
         color: COLOR_GREEN,
         thumbnail: { url: thumb },
         image: { url: thumb },
@@ -635,15 +634,11 @@ export function runCommandAgainstVault(
       const v = isRotate ? rotateVaultShop(actor) : getVault();
       const sourceLabel = v.shopSource === 'live' ? 'Live Daily Shop' : 'Curated Rotation';
       const lines = v.shopOffers.map((o) => {
-        const owned =
-          v.progressionMode === 'unlock_all' ||
-          v.grantedItems.some((item) => item.templateId.toLowerCase() === o.templateId.toLowerCase());
+        const owned = isVaultItemOwned(v, o.templateId);
         return `• **${o.title}** (${o.section}) — \`${o.priceVbucks} V-Bucks\`${owned ? ' · **Owned**' : ''}`;
       });
       const extraEmbeds: DiscordEmbedPayload[] = v.shopOffers.slice(0, 8).map((o) => {
-        const owned =
-          v.progressionMode === 'unlock_all' ||
-          v.grantedItems.some((item) => item.templateId.toLowerCase() === o.templateId.toLowerCase());
+        const owned = isVaultItemOwned(v, o.templateId);
         return {
           title: `${o.title} (${o.rarity})`,
           description: `${o.section} • ${o.category} • **${owned ? 'Owned (Duplicate Blocked)' : `${o.priceVbucks} V-Bucks`}**`,
@@ -1010,27 +1005,25 @@ export function runCommandAgainstVault(
         };
       }
       if (action === 'mode-unlock') {
-        updateVault((draft) => {
+        const updated = updateVault((draft) => {
           applyUnlockAllMax(draft);
         }, actor);
+        applyStwCrossEraMaxToVault({
+          accountId: updated.accountId,
+          tierMode: 'auto_era_max',
+          perkMode: 'standard_godroll',
+          includeFounders: true,
+          fillBackpack: true,
+          fillStorage: true,
+          buildVersion: updated.buildVersion || '44.10',
+        });
+        void syncVaultAthenaFile().catch(() => {});
         return {
-          title: 'Mode Switched: Unlock All',
-          description: 'Vault set to Unlock All with max stats, STW PL 145, and 1,000,000 V-Bucks.',
+          title: 'Mode Switched: Unlock All + STW',
+          description:
+            'Vault set to Unlock All + STW with max stats, STW PL 145, official released items from My Locker only, and 1,000,000 V-Bucks.',
           color: COLOR_GREEN,
           thumbnail: { url: FORTNITE_PNGS.midas },
-          footer,
-          ephemeral: true,
-        };
-      }
-      if (action === 'mode-progress') {
-        updateVault((draft) => {
-          draft.progressionMode = 'progression';
-        }, actor);
-        return {
-          title: 'Mode Switched: Progression',
-          description: 'Vault set to Progression mode.',
-          color: COLOR_GOLD,
-          thumbnail: { url: FORTNITE_PNGS.blackKnight },
           footer,
           ephemeral: true,
         };

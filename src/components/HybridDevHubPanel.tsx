@@ -276,21 +276,6 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
     }
   };
 
-  const handleToggleMode = async () => {
-    const nextMode = vault?.progressionMode === 'unlock_all' ? 'progression' : 'unlock_all';
-    const success = await onMutateVault(
-      '/api/vault/mode',
-      { progressionMode: nextMode },
-      `Switched to ${nextMode === 'unlock_all' ? 'Unlock All (All 2,000+ Items)' : 'Progression Mode'}.`,
-    );
-    if (success) {
-      setFeedback({
-        ok: true,
-        text: `Mode updated to ${nextMode === 'unlock_all' ? 'Unlock All' : 'Progression'}!`,
-      });
-    }
-  };
-
   const handleCopy = (text: string, id: string) => {
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(text);
@@ -752,20 +737,11 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
           <div className="space-y-3">
             <div className="flex items-center justify-between p-3 rounded-2xl border border-white/[0.08] bg-[#2C2C2E]/55">
               <div>
-                <div className="text-xs font-semibold text-white">Cosmetic Progression Mode</div>
+                <div className="text-xs font-semibold text-white">Unlock All + STW</div>
                 <div className="text-[11px] text-[#8E8E93]">
-                  {vault?.progressionMode === 'unlock_all'
-                    ? 'Unlock All Active (All 2,000+ items unlocked)'
-                    : 'Standard Progression Mode'}
+                  Only official released Epic/Fortnite items from your locker are unlocked. Other unlock options are removed.
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleToggleMode}
-                className="px-3 py-1.5 rounded-xl border border-white/[0.12] bg-[#2C2C2E] hover:bg-[#3A3A3C] text-xs text-white transition-colors"
-              >
-                Switch to {vault?.progressionMode === 'unlock_all' ? 'Progression' : 'Unlock All'}
-              </button>
             </div>
 
             <div className="space-y-1.5">
