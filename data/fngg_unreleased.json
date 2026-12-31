@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-28T02:08:06.026Z",
+  "generatedAt": "2026-12-31T15:56:14.985Z",
   "description": "Cosmetics and bundles that are in Fortnite game files but not officially released. Swept on 2026-12-28 from multiple sources and cross-checked against Fortnite.gg release dates.",
   "sources": [
     "Fortnite.gg unreleased list (fortnite.gg/cosmetics?tag=unreleased, 526 ids)",
@@ -10,7 +10,7 @@
   ],
   "counts": {
     "ggIds": 547,
-    "itemIds": 492,
+    "itemIds": 482,
     "bundleKeys": 51
   },
   "ggIds": [
@@ -567,7 +567,6 @@
     "backpack_bugbeliever",
     "backpack_covertshadow",
     "backpack_edgycrush",
-    "backpack_glitmask",
     "backpack_goldenflash_keytar",
     "backpack_nightbloom",
     "backpack_nightbloom_keytar",
@@ -659,15 +658,11 @@
     "carskin_takumiiitecharrows",
     "carskin_zrfaglet01",
     "character_dosageunseen",
-    "character_embergown",
-    "character_glitmask",
-    "character_midnightgala",
     "character_nightbloom",
     "character_scalybutcher",
     "character_woolexpo",
     "character_wrenchpeel",
     "companion_pufftumble",
-    "companion_purrsnap",
     "contrail_rosescour",
     "eid_anxiety",
     "eid_bass_jammingurbanatlanta",
@@ -684,7 +679,6 @@
     "eid_keytar_tippytappies",
     "eid_mic_jammingchill",
     "eid_mic_jammingurbanatlanta",
-    "eid_midnightgala",
     "eid_muffinladle_gas",
     "eid_poutyclap",
     "eid_rhymelockreward",
@@ -904,11 +898,9 @@
     "pickaxe_barbshiv",
     "pickaxe_blankslate",
     "pickaxe_bugbeliever",
-    "pickaxe_embergown",
     "pickaxe_goldenflash_keytar",
     "pickaxe_id_075_huya",
     "pickaxe_id_076_douyu",
-    "pickaxe_midnightgala",
     "pickaxe_nightbloom",
     "pickaxe_nightbloom_keytar",
     "pickaxe_softvase",
@@ -919,7 +911,6 @@
     "shoes_chorenoodleboulder",
     "shoes_darkthief",
     "shoes_manastride",
-    "shoes_velvetvault",
     "sparks_goldenflash_keytar",
     "sparks_nightbloom_keytar",
     "spid_057_creepybunny",
@@ -1040,7 +1031,6 @@
     "wrap_greenflame",
     "wrap_grizzlydemise",
     "wrap_gulchtruce",
-    "wrap_midnightgala",
     "wrap_neonsmile",
     "wrap_rainbowclouds",
     "wrap_rankedtrooper",
@@ -1108,5 +1098,77 @@
     "wheel_ran_bundle",
     "wheel_scar_bundle",
     "youthflume_bundle"
+  ],
+  "graduatedHistory": [
+    {
+      "id": "Backpack_GlitMask",
+      "name": "Gilded Bulwark",
+      "proof": "live_item_shop",
+      "detail": "Live Item Shop (Society Masquerade Bundle)",
+      "graduatedAt": "2026-12-31T15:56:14.985Z"
+    },
+    {
+      "id": "Character_EmberGown",
+      "name": "Masquerade Valeria",
+      "proof": "live_item_shop",
+      "detail": "Live Item Shop rotation",
+      "graduatedAt": "2026-12-31T15:56:14.985Z"
+    },
+    {
+      "id": "Character_GlitMask",
+      "name": "Masquerade Nisha",
+      "proof": "live_item_shop",
+      "detail": "Live Item Shop rotation",
+      "graduatedAt": "2026-12-31T15:56:14.985Z"
+    },
+    {
+      "id": "Character_MidnightGala",
+      "name": "Masquerade Montague",
+      "proof": "live_item_shop",
+      "detail": "Live Item Shop rotation",
+      "graduatedAt": "2026-12-31T15:56:14.985Z"
+    },
+    {
+      "id": "Companion_PurrSnap",
+      "name": "Boomkitty",
+      "proof": "live_item_shop",
+      "detail": "Live Item Shop rotation",
+      "graduatedAt": "2026-12-31T15:56:14.985Z"
+    },
+    {
+      "id": "EID_MidnightGala",
+      "name": "Diamond Rain",
+      "proof": "live_item_shop",
+      "detail": "Live Item Shop (Society Masquerade Bundle)",
+      "graduatedAt": "2026-12-31T15:56:14.985Z"
+    },
+    {
+      "id": "Pickaxe_EmberGown",
+      "name": "Everburn Fan",
+      "proof": "live_item_shop",
+      "detail": "Live Item Shop (Society Masquerade Bundle)",
+      "graduatedAt": "2026-12-31T15:56:14.985Z"
+    },
+    {
+      "id": "Pickaxe_MidnightGala",
+      "name": "Diamondheart Blade",
+      "proof": "live_item_shop",
+      "detail": "Live Item Shop (Society Masquerade Bundle)",
+      "graduatedAt": "2026-12-31T15:56:14.985Z"
+    },
+    {
+      "id": "Shoes_VelvetVault",
+      "name": "Flamelick Heels",
+      "proof": "live_item_shop",
+      "detail": "Live Item Shop (Society Masquerade Bundle)",
+      "graduatedAt": "2026-12-31T15:56:14.985Z"
+    },
+    {
+      "id": "Wrap_MidnightGala",
+      "name": "Gala's Glamor",
+      "proof": "live_item_shop",
+      "detail": "Live Item Shop (Society Masquerade Bundle)",
+      "graduatedAt": "2026-12-31T15:56:14.985Z"
+    }
   ]
 }
