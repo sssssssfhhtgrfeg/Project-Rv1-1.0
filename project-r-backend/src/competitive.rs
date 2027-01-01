@@ -57,6 +57,8 @@ struct CompetitiveData {
     kept_arena_wraps: Vec<String>,
     #[serde(rename = "fncsChampionTemplateIds")]
     fncs_champion_template_ids: Vec<String>,
+    #[serde(rename = "tournamentHoldTemplateIds", default)]
+    tournament_hold_template_ids: Vec<String>,
 }
 
 fn data() -> &'static CompetitiveData {
@@ -106,6 +108,15 @@ pub fn fncs_champion_template_ids() -> &'static [String] {
     &data().fncs_champion_template_ids
 }
 
+pub fn is_tournament_held(template_id: &str) -> bool {
+    let bare = bare_id(template_id);
+    !bare.is_empty()
+        && data()
+            .tournament_hold_template_ids
+            .iter()
+            .any(|tid| bare_id(tid) == bare)
+}
+
 pub fn kept_arena_wrap_template_ids() -> &'static [String] {
     &data().kept_arena_wraps
 }
@@ -136,9 +147,13 @@ pub fn forced_competitive_template_ids() -> Vec<String> {
         set.insert(tid.clone());
     }
     for tid in data().fncs_champion_template_ids.iter() {
-        set.insert(tid.clone());
+        if !is_tournament_held(tid) {
+            set.insert(tid.clone());
+        }
     }
-    set.into_iter().collect()
+    set.into_iter()
+        .filter(|tid| !is_tournament_held(tid))
+        .collect()
 }
 
 pub fn parse_placement(raw: &str) -> Option<u32> {

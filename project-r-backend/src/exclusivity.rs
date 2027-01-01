@@ -53,6 +53,9 @@ pub fn is_removed(template_id: &str) -> bool {
     if matches!(bare.as_str(), "emoji_s12_ego" | "emoticon_rivalry2") {
         return true;
     }
+    if crate::competitive::is_tournament_held(template_id) {
+        return true;
+    }
     if crate::competitive::is_removed_share_the_love(template_id) {
         return true;
     }

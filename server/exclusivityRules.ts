@@ -21,6 +21,7 @@ interface CompetitiveVariantsFile {
   shareTheLoveKept: string;
   keptArenaWraps: string[];
   fncsChampionTemplateIds: string[];
+  tournamentHoldTemplateIds?: string[];
 }
 
 const COMPETITIVE_DATA = JSON.parse(
@@ -41,6 +42,8 @@ const SHARE_THE_LOVE_REMOVED_BARE = new Set(SHARE_THE_LOVE_REMOVED.map((id) => b
 
 export const MODERN_RANKED_BASE_TEMPLATE_IDS = COMPETITIVE_DATA.rankedTemplateIds.slice();
 export const FNCS_CHAMPION_TEMPLATE_IDS = COMPETITIVE_DATA.fncsChampionTemplateIds.slice();
+export const TOURNAMENT_HOLD_TEMPLATE_IDS = (COMPETITIVE_DATA.tournamentHoldTemplateIds || []).slice();
+const TOURNAMENT_HOLD_BARE_IDS = new Set(TOURNAMENT_HOLD_TEMPLATE_IDS.map((id) => bareId(id)));
 export const BATTLE_PASS_PERMANENT_LOCK_IDS = Object.keys(
   COMPETITIVE_DATA.battlePassPermanentLocks,
 );
@@ -55,7 +58,7 @@ export const FORCED_COMPETITIVE_TEMPLATE_IDS = Array.from(
     ...FNCS_CHAMPION_TEMPLATE_IDS,
     ...BATTLE_PASS_PERMANENT_LOCK_TEMPLATE_IDS,
   ]),
-);
+).filter((id) => !TOURNAMENT_HOLD_BARE_IDS.has(bareId(id)));
 
 export const MODERN_RANKED_VARIANTS: Record<string, LockedVariant[]> = {};
 for (const [bare, list] of Object.entries(COMPETITIVE_DATA.rankedVariants)) {
@@ -170,9 +173,15 @@ export function isModernRankedBaseTemplate(templateId: string): boolean {
   return MODERN_RANKED_BASE_TEMPLATE_IDS.some((id) => bareId(id) === bare);
 }
 
+export function isTournamentHeldTemplate(templateId: string): boolean {
+  const bare = bareId(templateId);
+  return Boolean(bare) && TOURNAMENT_HOLD_BARE_IDS.has(bare);
+}
+
 export function isExclusivityRemovedTemplate(templateId: string): boolean {
   const bare = bareId(templateId);
   if (!bare) return false;
+  if (TOURNAMENT_HOLD_BARE_IDS.has(bare)) return true;
   if (REMOVED_BARE_IDS.has(bare)) return true;
   if (SHARE_THE_LOVE_REMOVED_BARE.has(bare)) return true;
   if (/^spid_08[5-8]_sharethelove/i.test(bare)) return true;

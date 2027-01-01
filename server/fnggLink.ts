@@ -5,6 +5,7 @@ import { getFortniteGgItemsMap, LEGACY_ID_ALIASES } from './fortniteAssets.ts';
 import { buildVaultAthenaProfile, getCosmeticIndex, isFortniteGgExportableCosmetic } from './lockerChecker.ts';
 import { getVault } from './vaultStore.ts';
 import { loadAccountsVault } from './lockerCheckerV2.ts';
+import { isExclusivityRemovedTemplate } from './exclusivityRules.ts';
 
 /**
  * Built-in Fortnite.gg locker link exporter for the web portal.
@@ -330,6 +331,7 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
     if (!prefix || !templateId.includes(':')) return;
     // The locker container is not a cosmetic item.
     if (prefix === 'CosmeticLocker') return;
+    if (isExclusivityRemovedTemplate(templateId)) return;
     if (isExcludedFnggTemplate(templateId)) return;
     // `athena` holds every cosmetic category (outfits, LEGO styles/builds,
     // racing, festival, banners, companions, kicks, ...). Export all of them.
