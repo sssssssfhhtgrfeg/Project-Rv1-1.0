@@ -8,6 +8,7 @@ const CATEGORIES: Array<{ value: string; label: string }> = [
   { value: 'pickaxes', label: 'Pickaxes' },
   { value: 'gliders', label: 'Gliders' },
   { value: 'emotes', label: 'Emotes' },
+  { value: 'builtin_emotes', label: 'Built-in Emotes' },
   { value: 'wraps', label: 'Wraps' },
   { value: 'contrails', label: 'Contrails' },
   { value: 'kicks', label: 'Kicks' },
@@ -36,8 +37,16 @@ export function LockerCardGenerator() {
   const [error, setError] = useState<string | null>(null);
   const [imageInfo, setImageInfo] = useState<{ width: number; height: number; bytes: number } | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageInfo, setPageInfo] = useState<{
+    page: number;
+    totalPages: number;
+    totalItems: number;
+    pageSize: number;
+  } | null>(null);
   const currentUrlRef = useRef<string | null>(null);
   const requestIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams();
@@ -49,17 +58,26 @@ export function LockerCardGenerator() {
     params.set('show_variant_counts', showVariantCounts ? '1' : '0');
     params.set('exclude_sprays_emojis', excludeSpraysEmojis ? '1' : '0');
     if (targetBuild) params.set('target_build', targetBuild);
+    params.set('page', String(page));
     return params.toString();
+  }, [category, sortBy, columns, showNames, showSeasonBadges, showVariantCounts, excludeSpraysEmojis, targetBuild, page]);
+
+  useEffect(() => {
+    setPage(1);
   }, [category, sortBy, columns, showNames, showSeasonBadges, showVariantCounts, excludeSpraysEmojis, targetBuild]);
 
   const loadPreview = useCallback(async () => {
     const requestId = ++requestIdRef.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     setError(null);
     try {
       const resp = await fetch(`/api/vault/locker-image?${queryString}`, {
         credentials: 'include',
         cache: 'no-store',
+        signal: controller.signal,
       });
       if (!resp.ok) {
         let message = `Could not render locker PNG (HTTP ${resp.status}).`;
@@ -77,6 +95,18 @@ export function LockerCardGenerator() {
       if (currentUrlRef.current) URL.revokeObjectURL(currentUrlRef.current);
       currentUrlRef.current = nextUrl;
       setPreviewUrl(nextUrl);
+      const parsedTotalPages = Number(resp.headers.get('x-locker-total-pages') || '1');
+      const parsedPage = Number(resp.headers.get('x-locker-page') || String(page));
+      const parsedTotalItems = Number(resp.headers.get('x-locker-total-items') || '0');
+      const parsedPageSize = Number(resp.headers.get('x-locker-page-size') || '500');
+      const safePage = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+      setPageInfo({
+        page: safePage,
+        totalPages: Number.isFinite(parsedTotalPages) && parsedTotalPages > 0 ? parsedTotalPages : 1,
+        totalItems: Number.isFinite(parsedTotalItems) && parsedTotalItems > 0 ? parsedTotalItems : 0,
+        pageSize: Number.isFinite(parsedPageSize) && parsedPageSize > 0 ? parsedPageSize : 500,
+      });
+      if (safePage !== page) setPage(safePage);
       const bitmap = await createImageBitmap(blob).catch(() => null);
       setImageInfo({
         width: bitmap?.width ?? 0,
@@ -86,13 +116,14 @@ export function LockerCardGenerator() {
       bitmap?.close();
     } catch (err) {
       if (requestId !== requestIdRef.current) return;
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       setError(err instanceof Error ? err.message : 'Could not render locker PNG.');
       setPreviewUrl(null);
       setImageInfo(null);
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [queryString]);
+  }, [queryString, page]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -103,6 +134,7 @@ export function LockerCardGenerator() {
 
   useEffect(
     () => () => {
+      abortRef.current?.abort();
       if (currentUrlRef.current) URL.revokeObjectURL(currentUrlRef.current);
     },
     [],
@@ -223,6 +255,11 @@ export function LockerCardGenerator() {
             Exclude sprays &amp; emojis
           </label>
         ) : null}
+        {category === 'builtin_emotes' ? (
+          <span className="text-[11px] text-[#8E8E93]">
+            Shown separately from regular Emotes. Each one belongs to its owner cosmetic.
+          </span>
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -238,7 +275,7 @@ export function LockerCardGenerator() {
         {previewUrl ? (
           <a
             href={previewUrl}
-            download={`locker-${category}.png`}
+            download={`locker-${category}${(pageInfo?.totalPages ?? 1) > 1 ? `-page-${pageInfo?.page ?? page}` : ''}.png`}
             className="h-8 px-3.5 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] text-[12px] font-semibold text-white inline-flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" />
@@ -257,6 +294,35 @@ export function LockerCardGenerator() {
         {imageInfo && imageInfo.width > 0 ? (
           <span className="text-[11px] text-[#8E8E93] tabular-nums">
             {imageInfo.width}×{imageInfo.height} · {Math.max(1, Math.round(imageInfo.bytes / 1024))} KB
+          </span>
+        ) : null}
+        {pageInfo && pageInfo.totalPages > 1 ? (
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={loading || pageInfo.page <= 1}
+              className="h-8 px-3 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] disabled:opacity-40 text-[12px] font-medium text-[#F5F5F7]"
+            >
+              Previous
+            </button>
+            <span className="text-[11px] text-[#AEAEB2] tabular-nums">
+              Page {pageInfo.page} / {pageInfo.totalPages} · Showing{' '}
+              {Math.min(pageInfo.totalItems, (pageInfo.page - 1) * pageInfo.pageSize + 1)}–
+              {Math.min(pageInfo.totalItems, pageInfo.page * pageInfo.pageSize)} of {pageInfo.totalItems}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.min(pageInfo.totalPages, p + 1))}
+              disabled={loading || pageInfo.page >= pageInfo.totalPages}
+              className="h-8 px-3 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] disabled:opacity-40 text-[12px] font-medium text-[#F5F5F7]"
+            >
+              Next
+            </button>
+          </div>
+        ) : pageInfo && pageInfo.totalItems > 0 ? (
+          <span className="text-[11px] text-[#8E8E93] tabular-nums">
+            {pageInfo.totalItems.toLocaleString()} items
           </span>
         ) : null}
       </div>

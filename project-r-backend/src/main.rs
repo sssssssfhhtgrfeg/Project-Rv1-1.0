@@ -706,6 +706,19 @@ async fn project_locker_image_get(
             );
         }
     }
+    let page = match params.get("page").map(|s| s.trim()) {
+        Some(raw) if !raw.is_empty() => match raw.parse::<u32>() {
+            Ok(p) if (1..=100_000).contains(&p) => Some(p),
+            _ => {
+                return raika_json_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_page",
+                    "page must be an integer between 1 and 100000.",
+                )
+            }
+        },
+        _ => None,
+    };
     let query = LockerRenderQuery {
         category,
         columns,
@@ -714,6 +727,7 @@ async fn project_locker_image_get(
         show_season_badges: query_bool(&params, "show_season_badges", true),
         show_variant_counts: query_bool(&params, "show_variant_counts", true),
         target_build,
+        page,
     };
 
     let vault = match state.store.get_or_create_account(clean_id, clean_id) {
@@ -731,16 +745,27 @@ async fn project_locker_image_get(
         .render_from_vault(&vault, &state.store, &state.config, &query)
         .await
     {
-        Ok(png) => {
-            let mut response = axum::response::Response::new(axum::body::Body::from(png));
-            response.headers_mut().insert(
+        Ok(rendered) => {
+            let mut response = axum::response::Response::new(axum::body::Body::from(rendered.png));
+            let headers_mut = response.headers_mut();
+            headers_mut.insert(
                 header::CONTENT_TYPE,
                 axum::http::HeaderValue::from_static("image/png"),
             );
-            response.headers_mut().insert(
+            headers_mut.insert(
                 header::CACHE_CONTROL,
                 axum::http::HeaderValue::from_static("no-store"),
             );
+            for (name, value) in [
+                ("x-locker-total-items", rendered.total_matches.to_string()),
+                ("x-locker-page", rendered.page.to_string()),
+                ("x-locker-page-size", rendered.page_size.to_string()),
+                ("x-locker-total-pages", rendered.total_pages.to_string()),
+            ] {
+                if let Ok(header_value) = axum::http::HeaderValue::from_str(&value) {
+                    headers_mut.insert(axum::http::header::HeaderName::from_static(name), header_value);
+                }
+            }
             response
         }
         Err(e) => raika_json_error(

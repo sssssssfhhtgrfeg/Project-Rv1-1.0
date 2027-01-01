@@ -2078,6 +2078,7 @@ app.get('/api/vault/locker-image', async (req, res) => {
     'show_variant_counts',
     'exclude_sprays_emojis',
     'target_build',
+    'page',
   ];
   const params = new URLSearchParams();
   for (const key of allowedQueryKeys) {
@@ -2110,6 +2111,15 @@ app.get('/api/vault/locker-image', async (req, res) => {
       }
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', 'no-store');
+      for (const headerName of [
+        'x-locker-total-items',
+        'x-locker-page',
+        'x-locker-page-size',
+        'x-locker-total-pages',
+      ]) {
+        const value = upstream.headers.get(headerName);
+        if (value) res.setHeader(headerName, value);
+      }
       res.status(200).send(bytes);
       return;
     }

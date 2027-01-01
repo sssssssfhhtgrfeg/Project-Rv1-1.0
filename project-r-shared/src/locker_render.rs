@@ -108,6 +108,7 @@ pub enum LockerRenderCategory {
         #[serde(default = "default_true")]
         exclude_sprays_emojis: bool,
     },
+    BuiltInEmotes,
     Wraps,
     Contrails,
     Kicks,
@@ -138,6 +139,7 @@ impl LockerRenderCategory {
             "emotes" | "emote" | "dances" => Ok(Self::Emotes {
                 exclude_sprays_emojis,
             }),
+            "builtinemotes" | "builtin" | "builtin_emotes" => Ok(Self::BuiltInEmotes),
             "wraps" | "wrap" => Ok(Self::Wraps),
             "contrails" | "contrail" | "skydivecontrails" => Ok(Self::Contrails),
             "kicks" | "kick" | "shoes" => Ok(Self::Kicks),
@@ -154,6 +156,7 @@ impl LockerRenderCategory {
             Self::Pickaxes => "pickaxes",
             Self::Gliders => "gliders",
             Self::Emotes { .. } => "emotes",
+            Self::BuiltInEmotes => "builtin_emotes",
             Self::Wraps => "wraps",
             Self::Contrails => "contrails",
             Self::Kicks => "kicks",
@@ -169,6 +172,7 @@ impl LockerRenderCategory {
             Self::Pickaxes => "Pickaxes",
             Self::Gliders => "Gliders",
             Self::Emotes { .. } => "Emotes",
+            Self::BuiltInEmotes => "Built-in Emotes",
             Self::Wraps => "Wraps",
             Self::Contrails => "Contrails",
             Self::Kicks => "Kicks",
@@ -187,7 +191,9 @@ impl LockerRenderCategory {
             Self::Emotes {
                 exclude_sprays_emojis,
             } => {
-                if *exclude_sprays_emojis {
+                if item.builtin_emote {
+                    false
+                } else if *exclude_sprays_emojis {
                     category == "AthenaDance"
                         && !item.bare_id.to_ascii_lowercase().starts_with("spray_")
                         && !item.bare_id.to_ascii_lowercase().starts_with("emoji_")
@@ -196,6 +202,7 @@ impl LockerRenderCategory {
                     matches!(category, "AthenaDance" | "AthenaSpray" | "AthenaEmoji")
                 }
             }
+            Self::BuiltInEmotes => item.builtin_emote,
             Self::Wraps => category == "AthenaItemWrap",
             Self::Contrails => category == "AthenaSkyDiveContrail",
             Self::Kicks => matches!(category, "AthenaShoe" | "CosmeticShoes"),
@@ -252,6 +259,8 @@ pub struct LockerRenderQuery {
     pub show_variant_counts: bool,
     #[serde(default)]
     pub target_build: Option<String>,
+    #[serde(default)]
+    pub page: Option<u32>,
 }
 
 impl Default for LockerRenderQuery {
@@ -264,6 +273,7 @@ impl Default for LockerRenderQuery {
             show_season_badges: true,
             show_variant_counts: true,
             target_build: None,
+            page: None,
         }
     }
 }
@@ -310,6 +320,8 @@ pub struct LockerRenderItem {
     pub variant_count: u32,
     #[serde(default)]
     pub exclusive: bool,
+    #[serde(default)]
+    pub builtin_emote: bool,
     #[serde(default)]
     pub icon_url: Option<String>,
 }
@@ -467,6 +479,7 @@ mod tests {
             season: Some(2),
             variant_count: 0,
             exclusive: false,
+            builtin_emote: false,
             icon_url: None,
         }
     }
@@ -516,10 +529,16 @@ mod tests {
             season: Some(3),
             variant_count: 0,
             exclusive: false,
+            builtin_emote: false,
             icon_url: None,
         };
         assert!(LockerRenderCategory::Emotes { exclude_sprays_emojis: true }.matches(&emote));
+        assert!(!LockerRenderCategory::BuiltInEmotes.matches(&emote));
         assert!(LockerRenderCategory::Exclusives.matches(&emote));
+        let builtin = LockerRenderItem { builtin_emote: true, ..emote.clone() };
+        assert!(!LockerRenderCategory::Emotes { exclude_sprays_emojis: false }.matches(&builtin));
+        assert!(LockerRenderCategory::BuiltInEmotes.matches(&builtin));
+        assert!(LockerRenderCategory::All.matches(&builtin));
         let spray = LockerRenderItem {
             template_id: "AthenaSpray:spray_test".to_string(),
             bare_id: "spray_test".to_string(),
@@ -528,6 +547,7 @@ mod tests {
         };
         assert!(!LockerRenderCategory::Emotes { exclude_sprays_emojis: true }.matches(&spray));
         assert!(LockerRenderCategory::Emotes { exclude_sprays_emojis: false }.matches(&spray));
+        assert_eq!(LockerRenderCategory::from_query(Some("builtin_emotes"), true).unwrap(), LockerRenderCategory::BuiltInEmotes);
     }
 
     #[test]

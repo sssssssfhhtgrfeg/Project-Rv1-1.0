@@ -33,6 +33,8 @@ pub const SECTION_GAP: u32 = 14;
 pub const ICON_CACHE_DIR: &str = "data/cache/icons";
 pub const FORTNITE_API_ICON_ROOT: &str = "https://fortnite-api.com/images/cosmetics";
 pub const ICON_FETCH_CONCURRENCY: usize = 16;
+pub const MAX_TILES_PER_PAGE: usize = 500;
+const RESIZED_ICON_CACHE_LIMIT: usize = 1600;
 
 const EMBEDDED_FONT: &[u8] = include_bytes!("../../assets/fonts/Ubuntu-Light.ttf");
 
@@ -521,7 +523,11 @@ fn collect_render_candidates(
         if !is_template_compatible_with_build(template_id, query.target_build.as_deref()) {
             continue;
         }
-        if let Some(counter) = counts.get_mut(prefix) {
+        let builtin_emote = prefix == "AthenaDance"
+            && crate::locker_checker::is_parent_attached_built_in_emote(template_id);
+        if builtin_emote {
+            *counts.entry("BuiltInEmotes".to_string()).or_insert(0) += 1;
+        } else if let Some(counter) = counts.get_mut(prefix) {
             *counter += 1;
         }
 
@@ -572,6 +578,7 @@ fn collect_render_candidates(
             season,
             variant_count,
             exclusive,
+            builtin_emote,
             icon_url,
         };
 
@@ -685,6 +692,7 @@ pub struct LockerRenderService {
     http: reqwest::Client,
     icon_dir: PathBuf,
     allow_network: bool,
+    icon_cache: Arc<std::sync::Mutex<HashMap<String, Arc<Vec<u8>>>>>,
 }
 
 impl LockerRenderService {
@@ -709,17 +717,18 @@ impl LockerRenderService {
             http,
             icon_dir,
             allow_network,
+            icon_cache: Arc::new(std::sync::Mutex::new(HashMap::new())),
         }
     }
 
     fn load_local_icon(&self, candidate: &RenderCandidate) -> Option<Vec<u8>> {
-        for path in &candidate.local_paths {
-            if let Some(bytes) = read_local_png(path) {
+        for name in icon_cache_file_names(&candidate.render.template_id, &candidate.render.bare_id) {
+            if let Some(bytes) = read_local_png(&self.icon_dir.join(name)) {
                 return Some(bytes);
             }
         }
-        for name in icon_cache_file_names(&candidate.render.template_id, &candidate.render.bare_id) {
-            if let Some(bytes) = read_local_png(&self.icon_dir.join(name)) {
+        for path in &candidate.local_paths {
+            if let Some(bytes) = read_local_png(path) {
                 return Some(bytes);
             }
         }
@@ -771,21 +780,34 @@ impl LockerRenderService {
         icons
     }
 
-    /// Render a locker PNG from native `athena` + `common_core` profiles only.
+    /// Render one page of a locker PNG from native `athena` + `common_core` profiles.
     pub async fn render_from_vault(
         &self,
         vault: &project_r_shared::AccountVault,
         store: &crate::db::VaultStore,
         config: &ProjectRConfig,
         query: &LockerRenderQuery,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<LockerRenderOutput, String> {
         let manifest = store.list_asset_manifest().unwrap_or_default();
         let (candidates, counts) = collect_render_candidates(vault, &manifest, query);
+        let total_matches = candidates.len();
+        let total_pages = if total_matches == 0 {
+            1
+        } else {
+            (total_matches + MAX_TILES_PER_PAGE - 1) / MAX_TILES_PER_PAGE
+        };
+        let page = query.page.unwrap_or(1).clamp(1, total_pages as u32);
+        let start = (page as usize - 1) * MAX_TILES_PER_PAGE;
+        let page_candidates: Vec<RenderCandidate> = candidates
+            .into_iter()
+            .skip(start)
+            .take(MAX_TILES_PER_PAGE)
+            .collect();
         let stats = native_render_stats(vault, config);
-        let columns = query.resolved_columns(candidates.len());
-        let icons = self.resolve_icons(&candidates).await;
+        let columns = query.resolved_columns(page_candidates.len());
+        let icons = self.resolve_icons(&page_candidates).await;
 
-        let tiles: Vec<RenderTile> = candidates
+        let tiles: Vec<RenderTile> = page_candidates
             .into_iter()
             .zip(icons.into_iter())
             .map(|(candidate, icon)| RenderTile {
@@ -806,12 +828,29 @@ impl LockerRenderService {
             show_season_badges: query.show_season_badges,
             show_variant_counts: query.show_variant_counts,
             generated_at: chrono::Utc::now().format("%Y-%m-%d %H:%M UTC").to_string(),
+            icon_cache: self.icon_cache.clone(),
         };
 
-        tokio::task::spawn_blocking(move || composite_locker_png(&input))
+        let png = tokio::task::spawn_blocking(move || composite_locker_png(&input))
             .await
-            .map_err(|e| format!("Locker PNG render task failed: {e}"))?
+            .map_err(|e| format!("Locker PNG render task failed: {e}"))??;
+        Ok(LockerRenderOutput {
+            png,
+            total_matches,
+            page,
+            total_pages: total_pages as u32,
+            page_size: MAX_TILES_PER_PAGE as u32,
+        })
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct LockerRenderOutput {
+    pub png: Vec<u8>,
+    pub total_matches: usize,
+    pub page: u32,
+    pub page_size: u32,
+    pub total_pages: u32,
 }
 
 impl Default for LockerRenderService {
@@ -837,6 +876,7 @@ struct CompositeInput {
     show_season_badges: bool,
     show_variant_counts: bool,
     generated_at: String,
+    icon_cache: Arc<std::sync::Mutex<HashMap<String, Arc<Vec<u8>>>>>,
 }
 
 fn composite_locker_png(input: &CompositeInput) -> Result<Vec<u8>, String> {
@@ -987,12 +1027,37 @@ fn composite_locker_png(input: &CompositeInput) -> Result<Vec<u8>, String> {
         draw_gradient_tile(&mut img, x as u32, y as u32, top, bottom);
 
         // Centered 118x118 icon; fallback tile when unavailable.
-        match tile.icon.as_deref().and_then(|bytes| image::load_from_memory(bytes).ok()) {
-            Some(decoded) => {
-                let resized = imageops::resize(&decoded.to_rgba8(), ICON_SIZE, ICON_SIZE, FilterType::Lanczos3);
+        let cache_key = tile.render.template_id.clone();
+        let cached = input
+            .icon_cache
+            .lock()
+            .ok()
+            .and_then(|cache| cache.get(&cache_key).cloned());
+        let resized_rgba = cached.or_else(|| {
+            let bytes = tile.icon.as_deref()?;
+            let decoded = image::load_from_memory(bytes).ok()?;
+            let resized = imageops::resize(
+                &decoded.to_rgba8(),
+                ICON_SIZE,
+                ICON_SIZE,
+                FilterType::Triangle,
+            );
+            let raw = Arc::new(resized.into_raw());
+            if let Ok(mut cache) = input.icon_cache.lock() {
+                if cache.len() >= RESIZED_ICON_CACHE_LIMIT {
+                    cache.clear();
+                }
+                cache.insert(cache_key, raw.clone());
+            }
+            Some(raw)
+        });
+        match resized_rgba {
+            Some(raw) => {
                 let ox = x + ((TILE_SIZE - ICON_SIZE) / 2) as i32;
                 let oy = y + ((TILE_SIZE - ICON_SIZE) / 2) as i32;
-                for (px, py, pixel) in resized.enumerate_pixels() {
+                for (pixel_index, pixel) in raw.chunks_exact(4).enumerate() {
+                    let px = (pixel_index as u32) % ICON_SIZE;
+                    let py = (pixel_index as u32) / ICON_SIZE;
                     let gx = ox + px as i32;
                     let gy = oy + py as i32;
                     if gx < 0 || gy < 0 || gx >= img.width() as i32 || gy >= img.height() as i32 {
@@ -1116,13 +1181,25 @@ fn composite_locker_png(input: &CompositeInput) -> Result<Vec<u8>, String> {
         &format!("Generated by Project R • {}", input.generated_at),
         false,
     );
-    let summary = format!(
-        "Skins: {} | Back Blings: {} | Pickaxes: {} | Emotes: {}",
-        input.counts.get("AthenaCharacter").copied().unwrap_or(0),
-        input.counts.get("AthenaBackpack").copied().unwrap_or(0),
-        input.counts.get("AthenaPickaxe").copied().unwrap_or(0),
-        input.counts.get("AthenaDance").copied().unwrap_or(0),
-    );
+    let builtin_emotes = input.counts.get("BuiltInEmotes").copied().unwrap_or(0);
+    let summary = if builtin_emotes > 0 {
+        format!(
+            "Skins: {} | Back Blings: {} | Pickaxes: {} | Emotes: {} | Built-in: {}",
+            input.counts.get("AthenaCharacter").copied().unwrap_or(0),
+            input.counts.get("AthenaBackpack").copied().unwrap_or(0),
+            input.counts.get("AthenaPickaxe").copied().unwrap_or(0),
+            input.counts.get("AthenaDance").copied().unwrap_or(0),
+            builtin_emotes,
+        )
+    } else {
+        format!(
+            "Skins: {} | Back Blings: {} | Pickaxes: {} | Emotes: {}",
+            input.counts.get("AthenaCharacter").copied().unwrap_or(0),
+            input.counts.get("AthenaBackpack").copied().unwrap_or(0),
+            input.counts.get("AthenaPickaxe").copied().unwrap_or(0),
+            input.counts.get("AthenaDance").copied().unwrap_or(0),
+        )
+    };
     let max_summary_width = (width as f32 - pad as f32 * 2.0 - 300.0).max(180.0);
     let (summary_text, summary_size) = painter.fit_text(&summary, 11.0, 7.5, max_summary_width);
     painter.draw_right(
@@ -1229,6 +1306,7 @@ mod tests {
                 season: Some(1),
                 variant_count: 0,
                 exclusive: false,
+                builtin_emote: false,
                 icon_url: None,
             },
             LockerRenderItem {
@@ -1242,6 +1320,7 @@ mod tests {
                 season: Some(1),
                 variant_count: 0,
                 exclusive: false,
+                builtin_emote: false,
                 icon_url: None,
             },
             LockerRenderItem {
@@ -1255,6 +1334,7 @@ mod tests {
                 season: Some(1),
                 variant_count: 0,
                 exclusive: false,
+                builtin_emote: false,
                 icon_url: None,
             },
         ];
@@ -1291,10 +1371,14 @@ mod tests {
             category: LockerRenderCategory::Skins,
             ..Default::default()
         };
-        let png = renderer
+        let rendered = renderer
             .render_from_vault(&store.get_account("RenderAcct").unwrap(), &store, &cfg, &query)
             .await
             .unwrap();
+        assert_eq!(rendered.page, 1);
+        assert_eq!(rendered.total_pages, 1);
+        assert_eq!(rendered.page_size, MAX_TILES_PER_PAGE as u32);
+        let png = rendered.png;
         assert!(is_png_magic(&png));
         let decoded = image::load_from_memory(&png).unwrap();
         assert_eq!(decoded.width(), 1186);
@@ -1336,7 +1420,8 @@ mod tests {
                 &LockerRenderQuery::default(),
             )
             .await
-            .unwrap();
+            .unwrap()
+            .png;
         assert!(is_png_magic(&png));
         let _ = fs::remove_dir_all(&temp_dir);
     }
