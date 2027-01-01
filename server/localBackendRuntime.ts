@@ -751,13 +751,16 @@ function createAdminServer(port: number): Server {
       const fnggMatch =
         req.method === 'GET' ? pathname.match(/^\/api\/project\/accounts\/([^/]+)\/fngg-link$/) : null;
       if (fnggMatch) {
-        let accountId = 'ProjectR_OfflineUser';
+        let rawAccountId = '';
         try {
-          accountId = decodeURIComponent(fnggMatch[1] || '') || 'ProjectR_OfflineUser';
+          rawAccountId = decodeURIComponent(fnggMatch[1] || '').trim();
         } catch {
-          accountId = fnggMatch[1] || 'ProjectR_OfflineUser';
+          rawAccountId = String(fnggMatch[1] || '').trim();
         }
-        const result = await buildFnggLinkForAccount(accountId);
+        if (!rawAccountId || rawAccountId === 'current' || rawAccountId === 'ProjectR_Offline_Account' || rawAccountId === 'ProjectR_OfflineUser' || rawAccountId === 'ProjectRUser') {
+          rawAccountId = resolveBackendAccount().accountId;
+        }
+        const result = await buildFnggLinkForAccount(rawAccountId);
         sendJson(res, result.status, result.body);
         return;
       }

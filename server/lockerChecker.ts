@@ -2421,7 +2421,7 @@ export function buildVaultAthenaProfile(
   const effectiveLevel = isUnlockAll ? Math.max(1000, vault.battlePassLevel) : vault.battlePassLevel;
   const effectiveXp = isUnlockAll ? Math.max(80_000_000, vault.xp) : vault.xp;
   const seasonNum = Number.parseInt(vault.buildVersion.replace(/^v/i, ''), 10) || 44;
-  const profileDisplayName = targetDisplayName.replace(/^\s*\[EPIC\]\s*/i, '').trim() || 'mcarmiela';
+  const profileDisplayName = targetDisplayName.replace(/^\s*\[EPIC\]\s*/i, '').trim() || 'Player';
   const equippedEmote = isBuiltInEmoteId(vault.equipped.emote) ? '' : vault.equipped.emote;
 
   const profile = {

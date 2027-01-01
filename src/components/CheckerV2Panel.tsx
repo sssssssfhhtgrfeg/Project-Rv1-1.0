@@ -1007,7 +1007,7 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
                   <input
                     value={newDisplayName}
                     onChange={(e) => setNewDisplayName(e.target.value)}
-                    placeholder="Display Name (e.g. [EPIC] mcarmiela)"
+                    placeholder="Display Name (e.g. [EPIC] Player)"
                     className="rounded-xl border border-white/[0.08] bg-[#2C2C2E] px-3 py-2 text-xs text-[#f5f5f7]"
                   />
                 </div>

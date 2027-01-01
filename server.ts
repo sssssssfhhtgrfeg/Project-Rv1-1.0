@@ -31,14 +31,17 @@ import {
   createCustomPreset,
   deleteCustomPreset,
   equipVaultItem,
+  getPortalMode,
   getVault,
   grantVaultItem,
   isPrivateLanIpv4,
   isSupportedBuildVersion,
   normalizeDeviceId,
+  normalizePortalMode,
   normalizeSyncScope,
   revokeVaultItem,
   rotateVaultShop,
+  setPortalMode,
   setVaultSpriteProgress,
   toggleVaultArchive,
   toggleVaultFavorite,
@@ -1298,7 +1301,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
     description: 'Generate a shareable Fortnite.gg locker link with all synced cosmetics & Founder stats',
     type: 1,
     category: 'Game & Locker',
-    example: '/fngg user:[EPIC] mcarmiela',
+    example: '/fngg user:[EPIC] Player',
     options: [
       {
         name: 'user',
@@ -1372,7 +1375,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
     description: 'Connect your Epic account to Project R backend & AK47 1:1 Discord bot (ephemeral, AES-256-GCM)',
     type: 1,
     category: 'Game & Locker',
-    example: '/login account_id:<epic_id> display_name:[EPIC] mcarmiela',
+    example: '/login account_id:<epic_id> display_name:[EPIC] Player',
     options: [
       {
         name: 'account_id',
@@ -1382,7 +1385,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
       },
       {
         name: 'display_name',
-        description: 'Display name (e.g. [EPIC] mcarmiela)',
+        description: 'Display name (e.g. [EPIC] Player)',
         type: 3,
         required: false,
       },
@@ -1507,6 +1510,7 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.method === 'GET' && req.path.startsWith('/api/downloads/')) return true;
   if (req.method === 'GET' && req.path.startsWith('/auth/callback')) return true;
   if (req.path.startsWith('/api/vault')) return true;
+  if (req.path.startsWith('/api/launcher')) return true;
   if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/checker') || req.path.startsWith('/api/epic') || req.path.startsWith('/api/catalog/unreleased') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
   if (req.path.startsWith('/api/projectr') || req.path.startsWith('/api/project/')) return true;
   if (req.path.startsWith('/api/v1/discovery/') || req.path.startsWith('/favorites/api/') || req.path.startsWith('/statsproxy/') || req.path.startsWith('/events/api/') || req.path.startsWith('/fortnite/api/game/v2/leaderboards/')) return true;
@@ -1935,6 +1939,9 @@ app.get('/api/vault/launcher-hybrid', (_req, res) => {
     pendingAction: v.secondaryLauncherPendingAction,
     buildVersion: v.buildVersion,
     progressionMode: v.progressionMode,
+    sessionMode: v.sessionMode,
+    accountId: v.accountId,
+    displayName: v.displayName,
     vbucks: v.vbucks,
     equipped: v.equipped,
     targetDevice: v.targetDevice,
@@ -2102,7 +2109,12 @@ app.post('/api/vault/hybrid-config', (req, res) => {
   res.json({ ok: true, vault: enrichVaultWithIcons(updated) });
 });
 
-async function applyUnlockAllPlusStw(res: express.Response): Promise<void> {
+async function performUnlockAllPlusStw(): Promise<{
+  vault: ReturnType<typeof getVault>;
+  stwCounts: ReturnType<typeof applyStwCrossEraMaxToVault>['counts'];
+  lockerItemCount?: number;
+  lockerUnreleasedExcluded?: number;
+}> {
   const updated = updateVault((v) => {
     applyUnlockAllMax(v);
   }, 'Unlock All + STW');
@@ -2124,14 +2136,23 @@ async function applyUnlockAllPlusStw(res: express.Response): Promise<void> {
   } catch {
     // Non-fatal: vault state is already saved.
   }
-  const latest = getVault();
-  res.json({
-    ok: true,
-    vault: enrichVaultWithIcons(latest),
-    ...buildSpritePayload(latest),
+  return {
+    vault: getVault(),
     stwCounts: snapshot.counts,
     lockerItemCount,
     lockerUnreleasedExcluded,
+  };
+}
+
+async function applyUnlockAllPlusStw(res: express.Response): Promise<void> {
+  const result = await performUnlockAllPlusStw();
+  res.json({
+    ok: true,
+    vault: enrichVaultWithIcons(result.vault),
+    ...buildSpritePayload(result.vault),
+    stwCounts: result.stwCounts,
+    lockerItemCount: result.lockerItemCount,
+    lockerUnreleasedExcluded: result.lockerUnreleasedExcluded,
   });
 }
 
@@ -2260,9 +2281,17 @@ app.post('/api/vault/platform', (req, res) => {
   res.json({ ok: true, vault });
 });
 
+function resolveFnggRequestAccountId(req: express.Request): string {
+  const raw = String(req.params.accountId || req.params.account_id || '').trim();
+  if (!raw || raw === 'current' || raw === 'ProjectR_Offline_Account' || raw === 'ProjectR_OfflineUser' || raw === 'ProjectRUser') {
+    return getVault().accountId;
+  }
+  return raw;
+}
+
 async function handleFnggLinkRequest(req: express.Request, res: express.Response) {
   try {
-    const accountId = req.params.accountId || req.params.account_id || 'ProjectR_OfflineUser';
+    const accountId = resolveFnggRequestAccountId(req);
     const outcome = await buildFnggLinkForAccount(accountId);
     res.status(outcome.status).json(outcome.body);
   } catch (err) {
@@ -2280,7 +2309,7 @@ app.get('/api/projectr/accounts/:accountId/fngg-link', (req, res) => {
 
 async function handleFnggRedirectRequest(req: express.Request, res: express.Response) {
   try {
-    const accountId = req.params.accountId || req.params.account_id || 'ProjectR_OfflineUser';
+    const accountId = resolveFnggRequestAccountId(req);
     const outcome = await buildFnggLinkForAccount(accountId);
     if (outcome.status === 200 && outcome.body.ok && outcome.body.url.startsWith('https://fortnite.gg/')) {
       res.redirect(302, outcome.body.url);
@@ -2302,12 +2331,17 @@ app.get('/api/projectr/accounts/:accountId/fngg-link/redirect', (req, res) => {
 
 app.get('/api/projectr/mode', (_req, res) => {
   const vault = getVault();
-  const isOnline = vault.lanHostIp !== '127.0.0.1' || vault.targetDevice === 'xbox_dev_mode' || vault.targetDevice === 'ps5_jailbroken';
+  const mode = vault.sessionMode;
   res.json({
     ok: true,
-    mode: isOnline ? 'online_multiplayer' : 'offline_single_player',
+    mode,
+    activeMode: getPortalMode(),
+    isOnline: mode === 'online_multiplayer',
     lanHostIp: vault.lanHostIp,
     targetDevice: vault.targetDevice,
+    accountId: vault.accountId,
+    displayName: vault.displayName,
+    vaultFile: mode === 'online_multiplayer' ? 'portal_vault_online.json' : 'portal_vault.json',
   });
 });
 
@@ -2322,20 +2356,320 @@ app.post('/api/projectr/mode', (req, res) => {
     res.status(400).json({ error: 'Invalid request payload.' });
     return;
   }
-  const mode = req.body.mode.trim();
-  const hostIp = req.body.lanHostIp.trim();
-  if (!['offline_single_player', 'online_multiplayer'].includes(mode)) {
+  const rawMode = req.body.mode.trim();
+  if (!['offline_single_player', 'online_multiplayer'].includes(rawMode)) {
     res.status(400).json({ error: 'Invalid mode.' });
     return;
   }
-  if (hostIp && !isPrivateLanIpv4(hostIp)) {
+  const mode = normalizePortalMode(rawMode);
+  const hostIp = req.body.lanHostIp.trim();
+  if (hostIp && !isPrivateLanIpv4(hostIp) && hostIp !== '127.0.0.1') {
     res.status(400).json({ error: 'Invalid private LAN IPv4 address.' });
     return;
   }
+  setPortalMode(mode);
   const vault = updateVault((v) => {
     v.lanHostIp = hostIp || (mode === 'online_multiplayer' ? '192.168.1.50' : '127.0.0.1');
   }, 'Web Portal');
-  res.json({ ok: true, mode, lanHostIp: vault.lanHostIp, vault });
+  void syncVaultAthenaFile().catch(() => {});
+  res.json({
+    ok: true,
+    mode,
+    lanHostIp: vault.lanHostIp,
+    accountId: vault.accountId,
+    displayName: vault.displayName,
+    vault: enrichVaultWithIcons(vault),
+  });
+});
+
+async function callAdminBackend(
+  path: string,
+  method: 'GET' | 'POST' = 'POST',
+  body?: Record<string, unknown>,
+): Promise<{ ok: boolean; status: number; body: Record<string, unknown>; error?: string }> {
+  const adminAddr = (process.env.PROJECTR_ADMIN_ADDR || '127.0.0.1:3553')
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/$/, '');
+  const secret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (secret) headers['X-ProjectR-Admin-Secret'] = secret;
+  try {
+    const upstream = await fetch(`http://${adminAddr}${path}`, {
+      method,
+      headers,
+      body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+      signal: AbortSignal.timeout(2500),
+    });
+    const text = await upstream.text();
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+    } catch {
+      parsed = { raw: text };
+    }
+    return { ok: upstream.ok, status: upstream.status, body: parsed };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      body: {},
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function adminBackendSummary(res: {
+  ok: boolean;
+  status: number;
+  body: Record<string, unknown>;
+  error?: string;
+}): { forwarded: boolean; result?: Record<string, unknown>; error?: string } {
+  if (res.status === 0) {
+    return {
+      forwarded: false,
+      error: 'Local backend is not running on 127.0.0.1:3551/:3553. Start a session or the backend, then try again.',
+    };
+  }
+  if (!res.ok) {
+    return {
+      forwarded: false,
+      error: String(res.body.error || `Backend returned HTTP ${res.status}`),
+    };
+  }
+  return { forwarded: true, result: res.body };
+}
+
+const ALLOWED_LAUNCHER_DEVICES = new Set([
+  'windows_desktop',
+  'gaming_laptop',
+  'handheld_windows',
+  'linux_desktop',
+  'handheld_linux',
+  'chromebook',
+  'mac_apple',
+  'xbox_dev_mode',
+  'ps5_jailbroken',
+  'switch2_party_bridge',
+]);
+
+app.post('/api/launcher/settings', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const body = (req.body || {}) as Record<string, unknown>;
+  if (body.buildVersion !== undefined && (typeof body.buildVersion !== 'string' || !isSupportedBuildVersion(body.buildVersion.trim()))) {
+    res.status(400).json({ error: 'Build version is outside supported range (OT1 - v44.10).' });
+    return;
+  }
+  if (body.targetDevice !== undefined && (typeof body.targetDevice !== 'string' || !ALLOWED_LAUNCHER_DEVICES.has(body.targetDevice.trim()))) {
+    res.status(400).json({ error: 'Invalid target device.' });
+    return;
+  }
+  const ip = typeof body.lanHostIp === 'string' ? body.lanHostIp.trim() : undefined;
+  if (ip !== undefined && ip !== '127.0.0.1' && !isPrivateLanIpv4(ip)) {
+    res.status(400).json({ error: 'Invalid private LAN IPv4 address.' });
+    return;
+  }
+  const updated = updateVault((v) => {
+    if (typeof body.buildVersion === 'string') v.buildVersion = body.buildVersion.trim();
+    if (typeof body.targetDevice === 'string') v.targetDevice = body.targetDevice.trim();
+    if (ip !== undefined) v.lanHostIp = ip;
+    if (typeof body.playlistId === 'string' && body.playlistId.trim()) v.playlistId = body.playlistId.trim().slice(0, 64);
+    if (typeof body.botCount === 'number' && Number.isFinite(body.botCount)) {
+      v.botCount = Math.max(0, Math.min(99, Math.trunc(body.botCount)));
+    }
+    if (typeof body.injectGameserver === 'boolean') v.injectGameserver = body.injectGameserver;
+  }, 'Web Portal');
+  void syncVaultAthenaFile().catch(() => {});
+  res.json({ ok: true, vault: enrichVaultWithIcons(updated) });
+});
+
+app.post('/api/launcher/action', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const action = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : '';
+  if (!['prepare', 'launch', 'stop', 'backport', 'scan_creative'].includes(action)) {
+    res.status(400).json({ error: 'Action must be prepare, launch, stop, backport, or scan_creative.' });
+    return;
+  }
+  const updated = updateVault((v) => {
+    v.launcherPendingAction = action;
+    v.secondaryLauncherPendingAction = action;
+    if (action === 'launch') {
+      v.sessionActive = true;
+      v.secondaryLauncherActive = true;
+    }
+    if (action === 'stop') {
+      v.sessionActive = false;
+      v.secondaryLauncherActive = false;
+    }
+  }, 'Web Portal');
+  const backendRes = await callAdminBackend('/api/projectr/launcher/remote', 'POST', {
+    action,
+    build_version: updated.buildVersion,
+    playlist_id: updated.playlistId,
+    bot_count: updated.botCount,
+    inject_gameserver: updated.injectGameserver !== false,
+    session_active: action === 'launch' ? true : action === 'stop' ? false : undefined,
+    requested_by: 'Web Portal',
+  });
+  const backend = adminBackendSummary(backendRes);
+  res.json({
+    ok: true,
+    action,
+    pendingAction: updated.launcherPendingAction,
+    sessionActive: updated.sessionActive,
+    backend,
+    message: backend.forwarded
+      ? `Queued ${action} for the Launcher and local backend.`
+      : `Queued ${action} for the Launcher poll. ${backend.error}`,
+    vault: enrichVaultWithIcons(updated),
+  });
+});
+
+app.post('/api/launcher/locker', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const action = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : '';
+  if (!['unlock_all', 'set_vbucks', 'set_peely', 'set_8ball', 'reset_refund_tickets', 'grant'].includes(action)) {
+    res.status(400).json({ error: 'Unsupported launcher locker action.' });
+    return;
+  }
+  if (action === 'unlock_all') {
+    const result = await performUnlockAllPlusStw();
+    const backend = adminBackendSummary(
+      await callAdminBackend('/api/projectr/admin/mode', 'POST', { progression_mode: 'unlock_all' }),
+    );
+    res.json({
+      ok: true,
+      action,
+      vault: enrichVaultWithIcons(result.vault),
+      ...buildSpritePayload(result.vault),
+      stwCounts: result.stwCounts,
+      lockerItemCount: result.lockerItemCount,
+      lockerUnreleasedExcluded: result.lockerUnreleasedExcluded,
+      backend,
+      message: backend.forwarded ? 'Unlock All + STW applied in portal and backend.' : 'Unlock All + STW applied in portal only.',
+    });
+    return;
+  }
+  if (action === 'set_vbucks') {
+    const amountRaw = Number(req.body?.amount);
+    if (!Number.isFinite(amountRaw)) {
+      res.status(400).json({ error: 'Provide a numeric V-Bucks amount.' });
+      return;
+    }
+    const amount = Math.max(0, Math.min(250_000, Math.trunc(amountRaw)));
+    const updated = updateVault((v) => {
+      v.vbucks = amount;
+    }, 'Web Portal');
+    const backend = adminBackendSummary(
+      await callAdminBackend('/api/projectr/admin/locker/set_vbucks', 'POST', { amount }),
+    );
+    res.json({ ok: true, action, vault: enrichVaultWithIcons(updated), backend, message: `V-Bucks set to ${amount}.` });
+    return;
+  }
+  if (action === 'set_peely' || action === 'set_8ball') {
+    const percentRaw = Number(req.body?.percent);
+    if (!Number.isFinite(percentRaw)) {
+      res.status(400).json({ error: 'Provide a numeric percent value.' });
+      return;
+    }
+    const percent = Math.max(0, Math.min(100, Math.trunc(percentRaw)));
+    const updated = updateVault((v) => {
+      if (action === 'set_peely') v.solidGoldPeelyPercent = percent;
+      else v.scratched8BallPercent = percent;
+    }, 'Web Portal');
+    const templateId = action === 'set_peely'
+      ? 'AthenaCharacter:CID_694_Athena_Commando_M_BananaAgent_Gold'
+      : 'AthenaCharacter:CID_563_Athena_Commando_M_8Ball';
+    const level = action === 'set_peely' ? Math.round((percent * 350) / 100) : percent;
+    const backend = adminBackendSummary(
+      await callAdminBackend('/api/projectr/admin/locker/progressive_level', 'POST', {
+        template_id: templateId,
+        level,
+      }),
+    );
+    res.json({ ok: true, action, vault: enrichVaultWithIcons(updated), backend, message: `${action === 'set_peely' ? 'Golden Peely' : 'Scratched 8-Ball'} set to ${percent}%.` });
+    return;
+  }
+  if (action === 'reset_refund_tickets') {
+    const updated = updateVault((v) => {
+      v.returnTickets = 3;
+    }, 'Web Portal');
+    const backend = adminBackendSummary(
+      await callAdminBackend('/api/projectr/admin/locker/reset_refund_tickets', 'POST', { tickets: 3 }),
+    );
+    res.json({ ok: true, action, vault: enrichVaultWithIcons(updated), backend, message: 'Refund tickets reset to 3.' });
+    return;
+  }
+  const templateId = typeof req.body?.templateId === 'string' ? req.body.templateId.trim() : '';
+  if (!templateId || templateId.length > 160) {
+    res.status(400).json({ error: 'Provide a valid Template ID (1 - 160 chars).' });
+    return;
+  }
+  const result = grantVaultItem(templateId, 'Web Portal', {
+    name: typeof req.body?.name === 'string' ? req.body.name : undefined,
+  });
+  if (!result.ok) {
+    res.status(400).json({ error: result.error || 'Grant failed.', vault: result.vault });
+    return;
+  }
+  void syncVaultAthenaFile().catch(() => {});
+  const backend = adminBackendSummary(
+    await callAdminBackend('/api/projectr/admin/locker/grant', 'POST', { template_id: templateId, quantity: 1 }),
+  );
+  res.json({
+    ok: true,
+    action,
+    alreadyOwned: Boolean(result.alreadyOwned),
+    vault: enrichVaultWithIcons(result.vault),
+    backend,
+    message: `Granted ${templateId} in portal.`,
+  });
+});
+
+app.post('/api/launcher/shop/rotate', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const body = (req.body || {}) as Record<string, unknown>;
+  const mode = body.mode === 'live' ? 'live' : 'curated';
+  if (body.mode !== undefined && body.mode !== 'live' && body.mode !== 'curated') {
+    res.status(400).json({ error: 'Mode must be live or curated.' });
+    return;
+  }
+  const refresh = body.refresh === true;
+  const vault = mode === 'curated'
+    ? rotateVaultShop('Web Portal')
+    : await rotateVaultShopLive('Web Portal', { forceRefresh: refresh });
+  const backend = adminBackendSummary(
+    await callAdminBackend('/api/projectr/shop/rotate', 'POST', {}),
+  );
+  res.json({
+    ok: true,
+    mode,
+    vault: enrichVaultWithIcons(vault),
+    backend,
+    message: mode === 'curated' ? 'ShopAI 24h rotation applied.' : 'Live shop catalog refreshed.',
+  });
+});
+
+app.get('/api/launcher/shield/status', async (_req, res) => {
+  const upstream = await callAdminBackend('/api/projectr/shield/status', 'GET');
+  const backend = adminBackendSummary(upstream);
+  if (!upstream.ok) {
+    res.status(upstream.status === 0 ? 503 : upstream.status).json({ ok: false, error: backend.error || 'Shield status unavailable.', backend });
+    return;
+  }
+  res.json({ ok: true, shield: upstream.body, backend });
 });
 
 app.post('/api/vault/grant', (req, res) => {

@@ -35,6 +35,7 @@ import { LockerCheckerPanel } from './components/LockerCheckerPanel';
 import { DataminerStudioPanel } from './components/DataminerStudioPanel';
 import { DevCommandCenter } from './components/DevCommandCenter';
 import { HybridDevHubPanel } from './components/HybridDevHubPanel';
+import { LauncherPanel } from './components/LauncherPanel';
 import { LobbyBotManagerPanel } from './components/LobbyBotManagerPanel';
 import { FriendsPanel } from './components/FriendsPanel';
 import { LobbyTabsPanel } from './components/LobbyTabsPanel';
@@ -245,6 +246,8 @@ interface CustomLockerPreset {
 interface PortalVaultState {
   accountId: string;
   displayName: string;
+  sessionMode?: 'offline_single_player' | 'online_multiplayer';
+  injectGameserver?: boolean;
   buildVersion: string;
   progressionMode: 'unlock_all' | 'progression';
   vbucks: number;
@@ -603,7 +606,7 @@ const CATEGORY_TO_SLOT: Partial<Record<string, keyof EquippedLoadout>> = {
   Sprite: 'sprite',
 };
 
-type ActiveView = 'home' | 'download' | 'hybrid-dev' | 'friends' | 'lobby' | 'lobby-bots' | 'locker-stats' | 'stw' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
+type ActiveView = 'home' | 'download' | 'launcher' | 'hybrid-dev' | 'friends' | 'lobby' | 'lobby-bots' | 'locker-stats' | 'stw' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
 type CommandCategoryFilter = 'All' | SlashCommandSpec['category'];
 type LockerCategoryFilter =
   | 'All'
@@ -648,6 +651,17 @@ export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>(() => {
     if (typeof window !== 'undefined' && window.location.pathname.startsWith('/checker')) {
       return 'locker-stats';
+    }
+    if (typeof window !== 'undefined') {
+      const hashView = window.location.hash.replace(/^#\/?/, '');
+      const validViews: ActiveView[] = [
+        'home', 'download', 'launcher', 'hybrid-dev', 'friends', 'lobby', 'lobby-bots',
+        'locker-stats', 'stw', 'bot-linking', 'slash-commands', 'devices', 'suite-map',
+        'scope-matrix', 'dataminer',
+      ];
+      if (validViews.includes(hashView as ActiveView)) {
+        return hashView as ActiveView;
+      }
     }
     return 'home';
   });
@@ -780,7 +794,7 @@ export default function App() {
 
   const handleExportToFortniteGg = useCallback(async () => {
     if (fnggExportBusy) return;
-    const accountId = (vault?.accountId || 'ProjectR_OfflineUser').trim();
+    const accountId = (vault?.accountId || '').trim();
     setFnggExportBusy(true);
     setErrorMsg(null);
     try {
@@ -894,7 +908,7 @@ export default function App() {
   }, [loadStatus, loadVault]);
 
   useEffect(() => {
-    if (activeView !== 'locker-stats' && activeView !== 'stw' && activeView !== 'dataminer' && activeView !== 'hybrid-dev') return;
+    if (activeView !== 'locker-stats' && activeView !== 'stw' && activeView !== 'dataminer' && activeView !== 'hybrid-dev' && activeView !== 'launcher') return;
     const id = window.setInterval(() => {
       void loadVault();
     }, 10000);
@@ -1444,6 +1458,7 @@ export default function App() {
   }> = [
     { id: 'home', label: 'Home & Showcase', sub: 'Intro video, highlights & quick jumps', Icon: Sparkles },
     { id: 'download', label: 'Download & Install', sub: 'Offline / LAN setup & packages', Icon: Download },
+    { id: 'launcher', label: 'Launcher Control', sub: 'Play, setup, offline/online, locker, shop & shield', accent: 'text-[#0A84FF]', Icon: Gamepad2 },
     { id: 'hybrid-dev', label: 'Portal Sync & Launcher', sub: 'vault toggles, season & LAN IPv4', accent: 'text-[#ff9f0a]', Icon: Zap },
     { id: 'friends', label: 'Friends & Party', sub: 'Add friends, stats, equipped icons & presence', accent: 'text-[#0A84FF]', Icon: Users },
     { id: 'lobby', label: 'Lobby Tabs', sub: 'Passes, SpriteDeck, quests, Compete, Career, LEGO, Festival & arena', accent: 'text-[#ffd60a]', Icon: Gamepad2 },
@@ -1475,7 +1490,9 @@ export default function App() {
               ? 'Dataminer'
               : activeView === 'download'
                 ? 'Download'
-                : activeView === 'hybrid-dev'
+                : activeView === 'launcher'
+                  ? 'Launcher'
+                  : activeView === 'hybrid-dev'
                   ? 'Portal Sync'
                   : activeView === 'bot-linking'
                     ? 'Discord Bot'
@@ -4731,6 +4748,8 @@ export default function App() {
                 </div>
               )}
             </section>
+          ) : activeView === 'launcher' ? (
+            <LauncherPanel vault={vault} onRefreshVault={loadVault} />
           ) : activeView === 'hybrid-dev' ? (
             <HybridDevHubPanel
               vault={vault}
@@ -4740,7 +4759,7 @@ export default function App() {
           ) : activeView === 'friends' ? (
             <FriendsPanel />
           ) : activeView === 'lobby' ? (
-            <LobbyTabsPanel accountId={(vault?.accountId || 'ProjectR_OfflineUser').trim()} />
+            <LobbyTabsPanel accountId={(vault?.accountId || '').trim()} />
           ) : activeView === 'lobby-bots' ? (
             <LobbyBotManagerPanel />
           ) : activeView === 'stw' ? (

@@ -1102,7 +1102,7 @@ export function runCommandAgainstVault(
           `**Local Backend (:3551):** Ready · **Progression:** \`${bridge.progressionMode}\` · **V-Bucks:** \`${bridge.vbucks.toLocaleString()}\``,
           '',
           '**Connect right here (ephemeral/private):**',
-          '• `/login account_id:<your_epic_id> display_name:[EPIC] mcarmiela`',
+          '• `/login account_id:<your_epic_id> display_name:[EPIC] Player`',
           '• Optional: include `device_id` + `secret` (AES-256-GCM) or `auth_code`.',
           '• Once linked, run `/locker theme:ak47`, `/check`, or `/fngg` to view your combined locker!',
         ].join('\n'),

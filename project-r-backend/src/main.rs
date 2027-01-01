@@ -266,7 +266,9 @@ async fn oauth_token(
     Query(query): Query<HashMap<String, String>>,
     State(state): State<Arc<AppState>>,
 ) -> axum::response::Response {
-    let requested = query
+    let primary_id = state.store.primary_account_id().to_string();
+    let primary_display = state.store.primary_display_name().to_string();
+    let requested_raw = query
         .get("username")
         .or_else(|| query.get("account_id"))
         .map(|s| s.trim())
@@ -276,19 +278,24 @@ async fn oauth_token(
                 && s.bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
         })
-        .unwrap_or("ProjectR_OfflineUser");
-    let display = if requested == "ProjectR_OfflineUser" {
-        "mcarmiela"
+        .unwrap_or(primary_id.as_str());
+    let requested = if matches!(requested_raw, "ProjectR_OfflineUser" | "ProjectRUser") {
+        primary_id.clone()
     } else {
-        requested
+        requested_raw.to_string()
+    };
+    let display = if requested == primary_id {
+        primary_display.clone()
+    } else {
+        requested.clone()
     };
     let vault = state
         .store
-        .get_or_create_account(requested, display)
+        .get_or_create_account(&requested, &display)
         .unwrap_or_else(|_| {
             catalog::build_default_vault(
-                requested,
-                display,
+                &requested,
+                &display,
                 state.config.project.progression_mode,
                 state.config.economy.starting_vbucks,
                 state.config.economy.starting_return_tickets,
@@ -334,7 +341,7 @@ async fn oauth_token(
 }
 
 async fn account_info(Path(account_id): Path<String>, State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    match state.store.get_or_create_account(&account_id, "mcarmiela") {
+    match state.store.get_or_create_account(&account_id, state.store.primary_display_name()) {
         Ok(vault) => (
             StatusCode::OK,
             Json(json!({
@@ -765,7 +772,7 @@ fn merge_live_storefront(payload: &mut serde_json::Value, live: &serde_json::Val
 }
 
 async fn storefront_catalog(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
+    let vault = match state.store.get_or_create_account(state.store.primary_account_id(), state.store.primary_display_name()) {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
@@ -781,7 +788,7 @@ async fn storefront_catalog(State(state): State<Arc<AppState>>) -> impl IntoResp
 }
 
 async fn shop_snapshot_get(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
+    let vault = match state.store.get_or_create_account(state.store.primary_account_id(), state.store.primary_display_name()) {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
@@ -832,7 +839,7 @@ async fn import_shop_snapshot(
 }
 
 async fn rotate_shop_now(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
+    let vault = match state.store.get_or_create_account(state.store.primary_account_id(), state.store.primary_display_name()) {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
@@ -939,7 +946,7 @@ async fn mcp_client_command(
                 Ok(r) => r,
                 Err(e) => return api_error(StatusCode::BAD_REQUEST, format!("Invalid purchase payload: {e}")),
             };
-            let current_vault = match state.store.get_or_create_account(&account_id, "mcarmiela") {
+            let current_vault = match state.store.get_or_create_account(&account_id, state.store.primary_display_name()) {
                 Ok(v) => v,
                 Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
             };
@@ -1724,7 +1731,7 @@ async fn mcp_client_command(
         }
         // Standard read/quest profile operations (ClaimMfaEnabled, QueryProfile, UpdateQuestClientObjectives, etc.)
         _ => {
-            let vault = match state.store.get_or_create_account(&account_id, "mcarmiela") {
+            let vault = match state.store.get_or_create_account(&account_id, state.store.primary_display_name()) {
                 Ok(v) => v,
                 Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
             };
@@ -1810,7 +1817,7 @@ async fn locker_v4_get(
     Path((deployment_id, account_id)): Path<(String, String)>,
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
-    match state.store.get_or_create_account(&account_id, "mcarmiela") {
+    match state.store.get_or_create_account(&account_id, state.store.primary_display_name()) {
         Ok(vault) => {
             let active = vault
                 .locker_v4_loadouts
@@ -1992,7 +1999,7 @@ async fn post_internal_infinite_state(
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let mut result = serde_json::Value::Null;
     let updated = state.store.mutate_account(&account_id, |vault| {
@@ -2019,9 +2026,9 @@ async fn infinite_state_get(
         .get("account_id")
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
-        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
-    match state.store.get_or_create_account(&account_id, "mcarmiela") {
+    match state.store.get_or_create_account(&account_id, state.store.primary_display_name()) {
         Ok(vault) => (StatusCode::OK, Json(infinite_state_json(&account_id, &vault.infinite_royale))),
         Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
@@ -2037,7 +2044,7 @@ async fn infinite_state_set(
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let mut result = serde_json::Value::Null;
     let updated = state.store.mutate_account(&account_id, |vault| {
@@ -2061,7 +2068,7 @@ async fn match_reward(
     let account_id = req
         .account_id
         .clone()
-        .unwrap_or_else(|| "ProjectR_OfflineUser".to_string());
+        .unwrap_or_else(|| state.store.primary_account_id().to_string());
     let gold_bars_delta = raw.get("gold_bars_delta").and_then(|v| v.as_i64()).unwrap_or(0);
     let crown_win = raw.get("crown_win").and_then(|v| v.as_bool()).unwrap_or(false);
     let msk_mythic_cache = raw.get("msk_mythic_cache").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -2074,7 +2081,7 @@ async fn match_reward(
         .trim()
         .to_string();
 
-    if let Ok(existing) = state.store.get_or_create_account(&account_id, "mcarmiela") {
+    if let Ok(existing) = state.store.get_or_create_account(&account_id, state.store.primary_display_name()) {
         if is_public_online_mode(&state) {
             if let Err(msg) = security::isolation::ensure_online_progression_allowed(&existing) {
                 return api_error(StatusCode::FORBIDDEN, msg);
@@ -2225,7 +2232,7 @@ async fn match_reward(
 }
 
 async fn stw_missions(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
+    match state.store.get_or_create_account(state.store.primary_account_id(), state.store.primary_display_name()) {
         Ok(vault) => (
             StatusCode::OK,
             Json(json!({
@@ -2255,7 +2262,7 @@ async fn admin_locker_command(
         | AdminLockerCommand::SetVbucks { account_id, .. }
         | AdminLockerCommand::ResetRefundTickets { account_id, .. } => account_id
             .clone()
-            .unwrap_or_else(|| "ProjectR_OfflineUser".to_string()),
+            .unwrap_or_else(|| state.store.primary_account_id().to_string()),
     };
 
     let mut summary = String::new();
@@ -2525,7 +2532,7 @@ async fn admin_toggle_progression(
     }
     let account_id = req
         .account_id
-        .unwrap_or_else(|| "ProjectR_OfflineUser".to_string());
+        .unwrap_or_else(|| state.store.primary_account_id().to_string());
     match state
         .store
         .switch_progression_mode(&account_id, req.progression_mode)
@@ -2556,7 +2563,7 @@ async fn admin_vault_snapshot(
     if let Err(err) = verify_admin_header(&headers) {
         return err;
     }
-    match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
+    match state.store.get_or_create_account(state.store.primary_account_id(), state.store.primary_display_name()) {
         Ok(vault) => (StatusCode::OK, Json(serde_json::to_value(vault).unwrap_or_default())),
         Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
@@ -2570,9 +2577,9 @@ async fn get_portal_sync(
         .get("account_id")
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
-        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
-    match state.store.get_or_create_account(&account_id, "mcarmiela") {
+    match state.store.get_or_create_account(&account_id, state.store.primary_display_name()) {
         Ok(vault) => (StatusCode::OK, Json(portal_sync::describe(&account_id, &vault))),
         Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
@@ -2591,7 +2598,7 @@ async fn post_portal_sync(
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let requested_display = payload
         .get("displayName")
@@ -2686,7 +2693,7 @@ async fn admin_import_legacy(
     let account_id = payload
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let athena_path = payload.get("athena_path").and_then(|v| v.as_str()).map(StdPath::new);
     let shop_path = payload.get("shop_path").and_then(|v| v.as_str()).map(StdPath::new);
@@ -2722,7 +2729,7 @@ async fn stw_claim_rewards(
     let account_id = payload
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let claim_type = payload
         .get("type")
@@ -2891,11 +2898,16 @@ async fn projectr_locker_equip(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<serde_json::Value>,
 ) -> impl IntoResponse {
-    let account_id = payload
+    let raw_account = payload
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
+    let account_id = if matches!(raw_account.as_str(), "ProjectR_OfflineUser" | "ProjectR_Offline_Account" | "ProjectRUser") {
+        state.store.primary_account_id().to_string()
+    } else {
+        raw_account
+    };
     let slot = payload
         .get("slot")
         .or_else(|| payload.get("category"))
@@ -3023,7 +3035,7 @@ async fn projectr_locker_grant_all_clean(
     let account_id = payload
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let entries = state.asset_resolver.list_clean_template_ids(15000);
     if entries.is_empty() {
@@ -3061,7 +3073,7 @@ async fn projectr_locker_convert_hero(
     let account_id = payload
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let hero_id = payload
         .get("hero_id")
@@ -3098,7 +3110,7 @@ async fn projectr_locker_presets_list(
     let account_id = params
         .get("account_id")
         .map(String::as_str)
-        .unwrap_or("ProjectR_OfflineUser");
+        .unwrap_or(state.store.primary_account_id());
     match state.store.list_locker_presets(account_id) {
         Ok(presets) => (StatusCode::OK, Json(json!({ "accountId": account_id, "presets": presets }))),
         Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -3112,7 +3124,7 @@ async fn projectr_locker_presets_action(
     let account_id = payload
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let action = payload
         .get("action")
@@ -3130,7 +3142,7 @@ async fn projectr_locker_presets_action(
     }
 
     if action == "save" {
-        let vault = match state.store.get_or_create_account(&account_id, "mcarmiela") {
+        let vault = match state.store.get_or_create_account(&account_id, state.store.primary_display_name()) {
             Ok(v) => v,
             Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
         };
@@ -3173,7 +3185,7 @@ async fn projectr_stw_profile_get(
     let account_id = params
         .get("account_id")
         .map(String::as_str)
-        .unwrap_or("ProjectR_OfflineUser");
+        .unwrap_or(state.store.primary_account_id());
     let vault = match state.store.get_or_create_account(account_id, account_id) {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -3207,7 +3219,7 @@ async fn projectr_stw_grant_post(
     let account_id = payload
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let template_id = payload
         .get("template_id")
@@ -3242,7 +3254,7 @@ async fn projectr_stw_founder_post(
     let account_id = payload
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let tier_str = payload
         .get("tier")
@@ -3279,7 +3291,7 @@ async fn projectr_stw_pickaxes_post(
     let account_id = payload
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let mut count = 0usize;
     let updated = state.store.mutate_account(&account_id, |vault| {
@@ -3302,7 +3314,7 @@ async fn projectr_stw_banners_post(
     let account_id = payload
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let mut count = 0usize;
     let updated = state.store.mutate_account(&account_id, |vault| {
@@ -3325,7 +3337,7 @@ async fn projectr_stw_autosquad_post(
     let account_id = payload
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let mut summary = json!({});
     let updated = state.store.mutate_account(&account_id, |vault| {
@@ -3354,7 +3366,7 @@ async fn projectr_stw_backpack_spawn_post(
     let account_id = payload
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let template_id = payload
         .get("template_id")
@@ -3532,7 +3544,7 @@ async fn projectr_stw_max_inventory(
         .account_id
         .clone()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "ProjectR_OfflineUser".to_string());
+        .unwrap_or_else(|| state.store.primary_account_id().to_string());
     if req.build_version.is_none() {
         req.build_version = Some(extract_client_version(&headers, &state));
     }
@@ -3572,7 +3584,7 @@ async fn projectr_stw_reset_inventory(
         .or_else(|| payload.get("account_id"))
         .and_then(|v| v.as_str())
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let mut summary = json!({});
     let updated = state.store.mutate_account(&account_id, |vault| {
@@ -3609,7 +3621,7 @@ async fn projectr_stw_drop_pack(
         .or_else(|| payload.get("account_id"))
         .and_then(|v| v.as_str())
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let preset = payload
         .get("preset")
@@ -3644,7 +3656,7 @@ async fn projectr_stw_summary_card_png(
         .trim_end_matches(".png")
         .trim()
         .to_string();
-    let vault = match state.store.get_or_create_account(&account_id, "mcarmiela") {
+    let vault = match state.store.get_or_create_account(&account_id, state.store.primary_display_name()) {
         Ok(v) => v,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, [(header::CONTENT_TYPE, "text/plain")], e.into_bytes()).into_response(),
     };
@@ -3704,7 +3716,7 @@ async fn projectr_stw_exclusives_grant(
         .get("account_id")
         .or_else(|| payload.get("accountId"))
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     dedicated_server_grant_stw_exclusive_bundle(
         headers,
@@ -3727,7 +3739,7 @@ async fn projectr_stw_max_sandbox(
         .get("account_id")
         .or_else(|| payload.get("accountId"))
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let include_modded = payload
         .get("includeModdedSandbox")
@@ -3903,7 +3915,7 @@ async fn admin_set_season(
     let season_num = season_num_from_version(&req.build_version);
     let account_id = req
         .account_id
-        .unwrap_or_else(|| "ProjectR_OfflineUser".to_string());
+        .unwrap_or_else(|| state.store.primary_account_id().to_string());
     let _ = state.store.mutate_account(&account_id, |vault| {
         if let Some(athena) = vault.profiles.get_mut("athena") {
             athena.version = req.build_version.clone();
@@ -3963,7 +3975,7 @@ async fn post_launcher_remote(
             let trimmed = action.trim().to_ascii_lowercase();
             guard.pending_action = match trimmed.as_str() {
                 "clear" | "ack" | "" => None,
-                "launch" | "stop" | "prepare" => Some(trimmed),
+                "launch" | "stop" | "prepare" | "backport" | "scan_creative" => Some(trimmed),
                 other => {
                     return api_error(
                         StatusCode::BAD_REQUEST,
@@ -4039,9 +4051,9 @@ async fn oauth_verify(
     };
     let display = state
         .store
-        .get_or_create_account(&session.account_id, "mcarmiela")
+        .get_or_create_account(&session.account_id, state.store.primary_display_name())
         .map(|v| v.display_name)
-        .unwrap_or_else(|_| "mcarmiela".to_string());
+        .unwrap_or_else(|_| state.store.primary_display_name().to_string());
     (
         StatusCode::OK,
         Json(json!({
@@ -4069,13 +4081,13 @@ async fn oauth_kill_sessions() -> impl IntoResponse {
 async fn account_query(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let vault = state
         .store
-        .get_or_create_account("ProjectR_OfflineUser", "mcarmiela")
+        .get_or_create_account(state.store.primary_account_id(), state.store.primary_display_name())
         .ok();
     let display = vault
         .map(|v| v.display_name)
-        .unwrap_or_else(|| "mcarmiela".to_string());
+        .unwrap_or_else(|| state.store.primary_display_name().to_string());
     Json(json!([{
-        "id": "ProjectR_OfflineUser",
+        "id": state.store.primary_account_id(),
         "displayName": display,
         "externalAuths": {}
     }]))
@@ -4823,7 +4835,7 @@ async fn party_create(
         .and_then(|c| c.get("id"))
         .and_then(|v| v.as_str())
         .and_then(|s| s.split('@').next())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let now = Utc::now();
     let party = json!({
@@ -5013,7 +5025,7 @@ async fn voice_room_token(
         .and_then(|a| a.first())
         .and_then(|p| p.get("puid"))
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser");
+        .unwrap_or(state.store.primary_account_id());
     let host = effective_advertised_host(&state);
     let token = format!("projectr_rtc_{}", Uuid::new_v4().simple());
     Json(json!({
@@ -5033,7 +5045,7 @@ async fn voice_token_simple(
     Json(body): Json<serde_json::Value>,
 ) -> impl IntoResponse {
     let match_id = body.get("match_id").and_then(|v| v.as_str()).unwrap_or("lobby");
-    let account_id = body.get("account_id").and_then(|v| v.as_str()).unwrap_or("ProjectR_OfflineUser");
+    let account_id = body.get("account_id").and_then(|v| v.as_str()).unwrap_or(state.store.primary_account_id());
     let host = effective_advertised_host(&state);
     Json(json!({
         "ok": true,
@@ -5049,7 +5061,7 @@ async fn gameplay_progress(
     State(state): State<Arc<AppState>>,
     Json(body): Json<serde_json::Value>,
 ) -> impl IntoResponse {
-    let account_id = body.get("account_id").and_then(|v| v.as_str()).unwrap_or("ProjectR_OfflineUser");
+    let account_id = body.get("account_id").and_then(|v| v.as_str()).unwrap_or(state.store.primary_account_id());
     let gold_delta = body.get("gold_bars_delta").and_then(|v| v.as_i64()).unwrap_or(0);
     let quest_id = body.get("quest_id").and_then(|v| v.as_str()).unwrap_or("");
     let increment = body.get("increment").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
@@ -5064,7 +5076,7 @@ async fn gameplay_progress(
     let mut pass_summary: Option<serde_json::Value> = None;
     let mut sprite_summary: Option<serde_json::Value> = None;
     if is_public_online_mode(&state) {
-        if let Ok(existing) = state.store.get_or_create_account(account_id, "mcarmiela") {
+        if let Ok(existing) = state.store.get_or_create_account(account_id, state.store.primary_display_name()) {
             if let Err(msg) = security::isolation::ensure_online_progression_allowed(&existing) {
                 return api_error(StatusCode::FORBIDDEN, msg);
             }
@@ -5148,7 +5160,7 @@ async fn stw_outpost_save(
     State(state): State<Arc<AppState>>,
     Json(body): Json<serde_json::Value>,
 ) -> impl IntoResponse {
-    let account_id = body.get("account_id").and_then(|v| v.as_str()).unwrap_or("ProjectR_OfflineUser");
+    let account_id = body.get("account_id").and_then(|v| v.as_str()).unwrap_or(state.store.primary_account_id());
     let theater_id = body.get("theater_id").and_then(|v| v.as_str()).unwrap_or("outpost0");
     let structure_count = body.get("structure_count").and_then(|v| v.as_u64()).unwrap_or(0);
     let trap_count = body.get("trap_count").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -5213,7 +5225,7 @@ async fn server_pool_allocate(
     let account_id = body
         .get("account_id")
         .and_then(|v| v.as_str())
-        .unwrap_or("ProjectR_OfflineUser")
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let match_id = Uuid::new_v4().to_string();
     let base_port = state.config.network.gameserver_udp_port;
@@ -5272,7 +5284,7 @@ async fn admin_shop_lockout(
         return err;
     }
     let minutes = body.get("minutes").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 1440);
-    let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
+    let vault = match state.store.get_or_create_account(state.store.primary_account_id(), state.store.primary_display_name()) {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
@@ -5342,12 +5354,12 @@ fn build_matchmaking_session(state: &AppState, session_id: &str, playlist_id: &s
     let game_mode = playlist_modes::game_mode_for_playlist(playlist_id);
     let infinite = state
         .store
-        .get_account(portal_sync::DEFAULT_ACCOUNT_ID)
+        .get_account(state.store.primary_account_id())
         .map(|vault| vault.infinite_royale)
         .unwrap_or_default();
     json!({
         "id": session_id,
-        "ownerId": "ProjectR_OfflineUser",
+        "ownerId": state.store.primary_account_id(),
         "ownerName": "Fortnite",
         "serverName": "Fortnite",
         "serverAddress": host,
@@ -5401,7 +5413,7 @@ async fn matchmaking_request(
 ) -> impl IntoResponse {
     if let Some(Json(payload)) = body {
         if let Some(playlist) = playlist_modes::playlist_from_json(&payload) {
-            let _ = persist_selected_playlist(&state, portal_sync::DEFAULT_ACCOUNT_ID, &playlist);
+            let _ = persist_selected_playlist(&state, state.store.primary_account_id(), &playlist);
         }
     }
     let playlist = current_selected_playlist(&state);
@@ -5412,7 +5424,7 @@ async fn matchmaking_request(
 fn current_selected_playlist(state: &AppState) -> String {
     state
         .store
-        .get_or_create_account(portal_sync::DEFAULT_ACCOUNT_ID, "mcarmiela")
+        .get_or_create_account(state.store.primary_account_id(), state.store.primary_display_name())
         .map(|vault| {
             if vault.selected_playlist.trim().is_empty() {
                 playlist_modes::DEFAULT_PLAYLIST.to_string()
@@ -5435,7 +5447,7 @@ fn persist_selected_playlist(state: &AppState, account_id: &str, playlist: &str)
 
 fn apply_launch_link(state: &AppState, code: &str) -> serde_json::Value {
     let playlist = match playlist_modes::resolve_playlist(code) {
-        Some(resolved) => persist_selected_playlist(state, portal_sync::DEFAULT_ACCOUNT_ID, &resolved)
+        Some(resolved) => persist_selected_playlist(state, state.store.primary_account_id(), &resolved)
             .unwrap_or_else(|_| current_selected_playlist(state)),
         None => current_selected_playlist(state),
     };
@@ -5484,9 +5496,9 @@ async fn session_playlist_get(
         .get("account_id")
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
-        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
-    match state.store.get_or_create_account(&account_id, "mcarmiela") {
+    match state.store.get_or_create_account(&account_id, state.store.primary_display_name()) {
         Ok(vault) => {
             let playlist = if vault.selected_playlist.trim().is_empty() {
                 playlist_modes::DEFAULT_PLAYLIST.to_string()
@@ -5517,7 +5529,7 @@ async fn session_playlist_set(
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let Some(playlist) = playlist_modes::playlist_from_json(&body) else {
         return api_error(StatusCode::BAD_REQUEST, "Unsupported playlist");
@@ -5549,7 +5561,7 @@ async fn matchmaking_session_join(
         .get("account_id")
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
-        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .unwrap_or(state.store.primary_account_id())
         .to_string();
     let playlist = current_selected_playlist(&state);
     if let Ok(mut hub) = state.social.write() {
@@ -5721,7 +5733,7 @@ async fn creative_links_favorites(
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
     let islands = state.store.list_creative_islands(&account_id).unwrap_or_default();
-    let vault = state.store.get_or_create_account(&account_id, "mcarmiela").ok();
+    let vault = state.store.get_or_create_account(&account_id, state.store.primary_display_name()).ok();
     let favorites: Vec<String> = vault
         .as_ref()
         .map(|v| v.lobby.favorites.clone())
@@ -5760,7 +5772,7 @@ async fn discovery_surface_impl(
     let active_ver = extract_client_version(&headers, &state);
     let era = resolve_era_capability(&active_ver);
     let islands = state.store.list_creative_islands(&account_id).unwrap_or_default();
-    let vault = match state.store.get_or_create_account(&account_id, "mcarmiela") {
+    let vault = match state.store.get_or_create_account(&account_id, state.store.primary_display_name()) {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
@@ -5820,7 +5832,8 @@ async fn island_save_mnemonic(
     let resolved = match state.store.resolve_mnemonic(&mnemonic) {
         Ok(Some((owner, slot))) => (owner, slot),
         Ok(None) => {
-            ("ProjectR_OfflineUser".to_string(), project_r_shared::CreativeIslandSlot::default_for_slot("ProjectR_OfflineUser", 1, &active_ver))
+            let primary = state.store.primary_account_id().to_string();
+            (primary.clone(), project_r_shared::CreativeIslandSlot::default_for_slot(&primary, 1, &active_ver))
         }
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
@@ -5910,7 +5923,7 @@ async fn island_publish_mnemonic(
 async fn admin_islands_health(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let mode = state.config.project.mode.clone();
     let cl = state.active_build_version.read().map(|v| v.clone()).unwrap_or_default();
-    let islands = state.store.list_creative_islands("ProjectR_OfflineUser").unwrap_or_default();
+    let islands = state.store.list_creative_islands(state.store.primary_account_id()).unwrap_or_default();
     Json(json!({
         "status": "healthy",
         "mode": mode,
@@ -6056,7 +6069,7 @@ async fn island_import_rv1map(
         actors_blob = project_r_shared::serialize_actors_msgpack(&bp.actors).unwrap_or_default();
     }
 
-    let owner = if bp.owner_account_id.is_empty() { "ProjectR_OfflineUser".to_string() } else { bp.owner_account_id };
+    let owner = if bp.owner_account_id.is_empty() { state.store.primary_account_id().to_string() } else { bp.owner_account_id };
     let slot = project_r_shared::CreativeIslandSlot {
         slot_index: 1,
         island_code: bp.mnemonic.clone(),
@@ -6617,15 +6630,13 @@ async fn project_fngg_link_get(
     }
 }
 
-const DEFAULT_LOBBY_ACCOUNT: &str = "ProjectR_OfflineUser";
-
 fn body_account(body: &serde_json::Value) -> String {
     body.get("account_id")
         .or_else(|| body.get("accountId"))
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_LOBBY_ACCOUNT)
+        .unwrap_or("")
         .to_string()
 }
 
@@ -6635,7 +6646,7 @@ fn query_account(query: &HashMap<String, String>) -> String {
         .or_else(|| query.get("accountId"))
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_LOBBY_ACCOUNT)
+        .unwrap_or("")
         .to_string()
 }
 
@@ -6644,13 +6655,13 @@ fn lobby_vault(
     account_id: &str,
 ) -> Result<AccountVault, (StatusCode, Json<serde_json::Value>)> {
     let clean = account_id.trim();
-    let clean = if clean.is_empty() { DEFAULT_LOBBY_ACCOUNT } else { clean };
+    let clean = if clean.is_empty() { state.store.primary_account_id() } else { clean };
     if !friends::valid_account_id(clean) {
         return Err(api_error(StatusCode::BAD_REQUEST, "Invalid account id."));
     }
     state
         .store
-        .get_or_create_account(clean, "mcarmiela")
+        .get_or_create_account(clean, state.store.primary_display_name())
         .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
@@ -6663,7 +6674,7 @@ where
     F: FnOnce(&mut AccountVault) -> Result<serde_json::Value, String>,
 {
     let clean = account_id.trim();
-    let clean = if clean.is_empty() { DEFAULT_LOBBY_ACCOUNT } else { clean };
+    let clean = if clean.is_empty() { state.store.primary_account_id() } else { clean };
     if !friends::valid_account_id(clean) {
         return Err(api_error(StatusCode::BAD_REQUEST, "Invalid account id."));
     }

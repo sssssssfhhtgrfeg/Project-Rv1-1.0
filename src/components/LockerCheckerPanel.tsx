@@ -108,7 +108,7 @@ export function LockerCheckerPanel({ defaultMode = 'br', refreshKey }: LockerChe
     setExportingFngg(true);
     setError(null);
     try {
-      const resp = await fetch('/api/project/accounts/ProjectR_OfflineUser/fngg-link');
+      const resp = await fetch('/api/project/accounts/current/fngg-link');
       const data = (await resp.json()) as { ok?: boolean; url?: string; error?: string };
       if (resp.ok && data.url) {
         window.open(data.url, '_blank', 'noopener,noreferrer');

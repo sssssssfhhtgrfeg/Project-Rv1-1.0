@@ -581,6 +581,7 @@ pub fn launch_offline_session(
     playlist: PlaylistOption,
     bot_count: u32,
     inject_gameserver: bool,
+    session_mode: &str,
     cfg: &ProjectRConfig,
 ) -> Result<(SessionChildren, String), String> {
     if !is_supported_build_version(build_version) {
@@ -598,9 +599,16 @@ pub fn launch_offline_session(
     } else {
         "ProjectR-Backend"
     });
+    let online_mode = session_mode.to_ascii_lowercase().contains("online");
     let backend_child = if backend_exe.exists() {
+        let mut backend_cmd = Command::new(&backend_exe);
+        backend_cmd.env(
+            "PROJECTR_SESSION_MODE",
+            if online_mode { "online_multiplayer" } else { "offline_single_player" },
+        );
+        backend_cmd.env("PROJECTR_LAN_HOST_IP", &cfg.platform.lan_host_ip);
         Some(
-            Command::new(&backend_exe)
+            backend_cmd
                 .spawn()
                 .map_err(|e| format!("Failed starting backend: {e}"))?,
         )

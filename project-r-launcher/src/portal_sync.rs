@@ -11,6 +11,8 @@ pub struct PortalVaultSnapshot {
     pub display_name: String,
     pub build_version: String,
     pub progression_mode: String,
+    pub session_mode: String,
+    pub inject_gameserver: bool,
     pub vbucks: i64,
     pub target_device: String,
     pub lan_host_ip: String,
@@ -40,6 +42,8 @@ impl Default for PortalVaultSnapshot {
             display_name: "ProjectR_Dev".to_string(),
             build_version: "44.10".to_string(),
             progression_mode: "unlock_all".to_string(),
+            session_mode: "offline_single_player".to_string(),
+            inject_gameserver: true,
             vbucks: 13500,
             target_device: "windows_desktop".to_string(),
             lan_host_ip: "192.168.1.50".to_string(),
@@ -116,6 +120,16 @@ fn parse_vault_value(v: &Value, source_label: &str) -> PortalVaultSnapshot {
         } else {
             "unlock_all".to_string()
         };
+    }
+    if let Some(s) = v.get("sessionMode").and_then(Value::as_str) {
+        snap.session_mode = if s.to_ascii_lowercase().contains("online") {
+            "online_multiplayer".to_string()
+        } else {
+            "offline_single_player".to_string()
+        };
+    }
+    if let Some(b) = v.get("injectGameserver").and_then(Value::as_bool) {
+        snap.inject_gameserver = b;
     }
     if let Some(n) = v.get("vbucks").and_then(Value::as_i64) {
         snap.vbucks = n;

@@ -18,6 +18,7 @@
         <nav class="topnav" aria-label="Sections">
           <a href="#modes">Modes</a>
           <a href="#sync">Portal Sync</a>
+          <a href="http://127.0.0.1:3000/#launcher">Launcher Control</a>
           <a href="#showcase">Showcase</a>
           <a href="#stw">Save the World</a>
           <a href="#bots">Lobby Bots</a>
@@ -53,7 +54,7 @@
             <button type="button" id="toggleSound" class="btn ghost" aria-pressed="false" aria-label="Toggle intro sound">&#9835; Sound off</button>
             <a class="btn ghost" href="#modes">Explore the suite</a>
             <a class="btn ghost" href="#download">Get started</a>
-            <a class="btn ghost" id="exportFngg" data-fngg-export href="http://127.0.0.1:3000/api/project/accounts/ProjectR_Offline_Account/fngg-link/redirect" target="_blank" rel="noopener noreferrer">Export to Fortnite.gg</a>
+            <a class="btn ghost" id="exportFngg" data-fngg-export href="http://127.0.0.1:3000/api/project/accounts/current/fngg-link/redirect" target="_blank" rel="noopener noreferrer">Export to Fortnite.gg</a>
           </div>
           <p class="hero-note">The intro plays again every time you open this page.<span id="soundHint"></span> Local-only sessions. No live Epic connection.</p>
         </div>
@@ -227,6 +228,7 @@
                 Discord sign-in needs the local portal (<code>npm run dev</code> on port 3000). It can't run on a static page,
                 because there is no server here to keep secrets safe. When you link Discord on the local portal, your saved
                 toggles sync into your vault and reach the launcher, backend, hook, and gameserver.
+                Launcher actions that need your PC (play/stop, prepare client, Admin Locker, ShopAI, Shield, Backport) run from the local portal at <a href="http://127.0.0.1:3000/#launcher" target="_blank" rel="noopener noreferrer">http://127.0.0.1:3000/#launcher</a>, where offline and online keep separate vault files and fresh accounts.
               </p>
               <div class="terminal" style="margin-top: 18px" aria-label="Sync JSON preview"><span class="c-dim">// sync-preview.json</span>
 <pre id="syncPreview" style="margin: 6px 0 0; white-space: pre-wrap">{}</pre></div>
@@ -488,6 +490,7 @@
         <a class="menu-item" href="#overview" data-menu-link><span class="mi-ico">1</span><span>Every era<span class="mi-sub">OT1 to v44.10+ builds</span></span></a>
         <a class="menu-item" href="#modes" data-menu-link><span class="mi-ico">2</span><span>Offline &amp; Online Modes<span class="mi-sub">Solo or private LAN for older builds</span></span></a>
         <a class="menu-item" href="#sync" data-menu-link><span class="mi-ico">3</span><span>Portal Sync &amp; Discord<span class="mi-sub">Toggles, crowns, rank, creator code</span></span></a>
+        <a class="menu-item" href="http://127.0.0.1:3000/#launcher" target="_blank" rel="noopener noreferrer"><span class="mi-ico">&#9654;</span><span>Open Launcher Control<span class="mi-sub">Play, setup, offline/online, locker, shop &amp; shield on your PC</span></span></a>
         <a class="menu-item" href="#showcase" data-menu-link><span class="mi-ico">4</span><span>PNG Showcase<span class="mi-sub">Real cosmetic renders to download</span></span></a>
         <a class="menu-item" href="#bots" data-menu-link><span class="mi-ico">5</span><span>Lobby Bots<span class="mi-sub">Virtual bots and local chat commands</span></span></a>
         <a class="menu-item" href="#features" data-menu-link><span class="mi-ico">6</span><span>All Features<span class="mi-sub">Everything the suite can do</span></span></a>
@@ -502,7 +505,7 @@
         <button type="button" class="menu-item accent" data-try="online"><span class="mi-ico">&#9679;</span><span>Switch to Online Multiplayer (Private LAN)<span class="mi-sub">Uses online_vault.redb and your host IP</span></span></button>
         <button type="button" class="menu-item accent" data-try="sync"><span class="mi-ico">&#9776;</span><span>Open Portal Sync controls<span class="mi-sub">Change toggles, crowns, rank and V-Bucks</span></span></button>
         <button type="button" class="menu-item accent" data-try="copy"><span class="mi-ico">&#9112;</span><span>Copy sync JSON<span class="mi-sub">Paste it into the local portal</span></span></button>
-        <a class="menu-item accent" data-fngg-export href="http://127.0.0.1:3000/api/project/accounts/ProjectR_Offline_Account/fngg-link/redirect" target="_blank" rel="noopener noreferrer"><span class="mi-ico">&#8599;</span><span>Export to Fortnite.gg<span class="mi-sub">Open your full Project R locker on Fortnite.gg with Founder stats</span></span></a>
+        <a class="menu-item accent" data-fngg-export href="http://127.0.0.1:3000/api/project/accounts/current/fngg-link/redirect" target="_blank" rel="noopener noreferrer"><span class="mi-ico">&#8599;</span><span>Export to Fortnite.gg<span class="mi-sub">Open your full Project R locker on Fortnite.gg with Founder stats</span></span></a>
       </div>
 
       <div class="menu-group" data-portal-only>

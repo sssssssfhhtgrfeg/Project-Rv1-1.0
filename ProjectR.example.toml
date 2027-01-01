@@ -58,7 +58,7 @@ client_id = "YOUR_APPLICATION_CLIENT_ID"
 guild_id = ""
 bot_token_env = "DISCORD_BOT_TOKEN"
 owner_id_env = "DISCORD_OWNER_ID"
-dev_role_label = "[EPIC] carmiela"
+dev_role_label = "[EPIC] Dev"
 ipc_port = 3554
 presence_update_secs = 15
 

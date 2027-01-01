@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { StwCrossEraProfileSnapshot, StwPerkMode, StwTierMode } from './stwCrossEraMax.ts';
@@ -9,6 +10,7 @@ import { findVaultPack, VAULT_PACK_XP_PER_LEVEL, type VaultPackDef } from '../sr
 
 export type SpriteMasteryStatus = 'uncollected' | 'collected' | 'fully_mastered';
 export type SyncProfileScope = 'both' | 'offline' | 'online';
+export type PortalSessionMode = 'offline_single_player' | 'online_multiplayer';
 
 export interface CustomLockerPreset {
   id: string;
@@ -126,6 +128,8 @@ export interface StwMaxProfileState {
 export interface PortalVaultState {
   accountId: string;
   displayName: string;
+  sessionMode: PortalSessionMode;
+  injectGameserver?: boolean;
   buildVersion: string;
   progressionMode: 'unlock_all' | 'progression';
   vbucks: number;
@@ -190,6 +194,44 @@ export interface PortalVaultState {
 
 const VAULT_DIR = path.resolve(process.cwd(), 'ProjectR_Data');
 const VAULT_FILE = path.join(VAULT_DIR, 'portal_vault.json');
+const ONLINE_VAULT_FILE = path.join(VAULT_DIR, 'portal_vault_online.json');
+const PORTAL_MODE_FILE = path.join(VAULT_DIR, 'portal_mode.json');
+const LEGACY_DEV_ACCOUNT_IDS = new Set(['ProjectR_Offline_Account', 'ProjectR_OfflineUser', 'ProjectRUser', 'carmiela']);
+const LEGACY_DEV_DISPLAY_NAMES = new Set(['mcarmiela', '[epic] mcarmiela', '[epic] carmiela', 'carmiela', 'projectruser', 'projectr_dev', 'projectr_offlineuser']);
+
+export function normalizePortalMode(raw: unknown): PortalSessionMode {
+  return String(raw || '').trim().toLowerCase().includes('online')
+    ? 'online_multiplayer'
+    : 'offline_single_player';
+}
+
+function vaultFileForMode(mode: PortalSessionMode): string {
+  return mode === 'online_multiplayer' ? ONLINE_VAULT_FILE : VAULT_FILE;
+}
+
+export function getPortalMode(): PortalSessionMode {
+  if (activePortalMode) return activePortalMode;
+  try {
+    if (fs.existsSync(PORTAL_MODE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(PORTAL_MODE_FILE, 'utf8')) as { mode?: unknown };
+      activePortalMode = normalizePortalMode(parsed.mode);
+      return activePortalMode;
+    }
+  } catch {
+    // Default to offline workspace.
+  }
+  activePortalMode = 'offline_single_player';
+  return activePortalMode;
+}
+
+function generateFreshIdentity(mode: PortalSessionMode): { accountId: string; displayName: string } {
+  const hex = crypto.randomBytes(4).toString('hex').toUpperCase();
+  const prefix = mode === 'online_multiplayer' ? 'Online' : 'Offline';
+  return {
+    accountId: `ProjectR_${prefix}_${hex}`,
+    displayName: `Player_${hex.slice(0, 4)}`,
+  };
+}
 
 export function resolveVaultPath(requestedName: string): string {
   if (
@@ -861,11 +903,15 @@ export function applyUnlockAllMax(draft: PortalVaultState): void {
   draft.stwTwinePeaksUnlocked = true;
 }
 
-function createDefaultVault(): PortalVaultState {
+function createDefaultVault(mode: PortalSessionMode = 'offline_single_player'): PortalVaultState {
   const shop = buildShopRotation(0);
+  const identity = generateFreshIdentity(mode);
+  const online = mode === 'online_multiplayer';
   return {
-    accountId: 'ProjectR_Offline_Account',
-    displayName: 'mcarmiela',
+    accountId: identity.accountId,
+    displayName: identity.displayName,
+    sessionMode: mode,
+    injectGameserver: true,
     buildVersion: '44.10',
     progressionMode: 'unlock_all',
     vbucks: 250_000,
@@ -877,7 +923,7 @@ function createDefaultVault(): PortalVaultState {
     stwPowerLevel: 145,
     stwTwinePeaksUnlocked: true,
     targetDevice: 'windows_desktop',
-    lanHostIp: '127.0.0.1',
+    lanHostIp: online ? '192.168.1.50' : '127.0.0.1',
     playlistId: 'Playlist_DefaultSolo',
     botCount: 99,
     launcherPendingAction: null,
@@ -935,26 +981,52 @@ function createDefaultVault(): PortalVaultState {
   };
 }
 
+let activePortalMode: PortalSessionMode | null = null;
 let vaultCache: PortalVaultState | null = null;
+
+export function setPortalMode(mode: PortalSessionMode): PortalVaultState {
+  activePortalMode = normalizePortalMode(mode);
+  vaultCache = null;
+  try {
+    fs.mkdirSync(VAULT_DIR, { recursive: true });
+    fs.writeFileSync(PORTAL_MODE_FILE, JSON.stringify({ mode: activePortalMode }, null, 2), 'utf8');
+  } catch (err) {
+    console.warn('Could not persist portal_mode.json:', err);
+  }
+  return getVault();
+}
 
 function persistVault(vault: PortalVaultState): PortalVaultState {
   vault.updatedAt = new Date().toISOString();
   vaultCache = vault;
   try {
     fs.mkdirSync(VAULT_DIR, { recursive: true });
-    fs.writeFileSync(VAULT_FILE, JSON.stringify(vault, null, 2), 'utf8');
+    fs.writeFileSync(vaultFileForMode(vault.sessionMode), JSON.stringify(vault, null, 2), 'utf8');
   } catch (err) {
-    console.warn('Could not persist portal_vault.json:', err);
+    console.warn('Could not persist portal vault:', err);
   }
   return vault;
 }
 
 export function getVault(): PortalVaultState {
-  if (vaultCache) return vaultCache;
+  const activeMode = getPortalMode();
+  const activeFile = vaultFileForMode(activeMode);
+  if (vaultCache && vaultCache.sessionMode === activeMode) return vaultCache;
   try {
-    if (fs.existsSync(VAULT_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(VAULT_FILE, 'utf8')) as Partial<PortalVaultState>;
-      const def = createDefaultVault();
+    if (fs.existsSync(activeFile)) {
+      const parsed = JSON.parse(fs.readFileSync(activeFile, 'utf8')) as Partial<PortalVaultState>;
+      const def = createDefaultVault(activeMode);
+      const rawAccountId = typeof parsed.accountId === 'string' ? parsed.accountId.trim() : '';
+      const rawDisplayName = typeof parsed.displayName === 'string' ? parsed.displayName.trim() : '';
+      const freshIdentity = generateFreshIdentity(activeMode);
+      const identity = {
+        accountId: !rawAccountId || LEGACY_DEV_ACCOUNT_IDS.has(rawAccountId)
+          ? freshIdentity.accountId
+          : rawAccountId,
+        displayName: !rawDisplayName || LEGACY_DEV_DISPLAY_NAMES.has(rawDisplayName.toLowerCase())
+          ? freshIdentity.displayName
+          : rawDisplayName,
+      };
       const loadedItems = Array.isArray(parsed.grantedItems) && parsed.grantedItems.length > 0
         ? deduplicateLockerItems(parsed.grantedItems)
         : def.grantedItems;
@@ -1066,9 +1138,16 @@ export function getVault(): PortalVaultState {
         typeof parsed.commonCoreCreated === 'string' && parsed.commonCoreCreated <= '2017-07-25T00:00:00.000Z'
           ? parsed.commonCoreCreated
           : '2017-07-25T00:00:00.000Z';
-      vaultCache = {
+      const loadedVault: PortalVaultState = {
         ...def,
         ...parsed,
+        accountId: identity.accountId,
+        displayName: identity.displayName,
+        sessionMode: activeMode,
+        injectGameserver: parsed.injectGameserver !== false,
+        lanHostIp: activeMode === 'offline_single_player'
+          ? '127.0.0.1'
+          : (parsed.lanHostIp || def.lanHostIp),
         athenaCreated,
         commonCoreCreated,
         stats: { ...def.stats, ...(parsed.stats || {}) },
@@ -1085,12 +1164,17 @@ export function getVault(): PortalVaultState {
         ...activeShop,
         shopOffers: activeShop.shopOffers === loadedOffers ? cleanOffers : activeShop.shopOffers,
       };
-      return vaultCache;
+      vaultCache = loadedVault;
+      const needsIdentityPersist =
+        parsed.accountId !== loadedVault.accountId ||
+        parsed.displayName !== loadedVault.displayName ||
+        parsed.sessionMode !== loadedVault.sessionMode;
+      return needsIdentityPersist ? persistVault(loadedVault) : loadedVault;
     }
   } catch {
     // Fallback to clean defaults
   }
-  return persistVault(createDefaultVault());
+  return persistVault(createDefaultVault(activeMode));
 }
 
 export function updateVault(

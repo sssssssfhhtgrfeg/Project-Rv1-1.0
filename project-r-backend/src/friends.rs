@@ -129,7 +129,7 @@ impl SocialHub {
             }
         }
         if account_id == "ProjectR_OfflineUser" {
-            return "mcarmiela".to_string();
+            return "Player".to_string();
         }
         account_id.to_string()
     }

@@ -29,7 +29,7 @@ pub struct ProjectRConfig {
     pub ai: AiSection,
 }
 
-pub const DEV_ROLE_LABEL: &str = "[EPIC] carmiela";
+pub const DEV_ROLE_LABEL: &str = "[EPIC] Dev";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -238,11 +238,7 @@ pub fn resolve_era_capability(version: &str) -> EraCapability {
     }
 }
 
-pub fn is_dev_privileged(account_id: &str, discord_id: Option<&str>) -> bool {
-    let lower = account_id.trim().to_ascii_lowercase();
-    if lower == "carmiela" || lower == "projectr_offlineuser" || lower == "projectruser" {
-        return true;
-    }
+pub fn is_dev_privileged(_account_id: &str, discord_id: Option<&str>) -> bool {
     let Some(did) = discord_id.map(str::trim).filter(|s| !s.is_empty()) else {
         return false;
     };
@@ -1172,14 +1168,36 @@ impl Default for ProjectRConfig {
 }
 
 impl ProjectRConfig {
+    fn apply_session_env_overrides(&mut self) {
+        if let Ok(mode) = std::env::var("PROJECTR_SESSION_MODE").or_else(|_| std::env::var("PROJECTR_MODE")) {
+            let clean = mode.trim().to_ascii_lowercase();
+            if clean == "online" || clean == "online_multiplayer" {
+                self.project.mode = "online_multiplayer".to_string();
+                self.platform.lan_bridge_enabled = true;
+            } else if clean == "offline" || clean == "offline_single_player" {
+                self.project.mode = "offline_single_player".to_string();
+                self.platform.lan_bridge_enabled = false;
+            }
+        }
+        if let Ok(ip) = std::env::var("PROJECTR_LAN_HOST_IP") {
+            let clean = ip.trim();
+            if is_private_lan_ipv4(clean) {
+                self.platform.lan_host_ip = clean.to_string();
+            }
+        }
+    }
+
     pub fn load_or_default(path: &Path) -> Self {
-        let Ok(raw) = fs::read_to_string(path) else {
-            let mut cfg = Self::default();
-            cfg.shield.enforce_loopback_only = true;
-            cfg.network.bind_address = "127.0.0.1".to_string();
-            return cfg;
+        let mut cfg: Self = match fs::read_to_string(path) {
+            Ok(raw) => toml::from_str(&raw).unwrap_or_default(),
+            Err(_) => {
+                let mut cfg = Self::default();
+                cfg.shield.enforce_loopback_only = true;
+                cfg.network.bind_address = "127.0.0.1".to_string();
+                cfg
+            }
         };
-        let mut cfg: Self = toml::from_str(&raw).unwrap_or_default();
+        cfg.apply_session_env_overrides();
         let allow_lan = cfg.platform.lan_bridge_enabled || cfg.platform.target_device.requires_lan_bridge();
         cfg.shield.enforce_loopback_only = !allow_lan;
         cfg.network.bind_address = if allow_lan && is_private_lan_ipv4(&cfg.platform.lan_host_ip) {

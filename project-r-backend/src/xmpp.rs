@@ -238,8 +238,7 @@ fn authenticate_xmpp_user(
     if entry.expires_at <= chrono::Utc::now().timestamp() {
         return None;
     }
-    let matches_account = entry.account_id == user_str
-        || (entry.account_id == "ProjectR_OfflineUser" && user_str == "ProjectRUser");
+    let matches_account = entry.account_id == user_str || user_str == "ProjectRUser";
     matches_account.then(|| entry.account_id.clone())
 }
 

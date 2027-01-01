@@ -24,6 +24,8 @@ pub struct VaultStore {
     write_lock: Mutex<()>,
     cache: DashMap<String, AccountVault>,
     config: ProjectRConfig,
+    primary_account_id: String,
+    primary_display_name: String,
 }
 
 pub fn resolve_isolated_db_path(config: &ProjectRConfig) -> std::path::PathBuf {
@@ -128,12 +130,69 @@ impl VaultStore {
             .commit()
             .map_err(|e| format!("redb commit failed: {e}"))?;
 
+        // Resolve a fresh per-installation account identity. Existing vaults keep a
+        // custom identity, while legacy developer defaults are always replaced.
+        let mut primary_account_id = String::new();
+        let mut primary_display_name = String::new();
+        if let Ok(read_txn) = db.begin_read() {
+            if let Ok(meta) = read_txn.open_table(META_TABLE) {
+                primary_account_id = meta
+                    .get("primary_account_id")
+                    .ok()
+                    .flatten()
+                    .map(|v| v.value().to_string())
+                    .unwrap_or_default();
+                primary_display_name = meta
+                    .get("primary_display_name")
+                    .ok()
+                    .flatten()
+                    .map(|v| v.value().to_string())
+                    .unwrap_or_default();
+            }
+            if primary_account_id.trim().is_empty() || primary_display_name.trim().is_empty() {
+                let legacy = read_txn.open_table(ACCOUNTS_TABLE).ok().and_then(|accounts| {
+                    accounts
+                        .get("ProjectR_OfflineUser")
+                        .ok()
+                        .flatten()
+                        .and_then(|raw| serde_json::from_str::<AccountVault>(raw.value()).ok())
+                });
+                let usable_legacy = legacy.filter(|v| {
+                    let low = v.display_name.trim().to_ascii_lowercase();
+                    let id = v.account_id.trim();
+                    !id.is_empty()
+                        && !matches!(id, "ProjectR_OfflineUser" | "ProjectR_Offline_Account" | "ProjectRUser" | "carmiela")
+                        && !matches!(low.as_str(), "mcarmiela" | "[epic] mcarmiela" | "[epic] carmiela" | "carmiela" | "projectruser" | "projectr_dev" | "projectr_offlineuser")
+                });
+                if let Some(existing) = usable_legacy {
+                    primary_account_id = existing.account_id;
+                    primary_display_name = existing.display_name;
+                } else {
+                    let raw = uuid::Uuid::new_v4().simple().to_string().to_ascii_uppercase();
+                    primary_account_id = format!("ProjectR_{}", &raw[..8]);
+                    primary_display_name = format!("Player_{}", &raw[8..12]);
+                }
+            }
+        }
+        if primary_account_id.trim().is_empty() {
+            let raw = uuid::Uuid::new_v4().simple().to_string().to_ascii_uppercase();
+            primary_account_id = format!("ProjectR_{}", &raw[..8]);
+        }
+        if primary_display_name.trim().is_empty() {
+            let raw = uuid::Uuid::new_v4().simple().to_string().to_ascii_uppercase();
+            primary_display_name = format!("Player_{}", &raw[..4]);
+        }
+
         let store = Arc::new(Self {
             db,
             write_lock: Mutex::new(()),
             cache: DashMap::new(),
             config: config.clone(),
+            primary_account_id,
+            primary_display_name,
         });
+        let _ = store.set_meta("primary_account_id", &store.primary_account_id);
+        let _ = store.set_meta("primary_display_name", &store.primary_display_name);
 
         // Startup migration backfill for earliest founder milestone timestamps
         let athena_milestone = chrono::DateTime::parse_from_rfc3339("2017-09-12T00:00:00Z").unwrap().with_timezone(&chrono::Utc);
@@ -185,8 +244,8 @@ impl VaultStore {
             }
         }
 
-        // Pre-warm default offline account if missing.
-        let _ = store.get_or_create_account("ProjectR_OfflineUser", "ProjectRUser")?;
+        // Pre-warm this installation's primary account if missing.
+        let _ = store.get_or_create_account(&store.primary_account_id, &store.primary_display_name)?;
 
         if let Ok(blueprints) = project_r_shared::ensure_default_offline_islands("Islands/Offline") {
             for bp in blueprints {
@@ -211,11 +270,19 @@ impl VaultStore {
                     deleted_at: None,
                     updated_at: bp.updated_at,
                 };
-                let _ = store.save_creative_island(&bp.owner_account_id, &slot);
+                let _ = store.save_creative_island(store.primary_account_id(), &slot);
             }
         }
 
         Ok(store)
+    }
+
+    pub fn primary_account_id(&self) -> &str {
+        &self.primary_account_id
+    }
+
+    pub fn primary_display_name(&self) -> &str {
+        &self.primary_display_name
     }
 
     #[allow(dead_code)]
@@ -320,6 +387,23 @@ impl VaultStore {
             return Ok(existing);
         }
 
+        let trimmed = display_name.trim();
+        let low = trimmed.to_ascii_lowercase();
+        let safe_display_name = if trimmed.is_empty()
+            || matches!(
+                low.as_str(),
+                "mcarmiela" | "[epic] mcarmiela" | "[epic] carmiela" | "carmiela" | "projectruser" | "projectr_dev" | "projectr_offlineuser"
+            )
+        {
+            if account_id == self.primary_account_id {
+                self.primary_display_name.as_str()
+            } else {
+                "Player"
+            }
+        } else {
+            trimmed
+        };
+
         let _guard = self
             .write_lock
             .lock()
@@ -330,7 +414,7 @@ impl VaultStore {
 
         let vault = crate::catalog::build_default_vault(
             account_id,
-            display_name,
+            safe_display_name,
             self.config.project.progression_mode,
             self.config.economy.starting_vbucks,
             self.config.economy.starting_return_tickets,
@@ -898,6 +982,51 @@ mod tests {
     use super::*;
     use project_r_shared::{CreativeAssetCategory, CreativeIslandActorsPayload, CreativePlacedActor};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn fresh_vaults_generate_distinct_accounts_and_never_use_legacy_dev_identity() {
+        let base_dir = std::env::temp_dir().join(format!("projectr_redb_fresh_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base_dir);
+        fs::create_dir_all(&base_dir).unwrap();
+
+        let mut offline_cfg = ProjectRConfig::default();
+        offline_cfg.project.mode = "offline_single_player".to_string();
+        offline_cfg.storage.database_dir = base_dir.to_string_lossy().to_string();
+        offline_cfg.storage.database_file = base_dir.join("offline_vault.redb").to_string_lossy().to_string();
+
+        let mut online_cfg = ProjectRConfig::default();
+        online_cfg.project.mode = "online_multiplayer".to_string();
+        online_cfg.storage.database_dir = base_dir.to_string_lossy().to_string();
+        online_cfg.storage.database_file = base_dir.join("online_vault.redb").to_string_lossy().to_string();
+
+        let offline = VaultStore::open(&offline_cfg).unwrap();
+        let online = VaultStore::open(&online_cfg).unwrap();
+
+        assert!(offline.primary_account_id().starts_with("ProjectR_"));
+        assert!(online.primary_account_id().starts_with("ProjectR_"));
+        assert_ne!(offline.primary_account_id(), online.primary_account_id());
+        assert_ne!(offline.primary_account_id(), "ProjectR_OfflineUser");
+        assert_ne!(offline.primary_display_name().to_ascii_lowercase(), "mcarmiela");
+        assert_ne!(online.primary_display_name().to_ascii_lowercase(), "mcarmiela");
+        let primary_vault = offline
+            .get_or_create_account(offline.primary_account_id(), offline.primary_display_name())
+            .unwrap();
+        assert_eq!(primary_vault.account_id, offline.primary_account_id());
+        assert_eq!(primary_vault.display_name, offline.primary_display_name());
+        let legacy = offline
+            .get_or_create_account("legacy_user", "mcarmiela")
+            .unwrap();
+        assert_eq!(legacy.display_name, "Player");
+
+        let saved_account_id = offline.primary_account_id().to_string();
+        let saved_display_name = offline.primary_display_name().to_string();
+        drop(offline);
+        drop(online);
+        let reopened = VaultStore::open(&offline_cfg).unwrap();
+        assert_eq!(reopened.primary_account_id(), saved_account_id);
+        assert_eq!(reopened.primary_display_name(), saved_display_name);
+        let _ = fs::remove_dir_all(&base_dir);
+    }
 
     #[test]
     fn offline_and_online_vaults_remain_strictly_isolated_for_creative_islands() {

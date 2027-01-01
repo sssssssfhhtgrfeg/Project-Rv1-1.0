@@ -81,6 +81,7 @@ struct ProjectRLauncherApp {
     update_banner: UpdateBannerState,
     target_device: TargetDevicePlatform,
     lan_host_ip: String,
+    session_mode: String,
     portal_url: String,
     portal_poll_url: Arc<Mutex<String>>,
     portal_rx: mpsc::Receiver<PortalVaultSnapshot>,
@@ -149,6 +150,11 @@ impl ProjectRLauncherApp {
             progression_mode: config.project.progression_mode,
             target_device: config.platform.target_device,
             lan_host_ip: config.platform.lan_host_ip.clone(),
+            session_mode: if config.project.mode.to_ascii_lowercase().contains("online") {
+                "online_multiplayer".to_string()
+            } else {
+                "offline_single_player".to_string()
+            },
             config,
             active_tab: LauncherTab::PlaySetup,
             build_folder: r"C:\Games\Fortnite_44.10".to_string(),
@@ -339,6 +345,7 @@ impl ProjectRLauncherApp {
             self.selected_playlist,
             self.bot_count,
             self.inject_gameserver,
+            &self.session_mode,
             &self.config,
         ) {
             Ok((children, msg)) => {
@@ -399,6 +406,16 @@ impl ProjectRLauncherApp {
                     self.lan_host_ip = ip.trim().to_string();
                 }
             }
+            if let Some(mode) = val["session_mode"].as_str() {
+                self.session_mode = if mode.to_ascii_lowercase().contains("online") {
+                    "online_multiplayer".to_string()
+                } else {
+                    "offline_single_player".to_string()
+                };
+            }
+            if let Some(gs) = val["inject_gameserver"].as_bool() {
+                self.inject_gameserver = gs;
+            }
             match action {
                 "prepare" => {
                     let res = prepare_build_folder_for_device(
@@ -418,8 +435,53 @@ impl ProjectRLauncherApp {
                 "stop" => {
                     self.stop_session();
                 }
+                "backport" => {
+                    self.run_backporter_default();
+                    let _ = http_request(&addr, "POST", "/api/projectr/launcher/remote", Some("{\"action\":\"clear\"}"));
+                }
+                "scan_creative" => {
+                    let paks = self.pak_source_input.clone();
+                    self.trigger_creative_asset_scan(&paks);
+                    let _ = http_request(&addr, "POST", "/api/projectr/launcher/remote", Some("{\"action\":\"clear\"}"));
+                }
                 _ => {}
             }
+        }
+    }
+
+    fn run_backporter_default(&mut self) {
+        let exe_dir = env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .unwrap_or_else(|| PathBuf::from("."));
+        let candidate_exe = exe_dir.join("project-r-backporter.exe");
+        let output = if candidate_exe.exists() {
+            Command::new(candidate_exe)
+                .args(["--paks", &self.pak_source_input, "--out", "ProjectR_Data\\~mods"])
+                .output()
+        } else {
+            Command::new("dotnet")
+                .args([
+                    "run",
+                    "--project",
+                    "project-r-backporter/project-r-backporter.csproj",
+                    "--",
+                    "--paks",
+                    &self.pak_source_input,
+                    "--out",
+                    "ProjectR_Data\\~mods",
+                ])
+                .output()
+        };
+        match output {
+            Ok(out) => {
+                self.status_log = format!(
+                    "Backporter exit={}: {}",
+                    out.status,
+                    String::from_utf8_lossy(&out.stdout)
+                );
+            }
+            Err(e) => self.status_log = format!("Backporter invocation failed: {e}"),
         }
     }
 
@@ -447,6 +509,12 @@ impl ProjectRLauncherApp {
         if !snap.lan_host_ip.trim().is_empty() {
             self.lan_host_ip = snap.lan_host_ip.trim().to_string();
         }
+        self.session_mode = if snap.session_mode.to_ascii_lowercase().contains("online") {
+            "online_multiplayer".to_string()
+        } else {
+            "offline_single_player".to_string()
+        };
+        self.inject_gameserver = snap.inject_gameserver;
         self.portal_sync_status = format!(
             "Synced via {} ({}) | v{} | {} | {} Crowns | {}",
             snap.source_label,
@@ -560,6 +628,17 @@ impl ProjectRLauncherApp {
                     .or(snap.launcher_pending_action.as_deref())
                     .unwrap_or("");
                 match pending {
+                    "prepare" => {
+                        match prepare_build_folder_for_device(
+                            Path::new(&self.build_folder),
+                            &self.target_version,
+                            self.target_device,
+                        ) {
+                            Ok(m) => self.status_log = format!("[Portal prepare] {m}"),
+                            Err(e) => self.status_log = format!("[Portal prepare error] {e}"),
+                        }
+                        let _ = post_portal_hybrid_action(&self.portal_url, "status");
+                    }
                     "launch" => {
                         self.sync_portal_to_backend_now();
                         self.start_session_with_current();
@@ -572,6 +651,15 @@ impl ProjectRLauncherApp {
                     "bypass" => {
                         self.sync_portal_to_backend_now();
                         self.status_log = "[Portal Sync] Applied Web Portal bypass/loadout sync to local backend.".to_string();
+                        let _ = post_portal_hybrid_action(&self.portal_url, "status");
+                    }
+                    "backport" => {
+                        self.run_backporter_default();
+                        let _ = post_portal_hybrid_action(&self.portal_url, "status");
+                    }
+                    "scan_creative" => {
+                        let paks = self.pak_source_input.clone();
+                        self.trigger_creative_asset_scan(&paks);
                         let _ = post_portal_hybrid_action(&self.portal_url, "status");
                     }
                     _ => {}
@@ -873,7 +961,12 @@ impl eframe::App for ProjectRLauncherApp {
 
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Play Offline Session (Backend + Discord Bot + Client)").clicked() {
+                    let play_label = if self.session_mode == "online_multiplayer" {
+                        "Play Online LAN Session (Backend + Discord Bot + Client)"
+                    } else {
+                        "Play Offline Session (Backend + Discord Bot + Client)"
+                    };
+                    if ui.button(play_label).clicked() {
                         self.start_session_with_current();
                     }
                     if ui.button("Check Discord Bot").clicked() {
@@ -998,39 +1091,7 @@ impl eframe::App for ProjectRLauncherApp {
                 });
                 ui.horizontal(|ui| {
                     if ui.button("Run project-r-backporter").clicked() {
-                        let exe_dir = env::current_exe()
-                            .ok()
-                            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-                            .unwrap_or_else(|| PathBuf::from("."));
-                        let candidate_exe = exe_dir.join("project-r-backporter.exe");
-                        let output = if candidate_exe.exists() {
-                            Command::new(candidate_exe)
-                                .args(["--paks", &self.pak_source_input, "--out", "ProjectR_Data\\~mods"])
-                                .output()
-                        } else {
-                            Command::new("dotnet")
-                                .args([
-                                    "run",
-                                    "--project",
-                                    "project-r-backporter/project-r-backporter.csproj",
-                                    "--",
-                                    "--paks",
-                                    &self.pak_source_input,
-                                    "--out",
-                                    "ProjectR_Data\\~mods",
-                                ])
-                                .output()
-                        };
-                        match output {
-                            Ok(out) => {
-                                self.status_log = format!(
-                                    "Backporter exit={}: {}",
-                                    out.status,
-                                    String::from_utf8_lossy(&out.stdout)
-                                );
-                            }
-                            Err(e) => self.status_log = format!("Backporter invocation failed: {e}"),
-                        }
+                        self.run_backporter_default();
                     }
                     if ui.button("Scan Creative Assets (.pak/.utoc)").clicked() {
                         let paks = self.pak_source_input.clone();

@@ -196,7 +196,7 @@ function SelectField({
   );
 }
 
-export function LobbyTabsPanel({ accountId = 'ProjectR_OfflineUser' }: LobbyTabsPanelProps) {
+export function LobbyTabsPanel({ accountId = '' }: LobbyTabsPanelProps) {
   const [overview, setOverview] = useState<LobbyOverview | null>(null);
   const [discovery, setDiscovery] = useState<DiscoveryRow[]>([]);
   const [activeTab, setActiveTab] = useState('play');
