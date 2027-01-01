@@ -33,6 +33,7 @@ Updated: 2027-01-01 (hold cleanup + Ranked Cup rewards/styles + 159-item release
 - 144 standalone built-in emote IDs stay hidden and blocked from the Dance slot.
 - Parent items stay in the locker: 170 of 173 mapped owner items are present (153 outfits, all 11 built-in pickaxes, 4 shoes, Eivor's Shield back bling, and The Child pet carrier). The 3 missing IDs are aliases (`cid_jonesy3l`, `cid_a_309_athena_commando_m_orbitteal_forswitchlod1`, `eid_biomehose`).
 - Built-in emotes work in game through their owner item (outfit, pickaxe, back bling, shoes, or pet carrier), not as separate equippable locker emotes.
+- All 144 released built-in emotes are added back to the Fortnite.gg export and dev-site locker link. Four of them (`EID_FoundKelpHelm`, `EID_GardenTidyFUr`, `EID_MuffinLadle_Gas`, `EID_SheerWill`) were stale entries in the unreleased blocklist and were removed from it.
 
 ## Removed by exclusivity rules
 
@@ -57,7 +58,7 @@ Updated: 2027-01-01 (hold cleanup + Ranked Cup rewards/styles + 159-item release
 
 ## Locker corrections
 
-- Golden Locker tab now reads the actual `athena` profile (My Locker) instead of all metadata: Total Unlocked **21,964**; OG & Exclusives **470**; Rare Banners **350** of **846** total icons; Battle Pass **10,505**; Promo / Hardware **113**; Unreleased / In-Files **1,291**. Style counts now come from the profile variants, so golden agents show **4/4** (TNTina **7/7**).
+- Golden Locker tab now reads the actual `athena` profile (My Locker) instead of all metadata: Total Unlocked **21,964**; OG & Exclusives **470**; Rare Banners **350** of **846** total icons; Battle Pass **10,505**; Promo / Hardware **113**; Unreleased / In-Files **1,287**. Style counts now come from the profile variants, so golden agents show **4/4** (TNTina **7/7**).
 - Replaced 4 non-official placeholder IDs in the portal vault with released items:
   - `BID_093_Celestial` -> `BID_138_Celestial` (Galactic Disc)
   - `Wrap_253_NeonParty` -> `Wrap_254_NeonBands` (Afterparty)

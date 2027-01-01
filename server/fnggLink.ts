@@ -6,6 +6,7 @@ import { buildVaultAthenaProfile, getCosmeticIndex, isFortniteGgExportableCosmet
 import { getVault } from './vaultStore.ts';
 import { loadAccountsVault } from './lockerCheckerV2.ts';
 import { isExclusivityRemovedTemplate } from './exclusivityRules.ts';
+import { BUILT_IN_EMOTE_OWNERS } from './builtInEmotes.ts';
 
 /**
  * Built-in Fortnite.gg locker link exporter for the web portal.
@@ -21,6 +22,12 @@ import { isExclusivityRemovedTemplate } from './exclusivityRules.ts';
 
 export const ATHENA_CREATED_MILESTONE_ISO = '2017-09-12T00:00:00.000Z';
 export const FORTNITE_GG_LOCKER_URL_PREFIX = 'https://fortnite.gg/my-locker?items=';
+const ACTIVE_ACCOUNT_ALIASES = new Set([
+  'current',
+  'projectr_offline_account',
+  'projectr_offlineuser',
+  'projectruser',
+]);
 
 /**
  * `athena` cosmetic template prefixes that Fortnite.gg can import.
@@ -281,21 +288,23 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
   const accountsVault = loadAccountsVault();
   const requested = requestedAccountId.trim();
   const reqLower = requested.toLowerCase();
-  const matchedAcct = requested
-    ? accountsVault.accounts.find(
+  const activeAccount =
+    accountsVault.accounts.find((a) => a.accountId === accountsVault.activeAccountId) ||
+    accountsVault.accounts[0];
+  const isActiveAlias = !requested || ACTIVE_ACCOUNT_ALIASES.has(reqLower);
+  const matchedAcct = isActiveAlias
+    ? activeAccount
+    : accountsVault.accounts.find(
         (a) =>
           a.accountId.toLowerCase() === reqLower ||
           a.displayName.trim().toLowerCase() === reqLower ||
           a.label.trim().toLowerCase() === reqLower,
-      )
-    : accountsVault.accounts.find((a) => a.accountId === accountsVault.activeAccountId);
+      );
 
   const matchesLocal =
-    !requested ||
+    isActiveAlias ||
     Boolean(matchedAcct) ||
     requested === vault.accountId ||
-    requested === 'ProjectR_OfflineUser' ||
-    requested === 'ProjectR_Offline_Account' ||
     reqLower === vault.displayName.trim().toLowerCase();
   if (!matchesLocal) {
     return {
@@ -361,6 +370,13 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
   }
   for (const item of vault.grantedItems) {
     if (typeof item.templateId === 'string' && item.templateId) consider(item.templateId, true);
+  }
+  // Built-in (ParentAttached) emotes stay hidden in the locker profile, but
+  // Fortnite.gg lists them as separate collectible items. Add every released
+  // built-in emote back to the export.
+  for (const emoteId of Object.keys(BUILT_IN_EMOTE_OWNERS)) {
+    const meta = index.itemsById[emoteId] || index.itemsById[emoteId.toLowerCase()];
+    if (meta?.templateId) consider(meta.templateId, false);
   }
 
   const itemCount = exportedIds.size;

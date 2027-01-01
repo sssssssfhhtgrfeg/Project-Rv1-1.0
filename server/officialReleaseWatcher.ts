@@ -8,6 +8,7 @@ import {
   getCosmeticIndex,
   syncVaultAthenaFile,
 } from './lockerChecker.ts';
+import { loadAccountsVault } from './lockerCheckerV2.ts';
 import { isPhPlaceholderEntry } from './phIconDetector.ts';
 import {
   getVault,
@@ -467,12 +468,14 @@ async function writeDevsiteFnggLockerJson(): Promise<{
   totalOwned: number;
 } | null> {
   const vault = getVault();
-  const outcome = await buildFnggLinkForAccount(vault.accountId);
+  const accountsVault = loadAccountsVault();
+  const activeAccountId = accountsVault.activeAccountId || vault.accountId;
+  const outcome = await buildFnggLinkForAccount(activeAccountId);
   if (outcome.status !== 200) return null;
   const link = outcome.body;
   const payload = {
     url: link.url,
-    displayName: vault.displayName,
+    displayName: link.displayName,
     created: link.created,
     exportedCount: link.exportedCount,
     bundleCount: link.bundleCount,

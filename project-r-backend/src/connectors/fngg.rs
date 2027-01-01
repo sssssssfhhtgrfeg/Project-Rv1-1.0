@@ -1239,6 +1239,28 @@ pub fn build_fngg_link(
         }
     }
 
+    // Built-in (ParentAttached) emotes stay hidden in the locker profile, but
+    // Fortnite.gg lists them as separate collectible items. Add every released
+    // built-in emote back to the export.
+    for (key, value) in map {
+        let key_lower = key.trim().to_ascii_lowercase();
+        if !crate::locker_checker::is_parent_attached_built_in_emote(&key_lower) {
+            continue;
+        }
+        if !allowlist.contains(&key_lower) {
+            continue;
+        }
+        let Ok(id) = value.trim().parse::<u64>() else {
+            continue;
+        };
+        if id == 0 {
+            continue;
+        }
+        if exported_ids.insert(id) {
+            total_owned += 1;
+        }
+    }
+
     let item_count = exported_ids.len();
 
     // Add every bundle/pack that Fortnite.gg supports (its map keys); ids that
