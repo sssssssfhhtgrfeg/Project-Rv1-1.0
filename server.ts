@@ -1724,6 +1724,22 @@ app.get('/api/vault', (_req, res) => {
 
 const RAIKA_MAX_RAW_JSON_BYTES = 10 * 1024 * 1024;
 
+app.get('/api/vault/raika/export', (_req, res) => {
+  const candidates = [
+    path.resolve('ProjectR_Data', 'raika-account.json'),
+    path.resolve('public', 'devsite', 'raika-account.json'),
+  ];
+  const filePath = candidates.find((candidate) => fs.existsSync(candidate));
+  if (!filePath) {
+    res.status(404).json({ error: 'No converted Raika JSON is available yet.' });
+    return;
+  }
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="raika-account.json"');
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(filePath);
+});
+
 app.get('/api/vault/raika/status', async (_req, res) => {
   const envConfigured = Boolean((process.env.RAIKA_API_KEY || '').trim());
   const envBaseUrl = (process.env.RAIKA_BASE_URL || '').trim() || 'https://api.raika.gg';
@@ -5227,7 +5243,16 @@ async function startServer() {
     app.get(/^\/devsite$/, (_req, res) => {
       res.redirect(302, '/devsite/');
     });
-    app.use('/devsite', express.static(devsiteDir));
+    app.use(
+      '/devsite',
+      express.static(devsiteDir, {
+        setHeaders: (res, filePath) => {
+          if (path.basename(filePath) === 'raika-account.json') {
+            res.setHeader('Content-Disposition', 'attachment; filename="raika-account.json"');
+          }
+        },
+      }),
+    );
   }
   if (process.env['NODE_ENV'] !== 'production') {
     const vite = await createViteServer({

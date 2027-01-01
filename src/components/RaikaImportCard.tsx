@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  Download,
   FileJson,
   Image as ImageIcon,
   Link2,
@@ -257,9 +258,19 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
             by ProjectR-Backend.
           </p>
         </div>
-        <span className="px-2.5 py-1 rounded-full bg-[#2C2C2E] text-[11px] text-[#AEAEB2]">
-          Backend only · key never leaves server
-        </span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <a
+            href="/api/vault/raika/export"
+            download="raika-account.json"
+            className="px-2.5 py-1 rounded-full bg-[#0A84FF]/15 border border-[#0A84FF]/30 text-[11px] text-[#64D2FF] hover:bg-[#0A84FF]/25 inline-flex items-center gap-1.5 font-medium"
+          >
+            <Download className="w-3 h-3" />
+            Download Raika JSON
+          </a>
+          <span className="px-2.5 py-1 rounded-full bg-[#2C2C2E] text-[11px] text-[#AEAEB2]">
+            Backend only · key never leaves server
+          </span>
+        </div>
       </div>
 
       <div className="flex items-center gap-2">
