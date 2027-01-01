@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
 import { getVault, getVaultArchivedSet, getVaultFavoriteSet } from './vaultStore.ts';
+import { buildFallbackMeta } from './lockerChecker.ts';
 import { evaluatePurgeCandidate } from './releasePurge.ts';
 import {
   isGreenEmPlaceholderIconBuffer,
@@ -421,6 +422,43 @@ function buildAllRecordsForAccount(): CheckerItemRecord[] {
     }
   }
 
+  // 1b. Vault favorites and archived items must stay visible even when the
+  // offline metadata cache is missing (fresh checkout with no network).
+  const pinnedTemplateIds = new Set([
+    ...getVaultFavoriteSet(vault, 'both'),
+    ...getVaultArchivedSet(vault, 'both'),
+  ]);
+  for (const pinned of pinnedTemplateIds) {
+    const key = pinned.toLowerCase();
+    if (uniqueRecords.has(key)) continue;
+    const fallback = buildFallbackMeta(pinned);
+    if (isPhPlaceholderEntry(fallback)) continue;
+    const category = classifyLockerTemplate(fallback.templateId, fallback.backendType, [], fallback.category);
+    uniqueRecords.set(key, {
+      id: fallback.id,
+      template_id: fallback.templateId,
+      normalized_asset_id: fallback.id,
+      name: fallback.name,
+      category,
+      group: 'locker',
+      profile_source: category === 'banners' ? 'common_core' : 'athena',
+      ownership_state: 'OWNED',
+      rarity: (fallback.rarity || 'common').toLowerCase(),
+      series: fallback.series || null,
+      season_introduced: fallback.introductionText || `Season ${fallback.seasonNum || 1}`,
+      icon_url: fallback.iconUrl || null,
+      is_exclusive_or_og: Boolean(fallback.exclusive),
+      exclusive_reason: fallback.ogReason || null,
+      power_level: null,
+      supercharger_level: 0,
+      hero_class: null,
+      commander_perk: null,
+      standard_perk: null,
+      perks: [],
+      quantity: 1,
+    });
+  }
+
   // 2. Ingest `campaign` + `collection_book_people0` + `collection_book_schematics0`
   const cbPeopleTids = new Set(
     Object.values(stwSnap?.collectionBookPeople0 || {}).map((i) => i.templateId.toLowerCase()),
@@ -535,7 +573,9 @@ function buildAllRecordsForAccount(): CheckerItemRecord[] {
 
 function getCachedAllRecords(force = false): CheckerItemRecord[] {
   const vault = getVault();
-  const signature = `${vault.progressionMode}:${vault.stwMaxApplied ? '1' : '0'}:${vault.grantedItems.length}:${vault.stwCrossEraSnapshot?.updatedAt || ''}:${vault.buildVersion}`;
+  const favoriteSig = Array.from(getVaultFavoriteSet(vault, 'both')).sort().join(',');
+  const archivedSig = Array.from(getVaultArchivedSet(vault, 'both')).sort().join(',');
+  const signature = `${vault.progressionMode}:${vault.stwMaxApplied ? '1' : '0'}:${vault.grantedItems.length}:${vault.stwCrossEraSnapshot?.updatedAt || ''}:${vault.buildVersion}:${favoriteSig}:${archivedSig}`;
   if (!force && cachedAllItems && cachedAllItems.signature === signature && Date.now() - cachedAllItems.at < 5000) {
     return cachedAllItems.records;
   }

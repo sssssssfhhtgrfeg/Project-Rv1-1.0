@@ -4425,6 +4425,9 @@ fn social_profile_with_presence(
 
 /// Mark `account_id` online, remember its display name and persist the graph.
 fn social_touch(state: &AppState, account_id: &str, source: &str) {
+    if !friends::valid_account_id(account_id) {
+        return;
+    }
     let name = state
         .store
         .get_or_create_account(account_id, account_id)
@@ -4445,6 +4448,9 @@ fn social_result(result: Result<serde_json::Value, String>) -> (StatusCode, Json
 }
 
 fn social_friends_payload(state: &AppState, account_id: &str) -> serde_json::Value {
+    if !friends::valid_account_id(account_id) {
+        return json!({ "ok": false, "error": "Invalid account id." });
+    }
     social_touch(state, account_id, "friends_poll");
     let Ok(hub) = state.social.read() else {
         return json!({ "ok": false, "error": "Social state unavailable" });
@@ -4490,19 +4496,28 @@ async fn friends_public_list(
     Path(account_id): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
+    if !friends::valid_account_id(&account_id) {
+        return (StatusCode::BAD_REQUEST, Json(json!([])));
+    }
     social_touch(&state, &account_id, "friends_poll");
     let list = state
         .social
         .read()
         .map(|hub| hub.public_friends(&account_id))
         .unwrap_or_default();
-    (StatusCode::OK, Json(list))
+    (StatusCode::OK, Json(json!(list)))
 }
 
 async fn friends_summary(
     Path(account_id): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
+    if !friends::valid_account_id(&account_id) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Invalid account id." })),
+        );
+    }
     social_touch(&state, &account_id, "friends_poll");
     let summary = match state.social.read() {
         Ok(hub) => hub.summary(&account_id, &|id| {
@@ -4520,19 +4535,25 @@ async fn friends_blocklist_public(
     Path(account_id): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
+    if !friends::valid_account_id(&account_id) {
+        return (StatusCode::BAD_REQUEST, Json(json!([])));
+    }
     let blocked = state
         .social
         .read()
         .ok()
         .and_then(|hub| hub.accounts.get(&account_id).map(|acc| acc.blocked.clone()))
         .unwrap_or_default();
-    (StatusCode::OK, Json(blocked))
+    (StatusCode::OK, Json(json!(blocked)))
 }
 
 async fn friends_recent_public(
     Path(account_id): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
+    if !friends::valid_account_id(&account_id) {
+        return (StatusCode::BAD_REQUEST, Json(json!([])));
+    }
     let recent = state
         .social
         .read()
@@ -4552,7 +4573,7 @@ async fn friends_recent_public(
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    (StatusCode::OK, Json(recent))
+    (StatusCode::OK, Json(json!(recent)))
 }
 
 async fn friends_settings() -> impl IntoResponse {
@@ -4656,6 +4677,9 @@ async fn social_friends_get(
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
     let account_id = query_account(&query);
+    if !friends::valid_account_id(&account_id) {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid account id.");
+    }
     (StatusCode::OK, Json(social_friends_payload(&state, &account_id)))
 }
 
@@ -4663,6 +4687,9 @@ async fn social_profile_get(
     Path(account_id): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
+    if !friends::valid_account_id(&account_id) {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid account id.");
+    }
     let presence = state
         .social
         .read()
@@ -4677,6 +4704,9 @@ async fn social_presence_get(
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
     let account_id = query_account(&query);
+    if !friends::valid_account_id(&account_id) {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid account id.");
+    }
     let (status, playlist_id, match_id) = state
         .social
         .read()
@@ -4698,6 +4728,9 @@ async fn social_action_post(
     Json(body): Json<serde_json::Value>,
 ) -> impl IntoResponse {
     let account_id = body_account(&body);
+    if !friends::valid_account_id(&account_id) {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid account id.");
+    }
     let action = action.to_ascii_lowercase();
     if action == "presence" {
         let status = body.get("status").and_then(|v| v.as_str()).unwrap_or("online");
@@ -6610,6 +6643,9 @@ fn lobby_vault(
 ) -> Result<AccountVault, (StatusCode, Json<serde_json::Value>)> {
     let clean = account_id.trim();
     let clean = if clean.is_empty() { DEFAULT_LOBBY_ACCOUNT } else { clean };
+    if !friends::valid_account_id(clean) {
+        return Err(api_error(StatusCode::BAD_REQUEST, "Invalid account id."));
+    }
     state
         .store
         .get_or_create_account(clean, "mcarmiela")
@@ -6626,6 +6662,9 @@ where
 {
     let clean = account_id.trim();
     let clean = if clean.is_empty() { DEFAULT_LOBBY_ACCOUNT } else { clean };
+    if !friends::valid_account_id(clean) {
+        return Err(api_error(StatusCode::BAD_REQUEST, "Invalid account id."));
+    }
     let mut out = serde_json::Value::Null;
     let updated = state.store.mutate_account(clean, |vault| {
         lobby::ensure_lobby_state(vault);

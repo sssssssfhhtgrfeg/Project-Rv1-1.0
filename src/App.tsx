@@ -37,6 +37,7 @@ import { DevCommandCenter } from './components/DevCommandCenter';
 import { HybridDevHubPanel } from './components/HybridDevHubPanel';
 import { LobbyBotManagerPanel } from './components/LobbyBotManagerPanel';
 import { FriendsPanel } from './components/FriendsPanel';
+import { LobbyTabsPanel } from './components/LobbyTabsPanel';
 import { StwHubPanel } from './components/StwHubPanel';
 import { DevsiteHeroLanding } from './components/DevsiteHeroLanding';
 import { AppleSegmentedControl, AppleSpotlightModal, type SpotlightAction } from './components/AppleUiPrimitives';
@@ -601,7 +602,7 @@ const CATEGORY_TO_SLOT: Partial<Record<string, keyof EquippedLoadout>> = {
   Sprite: 'sprite',
 };
 
-type ActiveView = 'home' | 'download' | 'hybrid-dev' | 'friends' | 'lobby-bots' | 'locker-stats' | 'stw' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
+type ActiveView = 'home' | 'download' | 'hybrid-dev' | 'friends' | 'lobby' | 'lobby-bots' | 'locker-stats' | 'stw' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
 type CommandCategoryFilter = 'All' | SlashCommandSpec['category'];
 type LockerCategoryFilter =
   | 'All'
@@ -1444,6 +1445,7 @@ export default function App() {
     { id: 'download', label: 'Download & Install', sub: 'Offline / LAN setup & packages', Icon: Download },
     { id: 'hybrid-dev', label: 'Portal Sync & Launcher', sub: 'vault toggles, season & LAN IPv4', accent: 'text-[#ff9f0a]', Icon: Zap },
     { id: 'friends', label: 'Friends & Party', sub: 'Add friends, stats, equipped icons & presence', accent: 'text-[#0A84FF]', Icon: Users },
+    { id: 'lobby', label: 'Lobby Tabs', sub: 'Passes, SpriteDeck, quests, Compete, Career, LEGO, Festival & arena', accent: 'text-[#ffd60a]', Icon: Gamepad2 },
     { id: 'lobby-bots', label: 'Lobby Bots (Local)', sub: 'Virtual bots, presets & party chat', accent: 'text-[#30d158]', Icon: Bot },
     { id: 'locker-stats', label: 'Locker & Stats', sub: 'BR collage checker, shop & loadout', Icon: Trophy },
     { id: 'stw', label: 'Save the World', sub: 'PL 145 max, exclusives & armory', accent: 'text-[#f5c451]', Icon: ShieldCheck },
@@ -1464,7 +1466,9 @@ export default function App() {
           ? 'Save the World'
           : activeView === 'friends'
             ? 'Friends'
-            : activeView === 'lobby-bots'
+            : activeView === 'lobby'
+              ? 'Lobby Tabs'
+              : activeView === 'lobby-bots'
             ? 'Lobby Bots'
             : activeView === 'dataminer'
               ? 'Dataminer'
@@ -4641,6 +4645,8 @@ export default function App() {
             />
           ) : activeView === 'friends' ? (
             <FriendsPanel />
+          ) : activeView === 'lobby' ? (
+            <LobbyTabsPanel accountId={(vault?.accountId || 'ProjectR_OfflineUser').trim()} />
           ) : activeView === 'lobby-bots' ? (
             <LobbyBotManagerPanel />
           ) : activeView === 'stw' ? (

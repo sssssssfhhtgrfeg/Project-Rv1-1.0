@@ -305,10 +305,11 @@ fn xml_escape(input: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-fn build_roster_iq_result(iq_id: &str, items: &[(String, String)]) -> String {
+fn build_roster_iq_result(iq_id: &str, to_account: &str, items: &[(String, String)]) -> String {
     let mut out = format!(
-        "<iq type='result' id='{}' from='projectr.local'><query xmlns='jabber:iq:roster'>",
-        xml_escape(iq_id)
+        "<iq type='result' id='{}' from='projectr.local' to='{}@projectr.local'><query xmlns='jabber:iq:roster'>",
+        xml_escape(iq_id),
+        xml_escape(to_account)
     );
     for (account_id, name) in items {
         out.push_str(&format!(
@@ -422,7 +423,7 @@ async fn handle_xmpp_connection(
                                     if txt.contains("<bind") {
                                         let user = authenticated_user.as_deref().unwrap_or("ProjectR_OfflineUser");
                                         format!(
-                                            "<iq type='result' id='{iq_id}' from='projectr.local'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>{user}@projectr.local/ProjectR</jid></bind></iq>"
+                                            "<iq type='result' id='{iq_id}' from='projectr.local' to='{user}@projectr.local'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>{user}@projectr.local/ProjectR</jid></bind></iq>"
                                         )
                                     } else if txt.contains("jabber:iq:roster") {
                                         let user = authenticated_user.as_deref().unwrap_or("ProjectR_OfflineUser");
@@ -430,7 +431,7 @@ async fn handle_xmpp_connection(
                                             .read()
                                             .map(|hub| hub.roster_items(user))
                                             .unwrap_or_default();
-                                        build_roster_iq_result(&iq_id, &items)
+                                        build_roster_iq_result(&iq_id, user, &items)
                                     } else {
                                         format!("<iq type='result' id='{iq_id}' from='projectr.local'/>")
                                     }

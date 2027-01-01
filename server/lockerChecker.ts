@@ -1944,7 +1944,7 @@ export function getCosmeticCacheStats(): {
   };
 }
 
-function buildFallbackMeta(templateId: string, vaultItem?: LockerItem): CosmeticMetadata {
+export function buildFallbackMeta(templateId: string, vaultItem?: LockerItem): CosmeticMetadata {
   const parts = templateId.split(':');
   const backendType = parts.length > 1 ? parts[0] : 'AthenaCharacter';
   const rawId = parts.length > 1 ? parts[1] : parts[0];

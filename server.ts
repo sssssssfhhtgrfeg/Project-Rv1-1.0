@@ -1508,11 +1508,20 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.path.startsWith('/api/vault')) return true;
   if (req.path.startsWith('/api/locker') || req.path.startsWith('/api/checker') || req.path.startsWith('/api/epic') || req.path.startsWith('/api/catalog/unreleased') || req.path.startsWith('/api/stw/locker') || req.path.startsWith('/api/stw/exclusives')) return true;
   if (req.path.startsWith('/api/projectr') || req.path.startsWith('/api/project/')) return true;
+  if (req.path.startsWith('/api/v1/discovery/') || req.path.startsWith('/favorites/api/') || req.path.startsWith('/statsproxy/') || req.path.startsWith('/events/api/') || req.path.startsWith('/fortnite/api/game/v2/leaderboards/')) return true;
   if (req.path.startsWith('/api/voice/')) return true;
   if (req.path.startsWith('/api/dataminer')) return true;
   if (req.path.startsWith('/api/lobby-bots')) return true;
   if (req.path.startsWith('/api/backend')) return true;
   if (req.path.startsWith('/api/social')) return true;
+  if (
+    req.path.startsWith('/api/v1/discovery/') ||
+    req.path.startsWith('/favorites/api/') ||
+    req.path.startsWith('/statsproxy/') ||
+    req.path.startsWith('/events/api/') ||
+    req.path.startsWith('/fortnite/api/game/v2/leaderboards/') ||
+    req.path === '/discovery/api/v2/discovery/surface'
+  ) return true;
   if (req.method === 'GET' && req.path.startsWith('/api/assets/png/')) return true;
   if (req.path.startsWith('/api/admin/aes')) return true;
   return PUBLIC_API_PATHS.has(req.path);
@@ -4165,6 +4174,30 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+function backendHttpAddr(): string {
+  return (process.env.PROJECTR_BACKEND_HTTP || process.env.PROJECTR_HTTP_ADDR || '127.0.0.1:3551')
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/$/, '');
+}
+
+async function proxyToBackend(req: express.Request, res: express.Response, targetPath: string): Promise<void> {
+  const queryIndex = req.originalUrl.indexOf('?');
+  const query = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+  try {
+    const upstream = await fetch(`http://${backendHttpAddr()}${targetPath}${query}`, {
+      method: req.method,
+      headers: { 'Content-Type': 'application/json' },
+      body: req.method === 'GET' || req.method === 'HEAD' || req.method === 'DELETE' ? undefined : JSON.stringify(req.body ?? {}),
+      signal: AbortSignal.timeout(4000),
+    });
+    const text = await upstream.text();
+    res.status(upstream.status).type('application/json').send(text || '{}');
+  } catch {
+    res.status(503).json({ ok: false, error: 'The local Project R backend is not running. Start Project R to use this feature.' });
+  }
+}
+
 app.all('/api/social/*', async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE') {
     res.status(405).json({ ok: false, error: 'Method not allowed.' });
@@ -4173,22 +4206,46 @@ app.all('/api/social/*', async (req, res) => {
   const rawRest = req.path.slice('/api/social/'.length);
   const first = rawRest.split('/')[0] || '';
   const targetPath = first === 'friends' ? '/api/projectr/friends' : `/api/projectr/social/${rawRest}`;
-  const backend = (process.env.PROJECTR_BACKEND_HTTP || '127.0.0.1:3551').trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
-  const queryIndex = req.originalUrl.indexOf('?');
-  const query = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
-  try {
-    const upstream = await fetch(`http://${backend}${targetPath}${query}`, {
-      method: req.method,
-      headers: { 'Content-Type': 'application/json' },
-      body: req.method === 'GET' || req.method === 'DELETE' ? undefined : JSON.stringify(req.body ?? {}),
-      signal: AbortSignal.timeout(3000),
-    });
-    const text = await upstream.text();
-    res.status(upstream.status).type('application/json').send(text || '{}');
-  } catch {
-    res.status(503).json({ ok: false, error: 'The local backend is not running. Start Project R to use the friends list.' });
-  }
+  await proxyToBackend(req, res, targetPath);
 });
+
+// v44.10 lobby tabs, discovery, favorites and social endpoints live in the Rust backend.
+app.all(
+  [
+    '/api/projectr/lobby',
+    '/api/projectr/lobby/*',
+    '/api/projectr/passes',
+    '/api/projectr/passes/*',
+    '/api/projectr/spritedeck',
+    '/api/projectr/spritedeck/*',
+    '/api/projectr/quests',
+    '/api/projectr/quests/*',
+    '/api/projectr/compete',
+    '/api/projectr/compete/*',
+    '/api/projectr/career',
+    '/api/projectr/career/*',
+    '/api/projectr/lego/world',
+    '/api/projectr/lego/world/*',
+    '/api/projectr/festival',
+    '/api/projectr/festival/*',
+    '/api/projectr/arena/settings',
+    '/api/projectr/friends',
+    '/api/projectr/social/*',
+    '/api/v1/discovery/surface/*',
+    '/favorites/api/v1/*',
+    '/statsproxy/api/statsv2/account/*',
+    '/events/api/v1/events/Fortnite/data/*',
+    '/fortnite/api/game/v2/leaderboards/*',
+    '/discovery/api/v2/discovery/surface',
+  ],
+  async (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE') {
+      res.status(405).json({ ok: false, error: 'Method not allowed.' });
+      return;
+    }
+    await proxyToBackend(req, res, req.path);
+  },
+);
 
 app.get('/api/backend/status', (_req, res) => {
   res.json({

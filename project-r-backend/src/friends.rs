@@ -116,7 +116,7 @@ impl SocialHub {
 
     pub fn note_name(&mut self, account_id: &str, display_name: &str) {
         let clean = display_name.trim();
-        if !account_id.trim().is_empty() && !clean.is_empty() {
+        if valid_account_id(account_id) && !clean.is_empty() {
             self.names.insert(account_id.to_string(), clean.chars().take(64).collect());
             self.account_mut(account_id);
         }
@@ -321,7 +321,7 @@ impl SocialHub {
         source: &str,
     ) {
         let clean = account_id.trim();
-        if clean.is_empty() {
+        if !valid_account_id(clean) {
             return;
         }
         let status = normalize_status(status);
@@ -341,10 +341,8 @@ impl SocialHub {
             entry.match_id = match_id.trim().to_string();
         }
         if status == "online" || status == "offline" {
-            if status == "online" {
-                entry.playlist_id.clear();
-                entry.match_id.clear();
-            }
+            entry.playlist_id.clear();
+            entry.match_id.clear();
         }
         entry.last_seen = Some(Utc::now());
         entry.source = source.to_string();
@@ -353,7 +351,7 @@ impl SocialHub {
     /// Mark the account online if it was offline; keep its current activity otherwise.
     pub fn heartbeat(&mut self, account_id: &str, source: &str) {
         let clean = account_id.trim();
-        if clean.is_empty() {
+        if !valid_account_id(clean) {
             return;
         }
         let current = self.effective_status(clean);
@@ -415,7 +413,7 @@ impl SocialHub {
             .unwrap_or_default()
     }
 
-    /// Online accounts that have `account_id` as a friend (for presence fan-out).
+    /// Account ids on `account_id`'s friend list.
     pub fn friends_of(&self, account_id: &str) -> Vec<String> {
         self.accounts
             .get(account_id)
@@ -431,9 +429,9 @@ impl SocialHub {
             entry.last_seen = Some(Utc::now());
             entry.source = "xmpp_disconnect".to_string();
         }
-        let friends = self.friends_of(account_id);
-        let _ = friends;
-        self.account_mut(account_id);
+        if valid_account_id(account_id) {
+            self.account_mut(account_id);
+        }
     }
 
     /// Fortnite `GET /friends/api/public/friends/:account_id` array.
