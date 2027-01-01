@@ -2,7 +2,7 @@
 
 **Jump back through every era of Fortnite — solo offline or on your private LAN. Built for every platform and every hardware tier we support: Windows PCs, gaming laptops, Windows handhelds, Linux desktops, Steam Deck, Chromebook, Mac (Apple Silicon & Intel), Xbox Dev Mode and jailbroken PS5.**
 
-**Links:** [Multiplayer Site (Online / Private LAN)](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/multiplayer/) · [Offline Site (Single-Player)](https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/) · [Discord Server](https://discord.gg/EU5dTS8aTf) · [GitHub Repository](https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0)
+**Links:** [Dev Site](public/devsite/index.html) · [Multiplayer Site (Online / Private LAN)](public/multiplayer/index.html) · [Offline Site (Single-Player)](public/offline/index.html) · [Releases](../../releases/latest)
 
 > **Discord login:** Discord sign-in runs on the local portal (`npm run dev` / `bun run dev` on port 3000). The static GitHub Pages site has no backend, so it cannot log in.
 >
@@ -62,7 +62,7 @@
 - **🎌 Banner Support:** Full official banner catalog — 1043 icons and 44 colors. Banners are granted in Unlock All, validated on every `SetBattleRoyaleBanner` and `SetCosmeticLockerBanner` call, synced through the portal, backend and gameserver, and shown in the portal Locker and Locker Checker.
 - **♾️ Infinite Royale Handoff:** Every Battle Royale win sets or levels up Infinite Royale. The gameserver sends an HMAC-SHA256 signed result to the backend, which stores it, exposes it on the API and mirrors it into matchmaking attributes.
 - **🧟 Save the World Survivors & Loot:** Survivors spawn in STW missions and can be rescued for BluGlo and XP. Loot pickups spawn on a timer and grant BluGlo, ammo, materials, potions, chests and XP. The outpost summary reports both counts.
-- **🔒 Unlock All + STW Only:** One unlock mode, official My Locker releases only. No V-Bucks for kills, wins, STW or Creative. Wallet cap 250,000. Default display name `mcarmiela`, default Victory Crowns `2840`. Built-in emotes stay owned and show in the locker check, but cannot be equipped in the Dance slot.
+- **🔒 Unlock All + STW Only:** One unlock mode, official My Locker releases only. No V-Bucks for kills, wins, STW or Creative. Wallet cap 250,000. Default Victory Crowns `2840`. Built-in emotes stay owned and show in the locker check, but cannot be equipped in the Dance slot.
 - **🧹 Clean Vault & Green CI:** The legacy `ProjectR_Data/projectr_vault.redb` vault is removed, duplicate Cargo dependencies are gone, offline STW metadata and Fortnite.gg IDs are bundled, and every Rust, g++ and TypeScript check passes.
 
 ### V3 foundation (kept in V4.0.0)
@@ -91,7 +91,7 @@ V4.0.0 is the largest update of Project R. It finishes the v44.10 (Fortnite Infi
 - **v44.10 playlists in content pages:** the v44.10 playlists are listed in the portal content pages and in the content pages served by the backend.
 - **Mode follows the playlist:** the mode selection comes from the selected playlist. The gameserver follows live playlist changes while a session runs.
 - **Locker rules:** Unlock All + STW is the only unlock mode. My Locker grants officially released cosmetics only. Built-in emotes stay owned and show in the locker check, but they cannot be equipped in the Dance slot.
-- **Balances:** no V-Bucks are given for kills, wins, Save the World or Creative. The wallet cap is 250,000. Default display name: `mcarmiela`. Default Victory Crowns: `2840` (portal sync range 0–99999).
+- **Balances:** no V-Bucks are given for kills, wins, Save the World or Creative. The wallet cap is 250,000. Default Victory Crowns: `2840` (portal sync range 0–99999).
 
 ### 2. Banner Support
 
