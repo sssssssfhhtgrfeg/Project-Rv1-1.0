@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy, Download, RefreshCw, Sparkles, Upload } from 'lucide-react';
 import { CheckerV2Panel } from './CheckerV2Panel';
 import { RaikaImportCard } from './RaikaImportCard';
+import { FnggImportCard } from './FnggImportCard';
+import { LockerCardGenerator } from './LockerCardGenerator';
 import { AppleCheckerView } from './AppleCheckerView';
 import { AppleSegmentedControl } from './AppleUiPrimitives';
 
@@ -55,7 +57,7 @@ interface LockerCheckerPanelProps {
   refreshKey?: string | number;
 }
 
-type CheckerSectionTab = 'overview' | 'collage' | 'accounts';
+type CheckerSectionTab = 'overview' | 'generator' | 'collage' | 'accounts';
 
 export function LockerCheckerPanel({ defaultMode = 'br', refreshKey }: LockerCheckerPanelProps) {
   const [sectionTab, setSectionTab] = useState<CheckerSectionTab>('overview');
@@ -281,8 +283,9 @@ export function LockerCheckerPanel({ defaultMode = 'br', refreshKey }: LockerChe
         onChange={setSectionTab}
         options={[
           { id: 'overview', label: 'Checker' },
+          { id: 'generator', label: 'Locker Card Generator' },
           { id: 'collage', label: 'Image Studio' },
-          { id: 'accounts', label: 'Accounts' },
+          { id: 'accounts', label: 'Settings → Connections' },
         ]}
       />
 
@@ -290,9 +293,18 @@ export function LockerCheckerPanel({ defaultMode = 'br', refreshKey }: LockerChe
         <AppleCheckerView scope={mode === 'stw' ? 'stw' : 'all'} refreshKey={refreshKey} />
       ) : null}
 
+      {sectionTab === 'generator' ? <LockerCardGenerator /> : null}
+
       {sectionTab === 'accounts' ? (
         <div className="space-y-4">
+          <div className="rounded-xl border border-white/[0.08] bg-[#1C1C1E] px-4 py-3">
+            <h2 className="text-[15px] font-semibold text-[#F5F5F7]">Settings → Connections</h2>
+            <p className="mt-0.5 text-xs text-[#8E8E93]">
+              Independent connector cards. Each syncs through ProjectR-Backend only and never shares data with the Locker Card Generator.
+            </p>
+          </div>
           <RaikaImportCard />
+          <FnggImportCard />
           <CheckerV2Panel initialView={mode === 'stw' ? 'stw' : 'summary'} />
         </div>
       ) : null}

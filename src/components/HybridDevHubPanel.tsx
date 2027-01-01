@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { RaikaImportCard } from './RaikaImportCard';
+import { FnggImportCard } from './FnggImportCard';
 import {
   AlertCircle,
   Award,
@@ -384,8 +385,9 @@ export const HybridDevHubPanel: React.FC<HybridDevHubPanelProps> = ({
         </div>
       )}
 
-      {/* Raika Checker API / JSON import (Account & Locker settings) */}
+      {/* Settings -> Connections: independent connector cards */}
       <RaikaImportCard onImported={onRefreshVault} />
+      <FnggImportCard onImported={onRefreshVault} />
 
       {/* Main Action Launcher Controls */}
       <div className="rounded-xl border border-white/[0.08] bg-[#1C1C1E] p-5 space-y-4">

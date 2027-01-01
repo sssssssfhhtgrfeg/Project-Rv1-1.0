@@ -11,6 +11,7 @@ pub const DEFAULT_PLAYLIST: &str = "Playlist_DefaultSolo";
 
 pub struct PlaylistSpec {
     pub id: &'static str,
+    #[allow(dead_code)]
     pub mode: &'static str,
     pub aliases: &'static [&'static str],
 }

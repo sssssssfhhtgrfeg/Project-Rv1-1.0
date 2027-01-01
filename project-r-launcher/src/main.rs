@@ -12,8 +12,8 @@ use portal_sync::{
     push_portal_config, sync_snapshot_to_rust_backend, trigger_portal_preset, PortalVaultSnapshot,
 };
 use project_r_shared::{
-    is_supported_build_version, supported_season_presets, ProgressionMode, ProjectRConfig,
-    RaikaSource, RaikaSyncRequest, TargetDevicePlatform,
+    is_supported_build_version, supported_season_presets, FnggImportRequest, FnggImportSource,
+    ProgressionMode, ProjectRConfig, RaikaSource, RaikaSyncRequest, TargetDevicePlatform,
 };
 use setup::{
     detect_version_from_folder, export_device_bridge_bundle, launch_offline_session,
@@ -34,6 +34,8 @@ enum LauncherTab {
     PlaySetup,
     PortalSync,
     AdminLocker,
+    Connections,
+    LockerCard,
     ShopAiStudio,
     BackportStudio,
     SecurityShield,
@@ -103,12 +105,26 @@ struct ProjectRLauncherApp {
     initial_portal_poll_done: bool,
     raika_tab: RaikaImportTab,
     raika_query: String,
-    raika_auth_code: String,
     raika_json_path: String,
     raika_json_text: String,
     raika_overwrite: bool,
     raika_build: String,
     raika_result: String,
+    fngg_url: String,
+    fngg_json_path: String,
+    fngg_overwrite: bool,
+    fngg_build: String,
+    fngg_result: String,
+    fngg_export_result: String,
+    locker_category: String,
+    locker_sort: String,
+    locker_columns: String,
+    locker_show_names: bool,
+    locker_show_badges: bool,
+    locker_show_variants: bool,
+    locker_result: String,
+    locker_preview: Option<egui::TextureHandle>,
+    locker_png_bytes: Vec<u8>,
 }
 
 impl ProjectRLauncherApp {
@@ -213,12 +229,26 @@ impl ProjectRLauncherApp {
             initial_portal_poll_done: false,
             raika_tab: RaikaImportTab::ApiSync,
             raika_query: String::new(),
-            raika_auth_code: String::new(),
             raika_json_path: String::new(),
             raika_json_text: String::new(),
             raika_overwrite: false,
             raika_build: "14.60".to_string(),
             raika_result: String::new(),
+            fngg_url: String::new(),
+            fngg_json_path: String::new(),
+            fngg_overwrite: false,
+            fngg_build: "14.60".to_string(),
+            fngg_result: String::new(),
+            fngg_export_result: String::new(),
+            locker_category: "all".to_string(),
+            locker_sort: "rarity_desc".to_string(),
+            locker_columns: String::new(),
+            locker_show_names: true,
+            locker_show_badges: true,
+            locker_show_variants: true,
+            locker_result: String::new(),
+            locker_preview: None,
+            locker_png_bytes: Vec::new(),
         }
     }
 
@@ -794,8 +824,8 @@ impl ProjectRLauncherApp {
         }
         match std::fs::read_to_string(&path) {
             Ok(text) => {
-                if text.len() > 5 * 1024 * 1024 {
-                    self.raika_result = "Raika JSON files must be 5 MB or smaller.".to_string();
+                if text.len() > 10 * 1024 * 1024 {
+                    self.raika_result = "Raika JSON files must be 10 MB or smaller.".to_string();
                     return;
                 }
                 match serde_json::from_str::<serde_json::Value>(&text) {
@@ -819,19 +849,13 @@ impl ProjectRLauncherApp {
         let source = match self.raika_tab {
             RaikaImportTab::ApiSync => {
                 let query = self.raika_query.trim().to_string();
-                let auth_code = self.raika_auth_code.trim().to_string();
-                if query.is_empty() && auth_code.is_empty() {
-                    self.raika_result =
-                        "Enter an account ID, username, check ID, or Epic auth code.".to_string();
+                if !query.is_empty() && !query.starts_with("chk_") {
+                    self.raika_result = "Raika creates one-time Epic OAuth checks. Leave the check ID blank to start a new check, or paste a chk_... check ID.".to_string();
                     return;
                 }
                 RaikaSource::ApiLookup {
                     query,
-                    authorization_code: if auth_code.is_empty() {
-                        None
-                    } else {
-                        Some(auth_code)
-                    },
+                    authorization_code: None,
                 }
             }
             RaikaImportTab::JsonUpload => {
@@ -853,8 +877,8 @@ impl ProjectRLauncherApp {
                         "Load a Raika .json file or paste JSON text first.".to_string();
                     return;
                 }
-                if text.len() > 5 * 1024 * 1024 {
-                    self.raika_result = "Raika JSON payloads are limited to 5 MB.".to_string();
+                if text.len() > 10 * 1024 * 1024 {
+                    self.raika_result = "Raika JSON payloads are limited to 10 MB.".to_string();
                     return;
                 }
                 let payload: serde_json::Value = match serde_json::from_str(&text) {
@@ -890,7 +914,7 @@ impl ProjectRLauncherApp {
         };
         let account_id = self.raika_portal_account_id();
         let url = format!(
-            "http://{}/api/project/accounts/{}/import-raika",
+            "http://{}/api/project/accounts/{}/connectors/raika",
             self.config.admin_addr(),
             account_id
         );
@@ -916,13 +940,14 @@ impl ProjectRLauncherApp {
                 if status.as_u16() == 202 {
                     let check_id = parsed["check_id"].as_str().unwrap_or("");
                     let auth_url = parsed["auth_url"].as_str().unwrap_or("");
+                    let raika_status = parsed["raika_status"].as_str().unwrap_or("waiting_auth");
+                    let expires = parsed["auth_expires_at"].as_str().unwrap_or("");
                     if !check_id.is_empty() {
                         self.raika_query = check_id.to_string();
-                        self.raika_auth_code.clear();
                         self.raika_tab = RaikaImportTab::ApiSync;
                     }
                     self.raika_result = format!(
-                        "Epic authorization required.\nCheck ID: {check_id}\nAuthorization URL: {auth_url}\nApprove access, then import again with the check ID."
+                        "Epic authorization required ({raika_status}).\nCheck ID: {check_id}\nAuthorization URL: {auth_url}\nExpires: {expires}\nOpen the authorization link and approve the check, then click Start / Import Raika Check again with the check ID."
                     );
                 } else if status.is_success() {
                     let imported = parsed["imported_count"].as_u64().unwrap_or(0);
@@ -970,6 +995,281 @@ impl ProjectRLauncherApp {
                     "Backend offline or Raika request failed: {e}. Start ProjectR-Backend and try again."
                 );
             }
+        }
+    }
+
+    fn fngg_import_now(&mut self) {
+        let url = self.fngg_url.trim().to_string();
+        let path = self.fngg_json_path.trim().to_string();
+        let source = if !url.is_empty() {
+            FnggImportSource::LockerUrl { url }
+        } else if !path.is_empty() {
+            match std::fs::read_to_string(&path) {
+                Ok(text) => {
+                    if text.len() > 5 * 1024 * 1024 {
+                        self.fngg_result = "Fortnite.GG JSON files must be 5 MB or smaller.".to_string();
+                        return;
+                    }
+                    match serde_json::from_str::<serde_json::Value>(&text) {
+                        Ok(payload) => FnggImportSource::FnggJson { payload },
+                        Err(e) => {
+                            self.fngg_result = format!("File is not valid JSON: {e}");
+                            return;
+                        }
+                    }
+                }
+                Err(e) => {
+                    self.fngg_result = format!("Could not read {path}: {e}");
+                    return;
+                }
+            }
+        } else {
+            self.fngg_result = "Enter a Fortnite.GG locker URL or a .json file path first.".to_string();
+            return;
+        };
+        let mut build = self.fngg_build.trim().to_string();
+        if build.is_empty() {
+            build = "14.60".to_string();
+        }
+        if !is_supported_build_version(&build) {
+            self.fngg_result = format!("Unsupported target build `{build}`.");
+            return;
+        }
+        let request = FnggImportRequest {
+            source,
+            overwrite: self.fngg_overwrite,
+            target_build: Some(build),
+            grant_variants: true,
+        };
+        let body = match serde_json::to_value(&request) {
+            Ok(v) => v,
+            Err(e) => {
+                self.fngg_result = format!("Could not serialize Fortnite.GG request: {e}");
+                return;
+            }
+        };
+        let account_id = self.raika_portal_account_id();
+        let url = format!(
+            "http://{}/api/project/accounts/{}/connectors/fngg/import",
+            self.config.admin_addr(),
+            account_id
+        );
+        let secret = self.raika_admin_secret();
+        let client = match reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(25))
+            .build()
+        {
+            Ok(c) => c,
+            Err(e) => {
+                self.fngg_result = format!("Could not create HTTP client: {e}");
+                return;
+            }
+        };
+        let mut req = client.post(&url).json(&body);
+        if !secret.is_empty() {
+            req = req.header("X-ProjectR-Admin-Secret", &secret);
+        }
+        match req.send() {
+            Ok(resp) => {
+                let status = resp.status();
+                let parsed: serde_json::Value = resp.json().unwrap_or_else(|_| serde_json::json!({}));
+                if status.is_success() {
+                    self.fngg_export_result.clear();
+                    self.fngg_result = format!(
+                        "Fortnite.GG import complete ({}): imported {}, duplicates {}, incompatible skipped {}, new RVN {}.",
+                        parsed["source_used"].as_str().unwrap_or("unknown"),
+                        parsed["imported_count"].as_u64().unwrap_or(0),
+                        parsed["duplicate_count"].as_u64().unwrap_or(0),
+                        parsed["skipped_incompatible_count"].as_u64().unwrap_or(0),
+                        parsed["profile_revision"].as_i64().unwrap_or(0),
+                    );
+                } else {
+                    self.fngg_result = format!(
+                        "Fortnite.GG import failed (HTTP {}): {}",
+                        status.as_u16(),
+                        parsed["error"].as_str().unwrap_or("Unknown error")
+                    );
+                }
+            }
+            Err(e) => {
+                self.fngg_result = format!(
+                    "Backend offline or Fortnite.GG request failed: {e}. Start ProjectR-Backend and try again."
+                );
+            }
+        }
+    }
+
+    fn fngg_export_now(&mut self) {
+        let account_id = self.raika_portal_account_id();
+        let url = format!(
+            "http://{}/api/project/accounts/{}/connectors/fngg/export",
+            self.config.admin_addr(),
+            account_id
+        );
+        let secret = self.raika_admin_secret();
+        let client = match reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(25))
+            .build()
+        {
+            Ok(c) => c,
+            Err(e) => {
+                self.fngg_export_result = format!("Could not create HTTP client: {e}");
+                return;
+            }
+        };
+        let mut req = client.get(&url);
+        if !secret.is_empty() {
+            req = req.header("X-ProjectR-Admin-Secret", &secret);
+        }
+        match req.send() {
+            Ok(resp) => {
+                let status = resp.status();
+                let parsed: serde_json::Value = resp.json().unwrap_or_else(|_| serde_json::json!({}));
+                if status.is_success() {
+                    let ids: Vec<String> = parsed["fngg_ids"]
+                        .as_array()
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|v| {
+                                    v.as_str()
+                                        .map(str::to_string)
+                                        .or_else(|| v.as_u64().map(|n| n.to_string()))
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let shareable = parsed["shareable_json"].clone();
+                    let _ = std::fs::create_dir_all("ProjectR_Data");
+                    let path = "ProjectR_Data/fngg_export.json";
+                    let _ = std::fs::write(
+                        path,
+                        serde_json::to_string_pretty(&shareable).unwrap_or_else(|_| shareable.to_string()),
+                    );
+                    let link = shareable["url"].as_str().unwrap_or("");
+                    self.fngg_export_result = format!(
+                        "Fortnite.GG export complete: {} cosmetics.\nIDs: {}\nLocker URL: {}\nSaved JSON: {}",
+                        parsed["cosmetic_count"].as_u64().unwrap_or(ids.len() as u64),
+                        ids.join(", "),
+                        link,
+                        path
+                    );
+                } else {
+                    self.fngg_export_result = format!(
+                        "Fortnite.GG export failed (HTTP {}): {}",
+                        status.as_u16(),
+                        parsed["error"].as_str().unwrap_or("Unknown error")
+                    );
+                }
+            }
+            Err(e) => {
+                self.fngg_export_result = format!(
+                    "Backend offline or Fortnite.GG export failed: {e}. Start ProjectR-Backend and try again."
+                );
+            }
+        }
+    }
+
+    fn locker_render_now(&mut self, ctx: &egui::Context) {
+        let account_id = self.raika_portal_account_id();
+        let category = if self.locker_category.trim().is_empty() {
+            "all"
+        } else {
+            self.locker_category.trim()
+        };
+        let sort_by = if self.locker_sort.trim().is_empty() {
+            "rarity_desc"
+        } else {
+            self.locker_sort.trim()
+        };
+        let mut url = format!(
+            "http://{}/api/project/accounts/{}/locker-image?category={}&sort_by={}&show_names={}&show_season_badges={}&show_variant_counts={}",
+            self.config.admin_addr(),
+            account_id,
+            category,
+            sort_by,
+            self.locker_show_names,
+            self.locker_show_badges,
+            self.locker_show_variants,
+        );
+        if let Ok(cols) = self.locker_columns.trim().parse::<u32>() {
+            if (1..=24).contains(&cols) {
+                url.push_str(&format!("&columns={cols}"));
+            }
+        }
+        let secret = self.raika_admin_secret();
+        let client = match reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(45))
+            .build()
+        {
+            Ok(c) => c,
+            Err(e) => {
+                self.locker_result = format!("Could not create HTTP client: {e}");
+                return;
+            }
+        };
+        let mut req = client.get(&url);
+        if !secret.is_empty() {
+            req = req.header("X-ProjectR-Admin-Secret", &secret);
+        }
+        match req.send() {
+            Ok(resp) => {
+                let status = resp.status();
+                if !status.is_success() {
+                    let text = resp.text().unwrap_or_default();
+                    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+                    self.locker_result = format!(
+                        "Locker render failed (HTTP {}): {}",
+                        status.as_u16(),
+                        parsed["error"].as_str().unwrap_or("Unknown error")
+                    );
+                    return;
+                }
+                match resp.bytes() {
+                    Ok(bytes) => {
+                        self.locker_png_bytes = bytes.to_vec();
+                        match image::load_from_memory(&self.locker_png_bytes) {
+                            Ok(decoded) => {
+                                let rgba = decoded.to_rgba8();
+                                let size = [rgba.width() as usize, rgba.height() as usize];
+                                let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                                self.locker_preview = Some(ctx.load_texture(
+                                    "locker_card_preview",
+                                    color_image,
+                                    egui::TextureOptions::LINEAR,
+                                ));
+                                self.locker_result = format!(
+                                    "Locker PNG generated from native Project R athena profile ({}x{}).",
+                                    size[0], size[1]
+                                );
+                            }
+                            Err(e) => {
+                                self.locker_result = format!("Backend returned invalid PNG data: {e}");
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        self.locker_result = format!("Could not read PNG response: {e}");
+                    }
+                }
+            }
+            Err(e) => {
+                self.locker_result = format!(
+                    "Backend offline or locker render failed: {e}. Start ProjectR-Backend and try again."
+                );
+            }
+        }
+    }
+
+    fn locker_download_png(&mut self) {
+        if self.locker_png_bytes.is_empty() {
+            self.locker_result = "Generate a locker PNG first.".to_string();
+            return;
+        }
+        let _ = std::fs::create_dir_all("ProjectR_Data");
+        let path = "ProjectR_Data/locker.png";
+        match std::fs::write(path, &self.locker_png_bytes) {
+            Ok(()) => self.locker_result = format!("Downloaded locker PNG to {path}."),
+            Err(e) => self.locker_result = format!("Could not save locker PNG: {e}"),
         }
     }
 
@@ -1028,6 +1328,8 @@ impl eframe::App for ProjectRLauncherApp {
                 ui.selectable_value(&mut self.active_tab, LauncherTab::PlaySetup, "Play & Setup");
                 ui.selectable_value(&mut self.active_tab, LauncherTab::PortalSync, "Portal & Hybrid Sync");
                 ui.selectable_value(&mut self.active_tab, LauncherTab::AdminLocker, "Admin Locker");
+                ui.selectable_value(&mut self.active_tab, LauncherTab::Connections, "Settings → Connections");
+                ui.selectable_value(&mut self.active_tab, LauncherTab::LockerCard, "Locker Card Generator");
                 ui.selectable_value(&mut self.active_tab, LauncherTab::ShopAiStudio, "ProjectR-ShopAI");
                 ui.selectable_value(&mut self.active_tab, LauncherTab::BackportStudio, "Backport Studio");
                 ui.selectable_value(&mut self.active_tab, LauncherTab::SecurityShield, "Security (Shield)");
@@ -1383,7 +1685,7 @@ impl eframe::App for ProjectRLauncherApp {
                 ui.add_space(12.0);
                 ui.separator();
                 egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.heading("Import from Raika");
+                    ui.heading("Raika Checker Sync");
                     ui.label("Account / Locker settings: sync the official Raika Checker API or upload a Raika JSON / raw athena.json export. Only ProjectR-Backend calls api.raika.gg.");
                     let raika_key_present = self
                         .config
@@ -1414,23 +1716,19 @@ impl eframe::App for ProjectRLauncherApp {
                     match self.raika_tab {
                         RaikaImportTab::ApiSync => {
                             if !raika_key_present {
-                                ui.small("RAIKA_API_KEY is not configured on this launcher/server. Set it in .env or ProjectR.toml, or use Upload Raika JSON.");
+                                ui.small("RAIKA_API_KEY is not configured on this launcher/server. Get a key from @Raika_CheckBot on Telegram (Settings -> API Key), set RAIKA_API_KEY in .env or ProjectR.toml, then restart ProjectR-Backend. Docs: https://api.raika.gg/docs");
                             }
                             ui.horizontal(|ui| {
-                                ui.label("Account ID / username / check ID:");
+                                ui.label("Check ID (blank starts a new Raika check):");
                                 ui.add(
                                     egui::TextEdit::singleline(&mut self.raika_query)
-                                        .desired_width(320.0),
+                                        .desired_width(320.0)
+                                        .hint_text("Leave blank or paste chk_..."),
                                 );
                             });
+                            ui.small("Raika uses one-time Epic OAuth checks: start the check, open the authorization URL, approve it, then click again with the check ID.");
                             ui.horizontal(|ui| {
-                                ui.label("Epic auth code (optional):");
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.raika_auth_code)
-                                        .password(true)
-                                        .desired_width(260.0),
-                                );
-                                if ui.button("Import from Raika API").clicked() {
+                                if ui.button("Start / Import Raika Check").clicked() {
                                     self.raika_import_now();
                                 }
                             });
@@ -1481,6 +1779,161 @@ impl eframe::App for ProjectRLauncherApp {
                         ui.monospace(&self.raika_result);
                     }
                 });
+            }
+
+            LauncherTab::Connections => {
+                ui.heading("Settings → Connections");
+                ui.label("Decoupled external locker sync cards. Only ProjectR-Backend talks to Raika or Fortnite.GG and writes the native profile.");
+                ui.add_space(8.0);
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.heading("Raika Checker Sync");
+                    ui.label("Official Raika Checker API OAuth checks (https://api.raika.gg/docs) or Raika JSON / raw athena.json import.");
+                    let raika_key_present = self
+                        .config
+                        .raika_api_key
+                        .as_deref()
+                        .map(|k| !k.trim().is_empty())
+                        .unwrap_or(false)
+                        || env::var("RAIKA_API_KEY").map(|k| !k.trim().is_empty()).unwrap_or(false);
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut self.raika_tab, RaikaImportTab::ApiSync, "Raika API Sync");
+                        ui.selectable_value(&mut self.raika_tab, RaikaImportTab::JsonUpload, "Upload Raika JSON");
+                        ui.separator();
+                        ui.label(format!("Server API key: {}", if raika_key_present { "configured" } else { "not configured" }));
+                    });
+                    match self.raika_tab {
+                        RaikaImportTab::ApiSync => {
+                            if !raika_key_present {
+                                ui.small("RAIKA_API_KEY not configured. Get a key from @Raika_CheckBot on Telegram (Settings -> API Key), set RAIKA_API_KEY in .env or ProjectR.toml, then restart ProjectR-Backend. Docs: https://api.raika.gg/docs");
+                            }
+                            ui.horizontal(|ui| {
+                                ui.label("Check ID (blank starts a new Raika check):");
+                                ui.add(egui::TextEdit::singleline(&mut self.raika_query).desired_width(300.0).hint_text("Leave blank or paste chk_..."));
+                            });
+                            ui.small("Start the check, open the Epic authorization URL, approve it, then click Start / Import Raika Check again with the check ID.");
+                            ui.horizontal(|ui| {
+                                if ui.button("Start / Import Raika Check").clicked() {
+                                    self.raika_import_now();
+                                }
+                            });
+                        }
+                        RaikaImportTab::JsonUpload => {
+                            ui.horizontal(|ui| {
+                                ui.label("JSON file path:");
+                                ui.add(egui::TextEdit::singleline(&mut self.raika_json_path).desired_width(320.0));
+                                if ui.button("Load .json File").clicked() {
+                                    self.raika_load_json_file();
+                                }
+                            });
+                            ui.add(egui::TextEdit::multiline(&mut self.raika_json_text).desired_rows(3).desired_width(f32::INFINITY).hint_text("Drop a .json file, load a path, or paste Raika JSON"));
+                            if ui.button("Import Raika JSON").clicked() {
+                                self.raika_import_now();
+                            }
+                        }
+                    }
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut self.raika_overwrite, "Replace existing cosmetics (keeps loadouts & currency)");
+                        ui.label("Target build:");
+                        egui::ComboBox::from_id_salt("connections_raika_build").selected_text(&self.raika_build).show_ui(ui, |ui| {
+                            for preset in RAIKA_BUILD_OPTIONS {
+                                ui.selectable_value(&mut self.raika_build, (*preset).to_string(), *preset);
+                            }
+                        });
+                    });
+                    if !self.raika_result.trim().is_empty() {
+                        ui.separator();
+                        ui.monospace(&self.raika_result);
+                    }
+                });
+                ui.add_space(10.0);
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.heading("Fortnite.GG Locker Sync");
+                    ui.label("Import a Fortnite.GG locker URL / JSON dump into your native locker, or export your Project R athena profile as Fortnite.GG IDs + shareable JSON.");
+                    ui.horizontal(|ui| {
+                        ui.label("Locker URL:");
+                        ui.add(egui::TextEdit::singleline(&mut self.fngg_url).desired_width(520.0).hint_text("https://fortnite.gg/my-locker?items=..."));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("JSON file path:");
+                        ui.add(egui::TextEdit::singleline(&mut self.fngg_json_path).desired_width(420.0));
+                        if ui.button("Import JSON File").clicked() {
+                            self.fngg_url.clear();
+                            self.fngg_import_now();
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut self.fngg_overwrite, "Replace existing cosmetics (keeps loadouts & currency)");
+                        ui.label("Target build:");
+                        egui::ComboBox::from_id_salt("connections_fngg_build").selected_text(&self.fngg_build).show_ui(ui, |ui| {
+                            for preset in RAIKA_BUILD_OPTIONS {
+                                ui.selectable_value(&mut self.fngg_build, (*preset).to_string(), *preset);
+                            }
+                        });
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button("Import from Fortnite.GG").clicked() {
+                            self.fngg_import_now();
+                        }
+                        if ui.button("Export to Fortnite.GG").clicked() {
+                            self.fngg_export_now();
+                        }
+                    });
+                    if !self.fngg_result.trim().is_empty() {
+                        ui.separator();
+                        ui.monospace(&self.fngg_result);
+                    }
+                    if !self.fngg_export_result.trim().is_empty() {
+                        ui.separator();
+                        ui.monospace(&self.fngg_export_result);
+                    }
+                });
+            }
+
+            LauncherTab::LockerCard => {
+                ui.heading("Locker Card Generator");
+                ui.label("Standalone AK47-style PNG generated only from your native Project R athena + common_core profiles. No Raika or Fortnite.GG data is used.");
+                ui.horizontal(|ui| {
+                    ui.label("Category:");
+                    egui::ComboBox::from_id_salt("locker_category_combo")
+                        .selected_text(&self.locker_category)
+                        .show_ui(ui, |ui| {
+                            for category in ["all", "skins", "back_blings", "pickaxes", "gliders", "emotes", "wraps", "contrails", "kicks", "exclusives"] {
+                                ui.selectable_value(&mut self.locker_category, category.to_string(), category);
+                            }
+                        });
+                    ui.label("Sort:");
+                    egui::ComboBox::from_id_salt("locker_sort_combo")
+                        .selected_text(&self.locker_sort)
+                        .show_ui(ui, |ui| {
+                            for sort in ["rarity_desc", "season_asc", "alphabetical"] {
+                                ui.selectable_value(&mut self.locker_sort, sort.to_string(), sort);
+                            }
+                        });
+                    ui.label("Columns (auto if blank):");
+                    ui.add(egui::TextEdit::singleline(&mut self.locker_columns).desired_width(48.0));
+                });
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.locker_show_names, "Show names");
+                    ui.checkbox(&mut self.locker_show_badges, "Season badges");
+                    ui.checkbox(&mut self.locker_show_variants, "Variant counts");
+                    if ui.button("Generate PNG Preview").clicked() {
+                        self.locker_render_now(ui.ctx());
+                    }
+                    if ui.button("Download PNG").clicked() {
+                        self.locker_download_png();
+                    }
+                });
+                if !self.locker_result.trim().is_empty() {
+                    ui.monospace(&self.locker_result);
+                }
+                ui.separator();
+                if let Some(texture) = &self.locker_preview {
+                    let size = texture.size_vec2();
+                    let scale = (900.0 / size.x.max(1.0)).min(1.0);
+                    ui.image((texture.id(), size * scale));
+                } else {
+                    ui.label("No preview yet. Click 'Generate PNG Preview' to fetch /locker-image from ProjectR-Backend.");
+                }
             }
 
             LauncherTab::ShopAiStudio => {

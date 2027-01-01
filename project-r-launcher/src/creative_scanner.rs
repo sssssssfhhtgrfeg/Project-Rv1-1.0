@@ -47,6 +47,7 @@ pub fn load_creative_manifest(
         .map_err(|e| format!("Failed parsing creative manifest {}: {e}", path.display()))
 }
 
+#[allow(dead_code)]
 pub fn apply_manifest_compatibility_filter(
     payload: &CreativeIslandActorsPayload,
     manifest: &CreativeCatalogManifest,

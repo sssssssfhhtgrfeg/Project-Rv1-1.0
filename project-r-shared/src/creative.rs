@@ -809,6 +809,7 @@ pub fn ensure_default_offline_islands<P: AsRef<Path>>(dir: P) -> Result<Vec<Isla
     Ok(loaded)
 }
 
+#[cfg(test)]
 mod tests {
     use super::*;
 

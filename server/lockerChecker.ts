@@ -390,6 +390,35 @@ const EXCLUSIVE_BY_ID: Record<string, string> = {
 };
 
 /**
+ * Official Fortnite-API Cosmetics.Source.* catalog for non-ItemShop releases
+ * (old Battle Pass, Season Shop, event/quest rewards, crew/starter packs,
+ * promos, hardware, platform, FNCS, Twitch, Save the World, Winterfest).
+ * Generated into data/exclusive_catalog.json so Exclusives / OG covers
+ * everything, not only the hand-curated IDs below.
+ */
+const EXCLUSIVE_CATALOG_FILE = path.resolve('data', 'exclusive_catalog.json');
+let exclusiveCatalogCache: Map<string, string> | null = null;
+
+function getExclusiveCatalog(): Map<string, string> {
+  if (exclusiveCatalogCache) return exclusiveCatalogCache;
+  const map = new Map<string, string>();
+  try {
+    if (fs.existsSync(EXCLUSIVE_CATALOG_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(EXCLUSIVE_CATALOG_FILE, 'utf8')) as {
+        items?: Record<string, unknown>;
+      };
+      for (const [id, reason] of Object.entries(parsed.items || {})) {
+        map.set(id.trim().toLowerCase(), typeof reason === 'string' && reason.trim() ? reason.trim() : 'EXCLUSIVE');
+      }
+    }
+  } catch {
+    // Fall back to the curated list if the catalog file cannot be read.
+  }
+  exclusiveCatalogCache = map;
+  return map;
+}
+
+/**
  * Edit-style / Variant-gated exclusives (items across all categories that have a
  * rare / OG / platform-exclusive edit style that can NEVER return).
  * Any cosmetic matching one of these rules is ALWAYS included in Exclusive / OG.
@@ -581,6 +610,12 @@ export function detectExclusive(
   // 2. Exact exclusive cosmetic IDs across Outfits, Back Blings, Pickaxes, Gliders, Emotes, Wraps, etc.
   const reason = EXCLUSIVE_BY_ID[bare] || EXCLUSIVE_BY_ID[bareRaw];
   if (reason) return { exclusive: true, reason };
+
+  // 2b. Full official source-tag catalog (old Battle Pass, event/quest, promo,
+  // hardware/platform, crew/starter packs, FNCS, Twitch, STW, limited packs).
+  const catalog = getExclusiveCatalog();
+  const catalogReason = catalog.get(bare) || catalog.get(bareRaw);
+  if (catalogReason) return { exclusive: true, reason: catalogReason };
 
   // 3. All Season / Event / Sprite / Ranked Victory Umbrellas & STW progression pickaxes
   if (/^umbrella_/i.test(bare) && !/^umbrella_(bronze|silver|gold|platinum)$/i.test(bare)) {

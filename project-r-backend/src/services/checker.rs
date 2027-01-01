@@ -3,6 +3,8 @@
 //! Merges `athena`, `common_core`, `campaign`, `collection_book_people0`, and
 //! `collection_book_schematics0` so zero `templateId` entries are ever dropped.
 
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 

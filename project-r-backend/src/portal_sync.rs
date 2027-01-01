@@ -10,6 +10,7 @@ use chrono::Utc;
 use project_r_shared::{AccountVault, McpItem, McpProfileId, PortalSyncSettings};
 use serde_json::{json, Value};
 
+#[allow(dead_code)]
 pub const DEFAULT_ACCOUNT_ID: &str = "ProjectR_OfflineUser";
 
 pub fn settings_json(settings: &PortalSyncSettings) -> Value {

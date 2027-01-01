@@ -13,6 +13,7 @@ import {
   isPlaceholderIconUrl,
 } from './phIconDetector.ts';
 import { getVerifiedReleasedStwCatalog } from './stwCrossEraMax.ts';
+import { detectExclusive } from './lockerChecker.ts';
 
 export type CheckerViewMode = 'summary' | 'full' | 'exclusives' | 'stw';
 export type ExclusivityTier = 1 | 2 | 3;
@@ -713,6 +714,9 @@ function loadRawCatalogItems(): { released: CachedMetaItem[]; purgedExcluded: nu
           purgedExcluded += 1;
           continue;
         }
+        const excl = detectExclusive(item.id, item.name);
+        item.exclusive = excl.exclusive;
+        item.ogReason = excl.reason;
         if (isPhPlaceholderEntry(item)) {
           purgedExcluded += 1;
           continue;

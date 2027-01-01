@@ -1722,7 +1722,7 @@ app.get('/api/vault', (_req, res) => {
   });
 });
 
-const RAIKA_MAX_RAW_JSON_BYTES = 5 * 1024 * 1024;
+const RAIKA_MAX_RAW_JSON_BYTES = 10 * 1024 * 1024;
 
 app.get('/api/vault/raika/status', async (_req, res) => {
   const envConfigured = Boolean((process.env.RAIKA_API_KEY || '').trim());
@@ -1805,12 +1805,24 @@ app.post('/api/vault/raika/import', async (req, res) => {
     const query = typeof sourceObj.query === 'string' ? sourceObj.query.trim() : '';
     const authCode =
       typeof sourceObj.authorization_code === 'string' ? sourceObj.authorization_code.trim() : '';
-    if (!query && !authCode) {
-      res.status(400).json({ ok: false, error: 'Enter an account ID, username, check ID, or Epic auth code.' });
-      return;
-    }
     if (query.length > 512 || authCode.length > 4096) {
       res.status(400).json({ ok: false, error: 'Raika API lookup input is too long.' });
+      return;
+    }
+    if (query && !query.startsWith('chk_')) {
+      res.status(400).json({
+        ok: false,
+        error:
+          'Raika creates one-time Epic OAuth checks. Leave the field blank to start a new check, or paste a check ID starting with chk_.',
+      });
+      return;
+    }
+    if (authCode && !authCode.startsWith('chk_')) {
+      res.status(400).json({
+        ok: false,
+        error:
+          'Raika no longer accepts a raw Epic authorization code. Leave the field blank to start a new check, or paste a chk_... check ID.',
+      });
       return;
     }
     source = { type: 'api_lookup', query, authorization_code: authCode || null };
@@ -1827,7 +1839,7 @@ app.post('/api/vault/raika/import', async (req, res) => {
       return;
     }
     if (payloadBytes > RAIKA_MAX_RAW_JSON_BYTES) {
-      res.status(413).json({ ok: false, error: 'Raika JSON payload exceeds the 5 MB limit.' });
+      res.status(413).json({ ok: false, error: 'Raika JSON payload exceeds the 10 MB limit.' });
       return;
     }
     source = { type: 'raw_json', payload: sourceObj.payload };
@@ -1856,7 +1868,7 @@ app.post('/api/vault/raika/import', async (req, res) => {
   }
   const grantVariants = raw.grant_variants !== false;
   const upstream = await callAdminBackend(
-    `/api/project/accounts/${encodeURIComponent(accountId)}/import-raika`,
+    `/api/project/accounts/${encodeURIComponent(accountId)}/connectors/raika`,
     'POST',
     {
       source,
@@ -1887,6 +1899,247 @@ app.post('/api/vault/raika/import', async (req, res) => {
     return;
   }
   res.status(upstream.status).json(upstream.body);
+});
+
+
+const FNGG_MAX_JSON_BYTES = 5 * 1024 * 1024;
+
+app.post('/api/vault/fngg/import', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const vault = getVault();
+  const accountId = String(vault.accountId || '').trim();
+  if (!accountId || !/^[A-Za-z0-9_.-]{1,64}$/.test(accountId)) {
+    res.status(400).json({ ok: false, error: 'The portal vault has no valid linked account ID.' });
+    return;
+  }
+  const raw = (req.body || {}) as Record<string, unknown>;
+  const sourceRaw = raw.source;
+  if (!sourceRaw || typeof sourceRaw !== 'object' || Array.isArray(sourceRaw)) {
+    res.status(400).json({ ok: false, error: 'A Fortnite.GG import source is required.' });
+    return;
+  }
+  const sourceObj = sourceRaw as Record<string, unknown>;
+  const sourceType = String(sourceObj.type || '');
+  let source: Record<string, unknown>;
+  if (sourceType === 'locker_url') {
+    const url = typeof sourceObj.url === 'string' ? sourceObj.url.trim() : '';
+    if (!url) {
+      res.status(400).json({ ok: false, error: 'Enter a Fortnite.GG locker URL.' });
+      return;
+    }
+    if (url.length > 4096) {
+      res.status(400).json({ ok: false, error: 'Fortnite.GG locker URL is too long.' });
+      return;
+    }
+    source = { type: 'locker_url', url };
+  } else if (sourceType === 'fngg_json') {
+    if (!Object.prototype.hasOwnProperty.call(sourceObj, 'payload') || sourceObj.payload === null) {
+      res.status(400).json({ ok: false, error: 'A Fortnite.GG JSON payload is required.' });
+      return;
+    }
+    let payloadBytes = 0;
+    try {
+      payloadBytes = Buffer.byteLength(JSON.stringify(sourceObj.payload), 'utf8');
+    } catch {
+      res.status(400).json({ ok: false, error: 'Fortnite.GG JSON payload is not valid JSON.' });
+      return;
+    }
+    if (payloadBytes > FNGG_MAX_JSON_BYTES) {
+      res.status(413).json({ ok: false, error: 'Fortnite.GG JSON payload exceeds the 5 MB limit.' });
+      return;
+    }
+    source = { type: 'fngg_json', payload: sourceObj.payload };
+  } else if (sourceType === 'cosmetic_ids') {
+    const ids = Array.isArray(sourceObj.ids)
+      ? sourceObj.ids
+          .map((v) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : ''))
+          .filter((v) => v.length > 0)
+      : [];
+    if (ids.length === 0) {
+      res.status(400).json({ ok: false, error: 'Provide at least one Fortnite.GG cosmetic ID.' });
+      return;
+    }
+    if (ids.length > 10000) {
+      res.status(400).json({ ok: false, error: 'Too many Fortnite.GG cosmetic IDs.' });
+      return;
+    }
+    source = { type: 'cosmetic_ids', ids };
+  } else {
+    res.status(400).json({ ok: false, error: 'Unknown Fortnite.GG import source type.' });
+    return;
+  }
+  if (raw.overwrite !== undefined && typeof raw.overwrite !== 'boolean') {
+    res.status(400).json({ ok: false, error: 'overwrite must be true or false.' });
+    return;
+  }
+  const overwrite = raw.overwrite === true;
+  const buildRaw = raw.target_build;
+  if (buildRaw !== undefined && buildRaw !== null && typeof buildRaw !== 'string') {
+    res.status(400).json({ ok: false, error: 'target_build must be text.' });
+    return;
+  }
+  const targetBuild = typeof buildRaw === 'string' && buildRaw.trim() ? buildRaw.trim() : '14.60';
+  if (!isSupportedBuildVersion(targetBuild)) {
+    res.status(400).json({ ok: false, error: 'Build version is outside supported range (OT1 - v44.10).' });
+    return;
+  }
+  if (raw.grant_variants !== undefined && typeof raw.grant_variants !== 'boolean') {
+    res.status(400).json({ ok: false, error: 'grant_variants must be true or false.' });
+    return;
+  }
+  const grantVariants = raw.grant_variants !== false;
+  const upstream = await callAdminBackend(
+    `/api/project/accounts/${encodeURIComponent(accountId)}/connectors/fngg/import`,
+    'POST',
+    {
+      source,
+      overwrite,
+      target_build: targetBuild,
+      grant_variants: grantVariants,
+    },
+    undefined,
+    25000,
+  );
+  if (upstream.status === 0) {
+    res.status(502).json({
+      ok: false,
+      error: 'Local backend is not running on 127.0.0.1:3551/:3553. Start a session or the backend, then try again.',
+    });
+    return;
+  }
+  if (
+    upstream.status === 404 &&
+    String(upstream.body.error || '').includes('Admin route not found')
+  ) {
+    res.status(503).json({
+      ok: false,
+      code: 'rust_backend_required',
+      error:
+        'Fortnite.GG import requires the Rust ProjectR-Backend (the portal built-in fallback backend cannot sync Fortnite.GG). Start ProjectR-Backend and try again.',
+    });
+    return;
+  }
+  res.status(upstream.status).json(upstream.body);
+});
+
+app.get('/api/vault/fngg/export', async (_req, res) => {
+  const vault = getVault();
+  const accountId = String(vault.accountId || '').trim();
+  if (!accountId || !/^[A-Za-z0-9_.-]{1,64}$/.test(accountId)) {
+    res.status(400).json({ ok: false, error: 'The portal vault has no valid linked account ID.' });
+    return;
+  }
+  const upstream = await callAdminBackend(
+    `/api/project/accounts/${encodeURIComponent(accountId)}/connectors/fngg/export`,
+    'GET',
+    undefined,
+    undefined,
+    20000,
+  );
+  if (upstream.status === 0) {
+    res.status(502).json({
+      ok: false,
+      error: 'Local backend is not running on 127.0.0.1:3551/:3553. Start a session or the backend, then try again.',
+    });
+    return;
+  }
+  if (
+    upstream.status === 404 &&
+    String(upstream.body.error || '').includes('Admin route not found')
+  ) {
+    res.status(503).json({
+      ok: false,
+      code: 'rust_backend_required',
+      error:
+        'Fortnite.GG export requires the Rust ProjectR-Backend (the portal built-in fallback backend cannot export Fortnite.GG IDs). Start ProjectR-Backend and try again.',
+    });
+    return;
+  }
+  res.status(upstream.status).json(upstream.body);
+});
+
+app.get('/api/vault/locker-image', async (req, res) => {
+  const vault = getVault();
+  const accountId = String(vault.accountId || '').trim();
+  if (!accountId || !/^[A-Za-z0-9_.-]{1,64}$/.test(accountId)) {
+    res.status(400).json({ ok: false, error: 'The portal vault has no valid linked account ID.' });
+    return;
+  }
+  const allowedQueryKeys = [
+    'category',
+    'sort_by',
+    'sort',
+    'columns',
+    'show_names',
+    'show_season_badges',
+    'show_variant_counts',
+    'exclude_sprays_emojis',
+    'target_build',
+  ];
+  const params = new URLSearchParams();
+  for (const key of allowedQueryKeys) {
+    const value = req.query[key];
+    if (typeof value === 'string' && value.trim()) params.set(key, value.trim());
+  }
+  const qs = params.toString();
+  const adminAddr = (process.env.PROJECTR_ADMIN_ADDR || '127.0.0.1:3553')
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/$/, '');
+  const secret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
+  const headers: Record<string, string> = {};
+  if (secret) headers['X-ProjectR-Admin-Secret'] = secret;
+  try {
+    const upstream = await fetch(
+      `http://${adminAddr}/api/project/accounts/${encodeURIComponent(accountId)}/locker-image${qs ? `?${qs}` : ''}`,
+      {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(45000),
+      },
+    );
+    if (upstream.ok) {
+      const bytes = Buffer.from(await upstream.arrayBuffer());
+      const contentType = upstream.headers.get('content-type') || 'image/png';
+      if (!contentType.toLowerCase().includes('image/png')) {
+        res.status(502).json({ ok: false, error: 'Backend did not return a PNG locker card.' });
+        return;
+      }
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).send(bytes);
+      return;
+    }
+    const text = await upstream.text();
+    let body: Record<string, unknown> = {};
+    try {
+      body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+    } catch {
+      body = { error: text || `Backend returned HTTP ${upstream.status}` };
+    }
+    if (
+      upstream.status === 404 &&
+      (String(body.error || '').includes('Admin route not found') ||
+        String(body.error || '').toLowerCase().includes('not found'))
+    ) {
+      res.status(503).json({
+        ok: false,
+        code: 'rust_backend_required',
+        error:
+          'Locker Card Generator requires the Rust ProjectR-Backend (the portal built-in fallback backend cannot render the native locker PNG). Start ProjectR-Backend and try again.',
+      });
+      return;
+    }
+    res.status(upstream.status).json(body);
+  } catch (err) {
+    res.status(503).json({
+      ok: false,
+      error: `Could not reach ProjectR-Backend for the locker PNG: ${err instanceof Error ? err.message : String(err)}`,
+    });
+  }
 });
 
 app.get('/api/vault/presets', (_req, res) => {

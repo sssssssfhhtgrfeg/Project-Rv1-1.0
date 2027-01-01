@@ -1389,6 +1389,7 @@ pub fn toggle_favorite(vault: &mut AccountVault, mnemonic: &str) -> Result<Value
     }))
 }
 
+#[allow(dead_code)]
 pub fn record_recently_played(
     vault: &mut AccountVault,
     mnemonic: &str,
@@ -1550,6 +1551,7 @@ pub fn discovery_rows(era_id: &str, islands: &[CreativeIslandSlot], vault: &Acco
 }
 
 trait IslandOwnerFallback {
+    #[allow(non_snake_case)]
     fn creatorNameFallback(&self) -> String;
 }
 

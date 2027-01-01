@@ -14,6 +14,7 @@ pub fn ensure_online_progression_allowed(vault: &AccountVault) -> Result<(), Str
 }
 
 /// Checks whether custom dual-element or 6x stacked perks are permitted on this account.
+#[allow(dead_code)]
 pub fn allows_sandbox_modded_perks(vault: &AccountVault) -> bool {
     vault.stw_max_applied
         || vault.progression_mode == project_r_shared::ProgressionMode::UnlockAll

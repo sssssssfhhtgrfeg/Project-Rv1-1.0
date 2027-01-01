@@ -408,12 +408,13 @@ fn slash_command_definitions() -> Value {
                     "required": false,
                     "choices": [
                         { "name": "All (Show Everything)", "value": "all" },
-                        { "name": "Outfits", "value": "outfits" },
+                        { "name": "Skins / Outfits", "value": "skins" },
                         { "name": "Back Blings", "value": "back_blings" },
                         { "name": "Pickaxes", "value": "pickaxes" },
                         { "name": "Gliders", "value": "gliders" },
                         { "name": "Emotes", "value": "emotes" },
                         { "name": "Wraps", "value": "wraps" },
+                        { "name": "Contrails", "value": "contrails" },
                         { "name": "Kicks", "value": "kicks" },
                         { "name": "Vehicles", "value": "vehicles" },
                         { "name": "Jam Tracks", "value": "jam_tracks" },
@@ -821,7 +822,7 @@ fn slash_command_definitions() -> Value {
         },
         {
             "name": "import-raika",
-            "description": "Import Fortnite cosmetics from Raika API lookup or a Raika JSON export",
+            "description": "Start/complete a Raika OAuth check or import a Raika JSON export",
             "type": 1,
             "options": [
                 {
@@ -832,13 +833,13 @@ fn slash_command_definitions() -> Value {
                 },
                 {
                     "name": "query",
-                    "description": "Raika API lookup: account ID, username, or check ID (chk_...)",
+                    "description": "Optional check ID (chk_...); leave blank to start a new OAuth check",
                     "type": 3,
                     "required": false
                 },
                 {
                     "name": "auth_code",
-                    "description": "Optional Epic authorization code for the Raika API lookup",
+                    "description": "Optional check ID alias (chk_...); Raika uses Epic OAuth links now",
                     "type": 3,
                     "required": false
                 },
@@ -858,6 +859,60 @@ fn slash_command_definitions() -> Value {
                     "type": 3,
                     "required": false
                 },
+                {
+                    "name": "account",
+                    "description": "Optional target account ID (admins/bot-owners only)",
+                    "type": 3,
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "fngg-import",
+            "description": "Import a Fortnite.GG locker URL or JSON export into your Project R locker",
+            "type": 1,
+            "options": [
+                {
+                    "name": "url",
+                    "description": "Fortnite.GG locker share URL (https://fortnite.gg/my-locker?items=...)",
+                    "type": 3,
+                    "required": false
+                },
+                {
+                    "name": "file",
+                    "description": "Fortnite.GG locker JSON export attachment (.json)",
+                    "type": 11,
+                    "required": false
+                },
+                {
+                    "name": "mode",
+                    "description": "Merge with current locker (default) or replace cosmetics",
+                    "type": 3,
+                    "required": false,
+                    "choices": [
+                        { "name": "Merge (deduplicate)", "value": "merge" },
+                        { "name": "Replace (keep loadouts & currency)", "value": "overwrite" }
+                    ]
+                },
+                {
+                    "name": "build",
+                    "description": "Target build version (default 14.60)",
+                    "type": 3,
+                    "required": false
+                },
+                {
+                    "name": "account",
+                    "description": "Optional target account ID (admins/bot-owners only)",
+                    "type": 3,
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "fngg-export",
+            "description": "Export your Project R locker as Fortnite.GG IDs and a shareable JSON file",
+            "type": 1,
+            "options": [
                 {
                     "name": "account",
                     "description": "Optional target account ID (admins/bot-owners only)",
@@ -2563,7 +2618,8 @@ async fn register_discord_slash_commands(
     Ok(count)
 }
 
-const RAIKA_MAX_JSON_BYTES: usize = 5 * 1024 * 1024;
+const RAIKA_MAX_JSON_BYTES: usize = 10 * 1024 * 1024;
+const FNGG_MAX_JSON_BYTES: usize = 5 * 1024 * 1024;
 
 fn raika_embed(title: impl Into<String>, description: impl Into<String>, color: u32) -> Value {
     json!({
@@ -2670,11 +2726,15 @@ async fn build_raika_import_embed(
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let file_option_present = options.iter().any(|o| o["name"].as_str() == Some("file"));
-    if !file_option_present && query.is_none() && auth_code.is_none() {
-        return raika_error_embed(
-            "Raika Import — Missing Source",
-            "Provide a `.json` file attachment, a `query` (account ID/username/check ID), or an `auth_code`.",
-        );
+    if !file_option_present {
+        if let Some(check_id) = query.or(auth_code) {
+            if !check_id.starts_with("chk_") {
+                return raika_error_embed(
+                    "Raika Import — OAuth Check Required",
+                    "Raika creates one-time Epic OAuth checks and no longer looks up accounts by username. Leave `query` blank to start a new check, or paste a check ID starting with `chk_`.",
+                );
+            }
+        }
     }
 
     let build = opt_str(options, "build")
@@ -2774,7 +2834,7 @@ async fn build_raika_import_embed(
         if attachment["size"].as_u64().unwrap_or(0) > RAIKA_MAX_JSON_BYTES as u64 {
             return raika_error_embed(
                 "Raika Import — File Too Large",
-                "Raika JSON payloads are limited to 5 MB.",
+                "Raika JSON payloads are limited to 10 MB.",
             );
         }
         let Some(url) = attachment["url"].as_str().filter(|u| !u.trim().is_empty()) else {
@@ -2815,7 +2875,7 @@ async fn build_raika_import_embed(
         if bytes.len() > RAIKA_MAX_JSON_BYTES {
             return raika_error_embed(
                 "Raika Import — File Too Large",
-                "Raika JSON payloads are limited to 5 MB.",
+                "Raika JSON payloads are limited to 10 MB.",
             );
         }
         match serde_json::from_slice::<Value>(&bytes) {
@@ -2854,7 +2914,7 @@ async fn build_raika_import_embed(
     };
 
     let url = format!(
-        "http://{}/api/project/accounts/{}/import-raika",
+        "http://{}/api/project/accounts/{}/connectors/raika",
         cfg.admin_addr(),
         account_id
     );
@@ -2891,9 +2951,14 @@ async fn build_raika_import_embed(
     if status.as_u16() == 202 {
         let check_id = body["check_id"].as_str().unwrap_or("");
         let auth_url = body["auth_url"].as_str().unwrap_or("");
+        let raika_status = body["raika_status"].as_str().unwrap_or("waiting_auth");
+        let expires_at = body["auth_expires_at"].as_str().unwrap_or("");
         let mut description = format!(
-            "**Account:** `{account_id}`\nRaika requires Epic authorization to finish this check.\n\n**Check ID:** `{check_id}`\nOpen the authorization link, approve the check, then run `/import-raika query:{check_id}`."
+            "**Account:** `{account_id}`\n**Status:** `{raika_status}`\nRaika requires Epic authorization to finish this check.\n\n**Check ID:** `{check_id}`\nOpen the authorization link and approve the check, then run `/import-raika query:{check_id}` to fetch and import the completed locker."
         );
+        if !expires_at.is_empty() {
+            description.push_str(&format!("\n**Link expires:** `{expires_at}`"));
+        }
         if !auth_url.is_empty() {
             description.push_str(&format!("\n**Authorization URL:** {auth_url}"));
         }
@@ -2973,6 +3038,556 @@ async fn build_raika_import_embed(
     };
     let color = if imported == 0 { COLOR_GOLD } else { COLOR_GREEN };
     (raika_embed(title, lines.join("\n"), color), None)
+}
+
+fn resolve_connector_target_account(
+    cfg: &ProjectRConfig,
+    data: &Value,
+    options: &[Value],
+    option_name: &str,
+) -> Result<String, (Value, Option<Value>)> {
+    let vault = load_or_init_portal_vault(cfg);
+    if is_raika_admin(data) {
+        if let Some(requested) = opt_str(options, option_name)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return sanitize_raika_account_id(requested).ok_or_else(|| {
+                raika_error_embed(
+                    "Connector — Invalid Account",
+                    "The account option must contain only letters, numbers, `_`, `-`, or `.` (max 64 chars).",
+                )
+            });
+        }
+        return vault["accountId"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .ok_or_else(|| {
+                raika_error_embed(
+                    "Connector — No Target Account",
+                    "No portal vault account ID is available. Pass the `account` option.",
+                )
+            });
+    }
+    let discord_user_id = data["member"]["user"]["id"]
+        .as_str()
+        .or_else(|| data["user"]["id"].as_str())
+        .unwrap_or("")
+        .trim();
+    let linked = !discord_user_id.is_empty()
+        && vault["linkedDiscord"]["userId"].as_str().map(str::trim) == Some(discord_user_id);
+    if !linked {
+        return Err(raika_error_embed(
+            "Connector — Account Not Linked",
+            "Link your Discord account on the Project R web portal first. Standard users can only sync their own linked account.",
+        ));
+    }
+    vault["accountId"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| {
+            raika_error_embed(
+                "Connector — No Target Account",
+                "The portal vault has no linked account ID.",
+            )
+        })
+}
+
+async fn handle_fngg_import_interaction(
+    client: &Client,
+    cfg: &ProjectRConfig,
+    data: &Value,
+    options: &[Value],
+    cb_url: &str,
+) {
+    let _ = client
+        .post(cb_url)
+        .json(&json!({"type": 5, "data": {"flags": 64}}))
+        .send()
+        .await;
+
+    let (embed, _) = build_fngg_import_embed(client, cfg, data, options).await;
+    let id = data["id"].as_str().unwrap_or("");
+    let token = data["token"].as_str().unwrap_or("");
+    let app_id = data["application_id"].as_str().unwrap_or("");
+    if !id.is_empty() && !token.is_empty() && !app_id.is_empty() {
+        let patch_url = format!("{DISCORD_API_BASE}/webhooks/{app_id}/{token}/messages/@original");
+        let _ = client
+            .patch(&patch_url)
+            .json(&json!({ "embeds": [embed] }))
+            .send()
+            .await;
+    }
+}
+
+async fn build_fngg_import_embed(
+    client: &Client,
+    cfg: &ProjectRConfig,
+    data: &Value,
+    options: &[Value],
+) -> (Value, Option<Value>) {
+    let url = opt_str(options, "url")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let file_option_present = options.iter().any(|o| o["name"].as_str() == Some("file"));
+    if url.is_none() && !file_option_present {
+        return raika_error_embed(
+            "Fortnite.GG Import — Missing Source",
+            "Provide a Fortnite.GG locker `url` or upload a Fortnite.GG `.json` file.",
+        );
+    }
+    let build = opt_str(options, "build")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("14.60")
+        .to_string();
+    if !is_supported_build_version(&build) {
+        return raika_error_embed(
+            "Fortnite.GG Import — Unsupported Build",
+            format!("Target build `{build}` is not supported. Use a build such as `14.60` or `44.10`."),
+        );
+    }
+    let mode = opt_str(options, "mode")
+        .unwrap_or("merge")
+        .trim()
+        .to_ascii_lowercase();
+    let overwrite = matches!(mode.as_str(), "overwrite" | "replace" | "replace_cosmetics");
+    let account_id = match resolve_connector_target_account(cfg, data, options, "account") {
+        Ok(id) => id,
+        Err(err) => return err,
+    };
+
+    let mut raw_payload: Option<Value> = None;
+    if options.iter().any(|o| o["name"].as_str() == Some("file")) {
+        let attachment = options
+            .iter()
+            .find(|o| o["name"].as_str() == Some("file"))
+            .and_then(|opt| {
+                let value = &opt["value"];
+                if let Some(id) = value.as_str() {
+                    data["resolved"]["attachments"].get(id).cloned()
+                } else if value.is_object() {
+                    Some(value.clone())
+                } else {
+                    None
+                }
+            });
+        let Some(attachment) = attachment else {
+            return raika_error_embed(
+                "Fortnite.GG Import — Attachment Unavailable",
+                "Could not resolve the uploaded `.json` attachment. Try uploading the file again.",
+            );
+        };
+        let filename = attachment["filename"].as_str().unwrap_or("");
+        if !filename.to_ascii_lowercase().ends_with(".json") {
+            return raika_error_embed(
+                "Fortnite.GG Import — Invalid File Type",
+                "Only `.json` Fortnite.GG locker exports are accepted.",
+            );
+        }
+        if attachment["size"].as_u64().unwrap_or(0) > FNGG_MAX_JSON_BYTES as u64 {
+            return raika_error_embed(
+                "Fortnite.GG Import — File Too Large",
+                "Fortnite.GG JSON payloads are limited to 5 MB.",
+            );
+        }
+        let Some(download_url) = attachment["url"].as_str().filter(|u| !u.trim().is_empty()) else {
+            return raika_error_embed(
+                "Fortnite.GG Import — Attachment Unavailable",
+                "The attachment has no download URL.",
+            );
+        };
+        let response = match client
+            .get(download_url)
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(_) => {
+                return raika_error_embed(
+                    "Fortnite.GG Import — Download Failed",
+                    "Could not download the `.json` attachment from Discord.",
+                )
+            }
+        };
+        if !response.status().is_success() {
+            return raika_error_embed(
+                "Fortnite.GG Import — Download Failed",
+                format!("Discord returned HTTP {} for the attachment.", response.status()),
+            );
+        }
+        let bytes = match response.bytes().await {
+            Ok(b) => b,
+            Err(_) => {
+                return raika_error_embed(
+                    "Fortnite.GG Import — Download Failed",
+                    "Could not read the `.json` attachment body.",
+                )
+            }
+        };
+        if bytes.len() > FNGG_MAX_JSON_BYTES {
+            return raika_error_embed(
+                "Fortnite.GG Import — File Too Large",
+                "Fortnite.GG JSON payloads are limited to 5 MB.",
+            );
+        }
+        match serde_json::from_slice::<Value>(&bytes) {
+            Ok(v) => raw_payload = Some(v),
+            Err(_) => {
+                return raika_error_embed(
+                    "Fortnite.GG Import — Invalid JSON",
+                    "The uploaded file is not valid JSON.",
+                )
+            }
+        }
+    }
+
+    let source = if let Some(payload) = raw_payload {
+        project_r_shared::FnggImportSource::FnggJson { payload }
+    } else {
+        project_r_shared::FnggImportSource::LockerUrl {
+            url: url.unwrap_or_default(),
+        }
+    };
+    let request = project_r_shared::FnggImportRequest {
+        source,
+        overwrite,
+        target_build: Some(build),
+        grant_variants: true,
+    };
+    let payload = match serde_json::to_value(&request) {
+        Ok(v) => v,
+        Err(_) => {
+            return raika_error_embed(
+                "Fortnite.GG Import — Request Error",
+                "Could not serialize the Fortnite.GG import request.",
+            )
+        }
+    };
+    let backend_url = format!(
+        "http://{}/api/project/accounts/{}/connectors/fngg/import",
+        cfg.admin_addr(),
+        account_id
+    );
+    let response = match with_admin_secret(
+        client
+            .post(&backend_url)
+            .timeout(Duration::from_secs(25))
+            .json(&payload),
+    )
+    .send()
+    .await
+    {
+        Ok(r) => r,
+        Err(_) => {
+            return raika_error_embed(
+                "Fortnite.GG Import — Backend Offline",
+                "Start `ProjectR-Backend` and try again. The Discord bot never writes profiles directly.",
+            )
+        }
+    };
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    let body: Value = serde_json::from_str(&text).unwrap_or_else(|_| {
+        let snippet: String = text.trim().chars().take(500).collect();
+        json!({
+            "error": if snippet.is_empty() {
+                format!("Backend returned HTTP {status}")
+            } else {
+                snippet
+            }
+        })
+    });
+    if !status.is_success() {
+        let description = body["error"]
+            .as_str()
+            .unwrap_or("The backend rejected the Fortnite.GG import.")
+            .to_string();
+        return raika_error_embed("Fortnite.GG Import Failed", description);
+    }
+    let imported = body["imported_count"].as_u64().unwrap_or(0);
+    let duplicates = body["duplicate_count"].as_u64().unwrap_or(0);
+    let skipped = body["skipped_incompatible_count"].as_u64().unwrap_or(0);
+    let new_rvn = body["profile_revision"].as_i64().unwrap_or(0);
+    let source_used = body["source_used"].as_str().unwrap_or("unknown");
+    let mut lines = vec![
+        format!("**Account:** `{account_id}`"),
+        format!("**Source:** `{source_used}`"),
+        format!("**Imported:** `{imported}`"),
+        format!("**Duplicates skipped:** `{duplicates}`"),
+        format!("**Incompatible skipped:** `{skipped}`"),
+        format!("**New RVN:** `{new_rvn}`"),
+    ];
+    let mut categories: Vec<(String, u64)> = body["category_breakdown"]
+        .as_object()
+        .map(|map| {
+            map.iter()
+                .map(|(k, v)| (k.clone(), v.as_u64().unwrap_or(0)))
+                .collect()
+        })
+        .unwrap_or_default();
+    categories.sort_by(|a, b| a.0.cmp(&b.0));
+    if !categories.is_empty() {
+        let breakdown = categories
+            .into_iter()
+            .map(|(category, count)| format!("• **{category}:** `{count}`"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        lines.push(format!("**Category breakdown:**\n{breakdown}"));
+    }
+    let title = if imported == 0 {
+        "Fortnite.GG Import Complete — No New Items"
+    } else {
+        "Fortnite.GG Import Complete"
+    };
+    let color = if imported == 0 { COLOR_GOLD } else { COLOR_GREEN };
+    (raika_embed(title, lines.join("\n"), color), None)
+}
+
+async fn handle_fngg_export_interaction(
+    client: &Client,
+    cfg: &ProjectRConfig,
+    data: &Value,
+    options: &[Value],
+    cb_url: &str,
+) {
+    let _ = client
+        .post(cb_url)
+        .json(&json!({"type": 5, "data": {"flags": 64}}))
+        .send()
+        .await;
+    let id = data["id"].as_str().unwrap_or("");
+    let token = data["token"].as_str().unwrap_or("");
+    let app_id = data["application_id"].as_str().unwrap_or("");
+    if id.is_empty() || token.is_empty() || app_id.is_empty() {
+        return;
+    }
+    let patch_url = format!("{DISCORD_API_BASE}/webhooks/{app_id}/{token}/messages/@original");
+    let account_id = match resolve_connector_target_account(cfg, data, options, "account") {
+        Ok(id) => id,
+        Err((embed, _)) => {
+            let _ = client
+                .patch(&patch_url)
+                .json(&json!({ "embeds": [embed] }))
+                .send()
+                .await;
+            return;
+        }
+    };
+    let backend_url = format!(
+        "http://{}/api/project/accounts/{}/connectors/fngg/export",
+        cfg.admin_addr(),
+        account_id
+    );
+    let response = match with_admin_secret(client.get(&backend_url).timeout(Duration::from_secs(25))).send().await {
+        Ok(r) => r,
+        Err(_) => {
+            let _ = client
+                .patch(&patch_url)
+                .json(&json!({ "embeds": [raika_embed(
+                    "Fortnite.GG Export — Backend Offline",
+                    "Start `ProjectR-Backend` and try again. The Discord bot never reads profiles directly.",
+                    COLOR_GOLD
+                )] }))
+                .send()
+                .await;
+            return;
+        }
+    };
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    let body: Value = serde_json::from_str(&text).unwrap_or_else(|_| {
+        let snippet: String = text.trim().chars().take(500).collect();
+        json!({ "error": if snippet.is_empty() { format!("Backend returned HTTP {status}") } else { snippet } })
+    });
+    if !status.is_success() {
+        let embed = raika_embed(
+            "Fortnite.GG Export Failed",
+            body["error"].as_str().unwrap_or("The backend rejected the Fortnite.GG export."),
+            COLOR_RED,
+        );
+        let _ = client
+            .patch(&patch_url)
+            .json(&json!({ "embeds": [embed] }))
+            .send()
+            .await;
+        return;
+    }
+    let ids: Vec<String> = body["fngg_ids"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut id_text = if ids.is_empty() {
+        "No exportable Fortnite.GG cosmetics found.".to_string()
+    } else {
+        ids.join(", ")
+    };
+    if id_text.len() > 3500 {
+        id_text.truncate(3500);
+        id_text.push_str("…");
+    }
+    let filename = format!("fngg-export-{}.json", sanitize_raika_account_id(&account_id).unwrap_or_else(|| "locker".to_string()));
+    let file_contents = serde_json::to_string_pretty(&body["shareable_json"]).unwrap_or_else(|_| body.to_string());
+    let description = format!(
+        "**Account:** `{account_id}`\n**Cosmetics exported:** `{}`\n**Fortnite.GG IDs:**\n`{}`\n\nAttached: `{filename}`",
+        body["cosmetic_count"].as_u64().unwrap_or(ids.len() as u64),
+        id_text
+    );
+    let payload = json!({
+        "embeds": [{
+            "title": "Fortnite.GG Export Complete",
+            "description": description,
+            "color": COLOR_GREEN,
+            "footer": { "text": "Generated by Project R • Fortnite.GG Locker Sync" }
+        }],
+        "attachments": [{ "id": 0, "filename": filename }]
+    });
+    let part = reqwest::multipart::Part::bytes(file_contents.into_bytes())
+        .file_name(filename.clone())
+        .mime_str("application/json")
+        .unwrap_or_else(|_| reqwest::multipart::Part::bytes(Vec::new()));
+    let form = reqwest::multipart::Form::new()
+        .text("payload_json", payload.to_string())
+        .part("files[0]", part);
+    let _ = client.patch(&patch_url).multipart(form).send().await;
+}
+
+async fn handle_locker_image_interaction(
+    client: &Client,
+    cfg: &ProjectRConfig,
+    data: &Value,
+    options: &[Value],
+    cb_url: &str,
+) {
+    let _ = client
+        .post(cb_url)
+        .json(&json!({ "type": 5 }))
+        .send()
+        .await;
+    let id = data["id"].as_str().unwrap_or("");
+    let token = data["token"].as_str().unwrap_or("");
+    let app_id = data["application_id"].as_str().unwrap_or("");
+    if id.is_empty() || token.is_empty() || app_id.is_empty() {
+        return;
+    }
+    let patch_url = format!("{DISCORD_API_BASE}/webhooks/{app_id}/{token}/messages/@original");
+    let vault = load_or_init_portal_vault(cfg);
+    let fallback_account = vault["accountId"].as_str().unwrap_or("").trim().to_string();
+    let requested_user = opt_str(options, "user")
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let account_id = match requested_user {
+        Some(user)
+            if !user.is_empty()
+                && user.len() <= 64
+                && user
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')) =>
+        {
+            user.to_string()
+        }
+        _ => fallback_account,
+    };
+    if account_id.is_empty() {
+        let _ = client
+            .patch(&patch_url)
+            .json(&json!({ "embeds": [raika_embed(
+                "Locker Card — No Account",
+                "No linked account ID was found. Pass `user` with a Project R account ID or link your account in the portal.",
+                COLOR_RED
+            )] }))
+            .send()
+            .await;
+        return;
+    }
+    let category = opt_str(options, "category").unwrap_or("all").trim();
+    let sort_raw = opt_str(options, "sort").unwrap_or("rarity_desc").trim().to_ascii_lowercase();
+    let sort_by = match sort_raw.as_str() {
+        "season" | "season_asc" => "season_asc",
+        "alphabetical" | "alpha" | "name" => "alphabetical",
+        _ => "rarity_desc",
+    };
+    let backend_url = format!(
+        "http://{}/api/project/accounts/{}/locker-image?category={}&sort_by={}",
+        cfg.admin_addr(),
+        account_id,
+        category,
+        sort_by
+    );
+    let response = match with_admin_secret(client.get(&backend_url).timeout(Duration::from_secs(45))).send().await {
+        Ok(r) => r,
+        Err(_) => {
+            let _ = client
+                .patch(&patch_url)
+                .json(&json!({ "embeds": [raika_embed(
+                    "Locker Card — Backend Offline",
+                    "Start `ProjectR-Backend` and try again. The PNG is rendered only from the native Project R athena profile.",
+                    COLOR_GOLD
+                )] }))
+                .send()
+                .await;
+            return;
+        }
+    };
+    let status = response.status();
+    if !status.is_success() {
+        let text = response.text().await.unwrap_or_default();
+        let error = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| v["error"].as_str().map(str::to_string))
+            .unwrap_or_else(|| format!("Backend returned HTTP {status}"));
+        let _ = client
+            .patch(&patch_url)
+            .json(&json!({ "embeds": [raika_embed("Locker Card Error", error, COLOR_RED)] }))
+            .send()
+            .await;
+        return;
+    }
+    let bytes = match response.bytes().await {
+        Ok(b) => b.to_vec(),
+        Err(_) => {
+            let _ = client
+                .patch(&patch_url)
+                .json(&json!({ "embeds": [raika_embed("Locker Card Error", "Could not read the PNG response from the backend.", COLOR_RED)] }))
+                .send()
+                .await;
+            return;
+        }
+    };
+    if bytes.len() < 8 || bytes[..8] != [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] {
+        let _ = client
+            .patch(&patch_url)
+            .json(&json!({ "embeds": [raika_embed("Locker Card Error", "Backend did not return a valid PNG.", COLOR_RED)] }))
+            .send()
+            .await;
+        return;
+    }
+    let filename = "locker.png";
+    let payload = json!({
+        "embeds": [{
+            "title": "Project R Locker Card",
+            "description": format!("**Account:** `{account_id}` • **Category:** `{}` • **Sort:** `{sort_by}`", category.to_ascii_lowercase()),
+            "color": 0xF5C542,
+            "image": { "url": "attachment://locker.png" },
+            "footer": { "text": "Generated by Project R • Native athena profile" }
+        }],
+        "attachments": [{ "id": 0, "filename": filename }]
+    });
+    let part = reqwest::multipart::Part::bytes(bytes).file_name(filename);
+    let form = reqwest::multipart::Form::new()
+        .text("payload_json", payload.to_string())
+        .part("files[0]", part);
+    let _ = client.patch(&patch_url).multipart(form).send().await;
 }
 
 async fn run_discord_gateway_loop(
@@ -3140,6 +3755,30 @@ async fn run_discord_gateway_loop(
 
                                 if cmd_name == "import-raika" {
                                     handle_import_raika_interaction(
+                                        &rest_client,
+                                        &cfg_clone,
+                                        &data,
+                                        &options,
+                                        &cb_url,
+                                    )
+                                    .await;
+                                    return;
+                                }
+
+                                if cmd_name == "fngg-import" {
+                                    handle_fngg_import_interaction(
+                                        &rest_client,
+                                        &cfg_clone,
+                                        &data,
+                                        &options,
+                                        &cb_url,
+                                    )
+                                    .await;
+                                    return;
+                                }
+
+                                if cmd_name == "fngg-export" {
+                                    handle_fngg_export_interaction(
                                         &rest_client,
                                         &cfg_clone,
                                         &data,
@@ -3506,6 +4145,27 @@ async fn run_discord_gateway_loop(
                                             }
                                         }
                                     }
+                                    return;
+                                }
+
+                                if cmd_name == "locker"
+                                    && opt_str(&options, "mode").is_none()
+                                    && opt_str(&options, "source").is_none()
+                                    && opt_str(&options, "target").is_none()
+                                    && opt_str(&options, "theme").is_none()
+                                    && opt_str(&options, "season").is_none()
+                                    && !options
+                                        .iter()
+                                        .any(|o| o["name"] == "exclusives_only" && o["value"].as_bool() == Some(true))
+                                {
+                                    handle_locker_image_interaction(
+                                        &rest_client,
+                                        &cfg_clone,
+                                        &data,
+                                        &options,
+                                        &cb_url,
+                                    )
+                                    .await;
                                     return;
                                 }
 

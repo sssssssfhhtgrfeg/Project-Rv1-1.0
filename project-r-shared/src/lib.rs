@@ -10,8 +10,12 @@ pub use creative::*;
 pub mod dataminer;
 pub use dataminer::*;
 
-pub mod raika_import;
-pub use raika_import::*;
+pub mod connectors;
+pub use connectors::fngg::*;
+pub use connectors::raika::*;
+
+pub mod locker_render;
+pub use locker_render::*;
 
 fn read_dotenv_value(key: &str) -> Option<String> {
     let raw = fs::read_to_string(".env").ok()?;

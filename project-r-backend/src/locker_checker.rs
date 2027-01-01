@@ -8,6 +8,8 @@
 //! - STW Deep Dive metrics (F.O.R.T. PL, Hero Loadout, Schematic perks, Legacy/T6 collectibles)
 //! - Strict PNG-only magic-byte validation for composite image asset ingestion
 
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-/// Request body for `POST /api/project/accounts/:account_id/import-raika`.
+/// Request body for `POST /api/project/accounts/:account_id/connectors/raika`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RaikaSyncRequest {
     pub source: RaikaSource,
@@ -124,7 +124,7 @@ impl<'de> Deserialize<'de> for RaikaSource {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct RaikaImportResponse {
+pub struct RaikaSyncResponse {
     pub account_id: String,
     pub source_used: String,
     pub imported_count: usize,
@@ -133,6 +133,9 @@ pub struct RaikaImportResponse {
     pub profile_revision: i64,
     pub category_breakdown: HashMap<String, usize>,
 }
+
+/// Backwards-compatible alias for the pre-connector route.
+pub type RaikaImportResponse = RaikaSyncResponse;
 
 /// Normalize a raw Epic/Raika cosmetic identifier into a full MCP template ID.
 /// Returns `None` for values that are not recognized cosmetic template IDs.

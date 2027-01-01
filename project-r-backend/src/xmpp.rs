@@ -14,6 +14,7 @@ use tracing::{info, warn};
 #[derive(Debug, Clone)]
 pub struct XmppChatLine {
     pub from: String,
+    #[allow(dead_code)]
     pub to: String,
     pub body: String,
 }

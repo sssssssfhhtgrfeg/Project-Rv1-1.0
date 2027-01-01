@@ -1,10 +1,15 @@
-# Raika Checker API (official api.raika.gg). Only project-r-backend calls it;
-# never expose raika_api_key to clients or logs. Prefer RAIKA_API_KEY in .env.
+# Raika Checker API (docs: https://api.raika.gg/docs).
+# Get an API key from @Raika_CheckBot on Telegram: Settings -> API Key.
+# Only project-r-backend calls api.raika.gg; never expose raika_api_key to clients
+# or logs. Prefer RAIKA_API_KEY in .env. Leave blank to disable API sync (Raika JSON
+# import still works).
 # raika_api_key = ""
 raika_base_url = "https://api.raika.gg"
-# Header mode: both (Authorization: Bearer + X-API-Key), bearer, or x-api-key
+# Header mode: both (Authorization: Bearer + X-API-Key), bearer, or x-api-key.
+# Raika accepts either header; `both` is accepted too.
 raika_auth_header = "both"
-# Check creation path; adjust without recompiling if Raika docs change the route.
+# One-time OAuth check creation path (POST /v1/checks). Poll GET /v1/checks/{id}
+# and fetch GET /v1/checks/{id}/result after the account owner approves auth_url.
 raika_check_endpoint = "/v1/checks"
 
 [project]

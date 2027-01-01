@@ -35,6 +35,7 @@ interface RaikaPendingAuth {
   raika_status?: string;
   check_id?: string;
   auth_url?: string | null;
+  auth_expires_at?: string | null;
   message?: string;
   error?: string;
 }
@@ -44,7 +45,7 @@ interface RaikaImportCardProps {
   className?: string;
 }
 
-const RAIKA_MAX_JSON_BYTES = 5 * 1024 * 1024;
+const RAIKA_MAX_JSON_BYTES = 10 * 1024 * 1024;
 const BUILD_OPTIONS = ['14.60', '17.50', '20.40', '24.40', '27.00', '31.40', '33.00', '40.00', '44.10'];
 
 export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, className }) => {
@@ -53,7 +54,6 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
   const [statusLoading, setStatusLoading] = useState(true);
 
   const [query, setQuery] = useState('');
-  const [authCode, setAuthCode] = useState('');
 
   const [jsonPayload, setJsonPayload] = useState<unknown | null>(null);
   const [jsonName, setJsonName] = useState('');
@@ -119,7 +119,7 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
       return;
     }
     if (file.size > RAIKA_MAX_JSON_BYTES) {
-      setJsonError('Raika JSON files must be 5 MB or smaller.');
+      setJsonError('Raika JSON files must be 10 MB or smaller.');
       setJsonPayload(null);
       setJsonName('');
       setJsonSize(0);
@@ -155,7 +155,7 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
     if (file) acceptJsonFile(file);
   };
 
-  const handleImport = async () => {
+  const handleImport = async (overrideQuery?: string) => {
     clearFeedback();
     let source: Record<string, unknown>;
     if (tab === 'api') {
@@ -163,16 +163,18 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
         setError('RAIKA_API_KEY is not configured on this server. Add it to .env or ProjectR.toml on the backend.');
         return;
       }
-      const cleanQuery = query.trim();
-      const cleanCode = authCode.trim();
-      if (!cleanQuery && !cleanCode) {
-        setError('Enter an account ID, username, check ID, or Epic authorization code.');
+      const cleanQuery = (overrideQuery ?? query).trim();
+      if (overrideQuery) setQuery(overrideQuery);
+      if (cleanQuery && !cleanQuery.startsWith('chk_')) {
+        setError(
+          'Raika creates one-time Epic OAuth checks. Leave this field blank to start a new check, or paste a check ID starting with chk_.',
+        );
         return;
       }
       source = {
         type: 'api_lookup',
         query: cleanQuery,
-        authorization_code: cleanCode || null,
+        authorization_code: null,
       };
     } else {
       if (jsonPayload === null) {
@@ -202,7 +204,6 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
         if (pendingData.check_id) {
           setTab('api');
           setQuery(pendingData.check_id);
-          setAuthCode('');
         }
         return;
       }
@@ -222,6 +223,7 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
     }
   };
 
+  const checkingExistingCheck = tab === 'api' && query.trim().startsWith('chk_');
   const categoryEntries = result
     ? Object.entries(result.category_breakdown || {}).sort((a, b) => a[0].localeCompare(b[0]))
     : [];
@@ -236,11 +238,12 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Link2 className="w-4 h-4 text-[#0A84FF]" />
-            <h2 className="text-sm font-semibold text-white">Import from Raika</h2>
+            <h2 className="text-sm font-semibold text-white">Raika Checker Sync</h2>
           </div>
           <p className="text-xs text-[#8E8E93]">
-            Sync directly through the official Raika Checker API or upload a Raika JSON /
-            raw athena.json export. Imports are applied atomically by ProjectR-Backend.
+            Sync through the official Raika Checker API (api.raika.gg) or upload a Raika JSON /
+            raw athena.json export. API sync starts a one-time Epic OAuth check: open the
+            authorization link, then poll the check ID to import. Applied atomically by ProjectR-Backend.
           </p>
         </div>
         <span className="px-2.5 py-1 rounded-full bg-[#2C2C2E] text-[11px] text-[#AEAEB2]">
@@ -311,42 +314,69 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
               Refresh
             </button>
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8E8E93]">
+            <span>
+              API: <code className="text-[#AEAEB2]">{status?.baseUrl || 'https://api.raika.gg'}</code>{' '}
+              · <code className="text-[#AEAEB2]">{status?.checkEndpoint || '/v1/checks'}</code>
+            </span>
+            <span className="flex items-center gap-2">
+              <a
+                href="https://t.me/Raika_CheckBot"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0A84FF] hover:text-[#64D2FF]"
+              >
+                @Raika_CheckBot
+              </a>
+              <span>·</span>
+              <a
+                href="https://api.raika.gg/docs"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0A84FF] hover:text-[#64D2FF]"
+              >
+                API docs
+              </a>
+            </span>
+          </div>
           {!statusLoading && !apiKeyActive ? (
             <p className="text-[11px] text-[#8E8E93]">
-              API sync is disabled. Set <code className="text-[#AEAEB2]">RAIKA_API_KEY</code> in
-              the backend <code className="text-[#AEAEB2]">.env</code> or{' '}
-              <code className="text-[#AEAEB2]">ProjectR.toml</code>, or use Upload Raika JSON.
+              API sync is disabled. Get an API key from{' '}
+              <a
+                href="https://t.me/Raika_CheckBot"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0A84FF] hover:text-[#64D2FF]"
+              >
+                @Raika_CheckBot
+              </a>{' '}
+              on Telegram (Settings → API Key). Set{' '}
+              <code className="text-[#AEAEB2]">RAIKA_API_KEY</code> in the backend{' '}
+              <code className="text-[#AEAEB2]">.env</code> or{' '}
+              <code className="text-[#AEAEB2]">ProjectR.toml</code>, then restart ProjectR-Backend.
+              Or use Upload Raika JSON.
               {status?.error ? ` (${status.error})` : ''}
             </p>
           ) : null}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <label className="space-y-1.5 block">
-              <span className="text-[11px] font-medium text-[#AEAEB2]">
-                Account ID, username, or check ID
-              </span>
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                disabled={!apiKeyActive || busy}
-                placeholder="e.g. PlayerName, account ID, or chk_..."
-                className="w-full rounded-lg border border-white/[0.08] bg-[#2C2C2E] px-3 py-2 text-xs text-white placeholder-[#636366] focus:outline-none focus:border-[#0A84FF] disabled:opacity-50"
-              />
-            </label>
-            <label className="space-y-1.5 block">
-              <span className="text-[11px] font-medium text-[#AEAEB2]">
-                Epic authorization code (optional)
-              </span>
-              <input
-                type="text"
-                value={authCode}
-                onChange={(e) => setAuthCode(e.target.value)}
-                disabled={!apiKeyActive || busy}
-                placeholder="Optional Epic auth code"
-                className="w-full rounded-lg border border-white/[0.08] bg-[#2C2C2E] px-3 py-2 text-xs text-white placeholder-[#636366] focus:outline-none focus:border-[#0A84FF] disabled:opacity-50"
-              />
-            </label>
-          </div>
+          <label className="space-y-1.5 block">
+            <span className="text-[11px] font-medium text-[#AEAEB2]">
+              Check ID — optional (leave blank to start a new check)
+            </span>
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              disabled={!apiKeyActive || busy}
+              placeholder="Leave blank to start a check, or paste chk_..."
+              className="w-full rounded-lg border border-white/[0.08] bg-[#2C2C2E] px-3 py-2 text-xs text-white placeholder-[#636366] focus:outline-none focus:border-[#0A84FF] disabled:opacity-50"
+            />
+          </label>
+          <p className="text-[11px] text-[#8E8E93]">
+            Click <strong className="text-[#E5E5EA]">Start Raika Check</strong>, open the Epic
+            authorization link in the returned card, and approve the check. Then click{' '}
+            <strong className="text-[#E5E5EA]">Check Status &amp; Import</strong> to fetch and
+            import the completed locker.
+          </p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -402,7 +432,7 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
                     Drag and drop a Raika .json export here
                   </p>
                   <p className="text-[11px] text-[#8E8E93]">
-                    or click to choose a file (max 5 MB)
+                    or click to choose a file (max 10 MB)
                   </p>
                 </>
               )}
@@ -475,15 +505,21 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
           onClick={() => void handleImport()}
           disabled={
             busy ||
-            (tab === 'api' ? !apiKeyActive : jsonPayload === null && !jsonError)
+            (tab === 'api' ? !apiKeyActive : jsonPayload === null)
           }
           className="px-4 py-2.5 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-50 text-white text-xs font-semibold transition-colors flex items-center gap-2"
         >
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
           {busy
-            ? 'Importing...'
+            ? tab === 'api'
+              ? checkingExistingCheck
+                ? 'Checking...'
+                : 'Starting...'
+              : 'Importing...'
             : tab === 'api'
-              ? 'Import from Raika API'
+              ? checkingExistingCheck
+                ? 'Check Status & Import'
+                : 'Start Raika Check'
               : 'Import Raika JSON'}
         </button>
       </div>
@@ -501,9 +537,19 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
             <AlertCircle className="w-4 h-4" />
             Epic authorization required
           </div>
+          {pending.raika_status ? (
+            <p>
+              Status: <code className="text-white">{pending.raika_status}</code>
+            </p>
+          ) : null}
           {pending.check_id ? (
             <p>
               Check ID: <code className="text-white">{pending.check_id}</code>
+            </p>
+          ) : null}
+          {pending.auth_expires_at ? (
+            <p className="text-[11px] text-[#FFE066]">
+              Authorization link expires: {pending.auth_expires_at}
             </p>
           ) : null}
           {pending.auth_url ? (
@@ -520,8 +566,23 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
           ) : null}
           <p className="text-[11px] text-[#FFE066]">
             {pending.message ||
-              'Approve the check in the authorization link, then import again with the check ID.'}
+              'Open the authorization link and approve the check. When finished, click Check Status & Import.'}
           </p>
+          {pending.check_id && apiKeyActive ? (
+            <button
+              type="button"
+              onClick={() => void handleImport(pending.check_id)}
+              disabled={busy}
+              className="mt-1 px-3 py-1.5 rounded-lg bg-[#FFD60A] hover:bg-[#FFE066] disabled:opacity-50 text-black text-[11px] font-semibold inline-flex items-center gap-1.5"
+            >
+              {busy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+              Check Status &amp; Import
+            </button>
+          ) : null}
         </div>
       ) : null}
 

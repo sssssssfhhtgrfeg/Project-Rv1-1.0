@@ -239,6 +239,7 @@ pub struct EquippedCosmetics {
 }
 
 impl EquippedCosmetics {
+    #[allow(dead_code)]
     fn get(&self, slot: CosmeticSlot) -> &str {
         match slot {
             CosmeticSlot::Outfit => &self.outfit,
@@ -412,6 +413,7 @@ pub fn parse_vault_key(raw: &str) -> Result<[u8; 32], String> {
     ))
 }
 
+#[allow(dead_code)]
 pub fn generate_vault_key() -> String {
     let mut key = [0u8; 32];
     OsRng.fill_bytes(&mut key);
@@ -774,6 +776,7 @@ pub struct LobbyBotManager {
     vault_key: Option<[u8; 32]>,
     vault_key_error: Option<String>,
     workers: Mutex<HashMap<String, oneshot::Sender<()>>>,
+    #[allow(dead_code)]
     retry_counts: Mutex<HashMap<String, u32>>,
 }
 
@@ -934,6 +937,7 @@ impl LobbyBotManager {
         self.vault_key_error.clone()
     }
 
+    #[allow(dead_code)]
     pub fn resolver(&self) -> Option<&Arc<AssetResolverService>> {
         self.resolver.as_ref()
     }
@@ -1037,6 +1041,7 @@ impl LobbyBotManager {
         self.runtime.read().unwrap().bots.get(bot_id).cloned()
     }
 
+    #[allow(dead_code)]
     pub fn list(&self) -> Vec<LobbyBot> {
         let rt = self.runtime.read().unwrap();
         let mut bots: Vec<LobbyBot> = rt.bots.values().cloned().collect();
@@ -1179,7 +1184,7 @@ impl LobbyBotManager {
         let mut hits: Vec<CosmeticHit> = Vec::new();
         let mut seen: Vec<String> = Vec::new();
 
-        let mut add = |hit: CosmeticHit, hits: &mut Vec<CosmeticHit>, seen: &mut Vec<String>| {
+        let add = |hit: CosmeticHit, hits: &mut Vec<CosmeticHit>, seen: &mut Vec<String>| {
             if seen.iter().any(|s| s.eq_ignore_ascii_case(&hit.template_id)) {
                 return;
             }
@@ -1506,6 +1511,7 @@ impl LobbyBotManager {
     }
 
     /// Mark a bot as failed. The worker retries with exponential backoff (2s, 4s, ... up to 60s).
+    #[allow(dead_code)]
     pub fn mark_error(&self, bot_id: &str, message: &str) {
         let failures = {
             let mut counts = self.retry_counts.lock().unwrap();

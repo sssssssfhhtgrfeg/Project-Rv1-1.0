@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Cursor;
 use std::path::Path;
+use std::sync::OnceLock;
 
 const ICONS_DIR: &str = "cache/cosmetics/icons";
 const META_CACHE_FILE: &str = "cache/cosmetics/metadata_index.json";
@@ -322,6 +323,29 @@ pub fn resolve_legacy_alias(bare_lower: &str) -> &str {
     }
 }
 
+fn exclusive_catalog() -> &'static HashMap<String, &'static str> {
+    static CATALOG: OnceLock<HashMap<String, &'static str>> = OnceLock::new();
+    CATALOG.get_or_init(|| {
+        let raw = include_str!("../../data/exclusive_catalog.json");
+        let parsed: Value = serde_json::from_str(raw).unwrap_or(Value::Null);
+        let mut out = HashMap::new();
+        if let Some(items) = parsed.get("items").and_then(|v| v.as_object()) {
+            for (key, value) in items {
+                let id: &'static str = Box::leak(key.to_ascii_lowercase().into_boxed_str());
+                let reason: &'static str = Box::leak(
+                    value
+                        .as_str()
+                        .unwrap_or("EXCLUSIVE")
+                        .to_string()
+                        .into_boxed_str(),
+                );
+                out.insert(id.to_string(), reason);
+            }
+        }
+        out
+    })
+}
+
 pub fn detect_exclusive(id: &str, variant_tags: &[String]) -> Option<&'static str> {
     let raw = id.split(':').last().unwrap_or(id).trim().to_ascii_lowercase();
     let canonical = resolve_legacy_alias(&raw);
@@ -344,6 +368,11 @@ pub fn detect_exclusive(id: &str, variant_tags: &[String]) -> Option<&'static st
         .iter()
         .find(|(eid, _)| *eid == raw || *eid == canonical)
     {
+        return Some(*reason);
+    }
+
+    let catalog = exclusive_catalog();
+    if let Some(reason) = catalog.get(&raw).or_else(|| catalog.get(canonical)) {
         return Some(*reason);
     }
 

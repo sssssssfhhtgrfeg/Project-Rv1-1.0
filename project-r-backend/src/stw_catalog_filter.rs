@@ -1982,6 +1982,7 @@ pub fn evolution_path_json() -> Vec<Value> {
         .collect()
 }
 
+#[allow(dead_code)]
 pub fn deduped_bundle_template_ids(bundle: StwBundleId) -> Vec<&'static str> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();

@@ -365,6 +365,7 @@ impl SocialHub {
         }
     }
 
+    #[allow(dead_code)]
     pub fn find_online_account(&self, raw: &str) -> String {
         if self.presence.contains_key(raw) {
             return raw.to_string();
@@ -400,6 +401,7 @@ impl SocialHub {
         self.effective_status(account_id).0 != "offline"
     }
 
+    #[allow(dead_code)]
     pub fn online_friends(&self, account_id: &str) -> Vec<String> {
         self.accounts
             .get(account_id)

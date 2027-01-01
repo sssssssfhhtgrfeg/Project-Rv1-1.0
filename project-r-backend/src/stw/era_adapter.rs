@@ -21,7 +21,9 @@ pub enum StwBuildEra {
 pub struct StwEraContext {
     pub raw_build: String,
     pub client_cl: u64,
+    #[allow(dead_code)]
     pub major: u32,
+    #[allow(dead_code)]
     pub minor: u32,
     pub era: StwBuildEra,
     pub max_account_pl: u32,

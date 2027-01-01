@@ -19,12 +19,18 @@
 use crate::services::asset_resolver::resolve_legacy_alias;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::Utc;
+#[cfg(test)]
+use chrono::{DateTime, TimeZone};
 use flate2::write::DeflateEncoder;
 use flate2::Compression;
-use project_r_shared::{AccountVault, McpItem, McpProfile, McpProfileId};
+use project_r_shared::{AccountVault, McpItem, McpProfileId};
+#[cfg(test)]
+use project_r_shared::McpProfile;
 use serde::Serialize;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
+#[cfg(test)]
+use serde_json::Map;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::Write;
@@ -32,10 +38,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use tokio::sync::{Mutex as AsyncMutex, RwLock as AsyncRwLock};
+use uuid::Uuid;
 
 /// Earliest Battle Royale Save the World Founders' Public Test launch.
 pub const ATHENA_CREATED_MILESTONE_ISO: &str = "2017-09-12T00:00:00.000Z";
 /// Save the World Early Access launch.
+#[cfg(test)]
 pub const COMMON_CORE_CREATED_MILESTONE_ISO: &str = "2017-07-25T00:00:00.000Z";
 
 pub const FORTNITE_GG_ITEMS_API_URL: &str = "https://fortnite.gg/api/items.json";
@@ -50,6 +58,7 @@ pub const PORTAL_ATHENA_JSON_PATH: &str = "ProjectR_Data/athena.json";
 pub const FORTNITE_GG_LOCKER_URL_PREFIX: &str = "https://fortnite.gg/my-locker?items=";
 pub const ITEM_MAP_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
+#[cfg(test)]
 pub const CURRENCY_MTX_PURCHASED: &str = "Currency:MtxPurchased";
 pub const CURRENCY_MTX_GIVEAWAY: &str = "Currency:MtxGiveaway";
 pub const CURRENCY_MTX_COMPLIMENTARY: &str = "Currency:MtxComplimentary";
@@ -185,12 +194,14 @@ pub const BUNDLED_FNGG_ITEM_IDS: &[(&str, u64)] = &[
 
 pub type FnggItemMap = HashMap<String, String>;
 
+#[cfg(test)]
 pub fn athena_created_milestone() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2017, 9, 12, 0, 0, 0)
         .single()
         .expect("valid athena Founder milestone")
 }
 
+#[cfg(test)]
 pub fn common_core_created_milestone() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2017, 7, 25, 0, 0, 0)
         .single()
@@ -389,6 +400,42 @@ impl FnggService {
     }
 }
 
+impl FnggService {
+    /// Read the disk/bundled Fortnite.gg item map without touching the network.
+    pub fn item_map_local(&self) -> FnggItemMap {
+        let disk = read_item_map_cache(&self.cache_path).unwrap_or_default();
+        self.merge_with_bundled(disk)
+    }
+
+    /// Build cached lookup tables from the Fortnite.gg item map, local catalog
+    /// manifest and any cached Fortnite-API cosmetic metadata. Never touches the
+    /// network so imports keep working offline.
+    pub fn lookup_tables_local(
+        &self,
+        manifest: &[project_r_shared::AssetManifestEntry],
+    ) -> FnggLookupTables {
+        let map = self.item_map_local();
+        let mut tables = FnggLookupTables::from_item_map_and_manifest(&map, manifest);
+        if let Ok(raw) = fs::read_to_string(FNGG_API_MAPPING_CACHE_PATH) {
+            if let Ok(value) = serde_json::from_str::<Value>(&raw) {
+                tables.merge_fortnite_api_cosmetics(&value);
+            }
+        }
+        tables
+    }
+
+    pub async fn lookup_tables_refresh(
+        &self,
+        manifest: &[project_r_shared::AssetManifestEntry],
+    ) -> FnggLookupTables {
+        let map = self.item_map().await;
+        let mut tables = FnggLookupTables::from_item_map_and_manifest(&map, manifest);
+        let value = load_fortnite_api_mapping(&self.http, Path::new(FNGG_API_MAPPING_CACHE_PATH)).await;
+        tables.merge_fortnite_api_cosmetics(&value);
+        tables
+    }
+}
+
 impl Default for FnggService {
     fn default() -> Self {
         Self::new()
@@ -461,6 +508,7 @@ pub fn founder_account_stats(vault: &AccountVault) -> FounderAccountStats {
     }
 }
 
+#[cfg(test)]
 fn currency_item(template_id: &str, quantity: i64) -> McpItem {
     McpItem {
         template_id: template_id.to_string(),
@@ -469,6 +517,7 @@ fn currency_item(template_id: &str, quantity: i64) -> McpItem {
     }
 }
 
+#[cfg(test)]
 fn ensure_stats_attributes(profile: &mut McpProfile, stats: &FounderAccountStats) -> bool {
     let Some(attrs) = profile.stats.get_mut("attributes").and_then(Value::as_object_mut) else {
         return false;
@@ -490,6 +539,7 @@ fn ensure_stats_attributes(profile: &mut McpProfile, stats: &FounderAccountStats
 /// `2017-09-12T00:00:00.000Z` and `common_core.created` to
 /// `2017-07-25T00:00:00.000Z`, and fills milestone stats and V-Bucks balances.
 /// Returns true when the vault changed.
+#[cfg(test)]
 pub fn normalize_account_milestones(vault: &mut AccountVault) -> bool {
     let now = Utc::now();
     let mut changed = false;
@@ -558,6 +608,7 @@ pub fn normalize_account_milestones(vault: &mut AccountVault) -> bool {
     changed
 }
 
+#[cfg(test)]
 fn upsert_currency_item_json(items: &mut Map<String, Value>, template_id: &str, quantity: i64) {
     match items.get_mut(template_id).and_then(Value::as_object_mut) {
         Some(item) => {
@@ -580,6 +631,7 @@ fn upsert_currency_item_json(items: &mut Map<String, Value>, template_id: &str, 
 }
 
 /// Force exact Founder milestone fields onto a serialized `QueryProfile` profile.
+#[cfg(test)]
 pub fn apply_query_profile_overrides(
     profile_json: &mut Value,
     vault: &AccountVault,
@@ -628,6 +680,7 @@ pub fn apply_query_profile_overrides(
 
 /// Serialize a profile for `QueryProfile` with exact milestone timestamps,
 /// account stats and V-Bucks balances applied.
+#[cfg(test)]
 pub fn profile_for_query_response(vault: &AccountVault, profile: &McpProfile) -> Value {
     let mut value = serde_json::to_value(profile).unwrap_or_else(|_| json!({}));
     if let Some(profile_id) = McpProfileId::parse(&profile.profile_id) {
@@ -1245,6 +1298,591 @@ pub fn build_fngg_link(
     })
 }
 
+// ---------------------------------------------------------------------------
+// Standalone Fortnite.GG Locker Connector (Module B)
+// ---------------------------------------------------------------------------
+//
+// Everything below is isolated in `project-r-backend/src/connectors/fngg.rs`.
+// It does not call or depend on Raika or on the locker PNG renderer.
+
+use project_r_shared::{
+    build_fngg_shareable_json, extract_fngg_locker_payload, fngg_template_prefix_for_bare_id,
+    is_template_compatible_with_build, normalize_fngg_template_id, template_category,
+    FnggExportResponse, FnggImportRequest, FnggImportSource, VariantSelection,
+};
+
+pub const FNGG_MAX_IMPORT_BYTES: usize = 5 * 1024 * 1024;
+pub const FNGG_API_COSMETICS_URL: &str = "https://fortnite-api.com/v2/cosmetics?language=en";
+pub const FNGG_API_MAPPING_CACHE_PATH: &str = "./data/cache/fngg_api_mapping.json";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FnggImportApplyOutcome {
+    pub imported_count: usize,
+    pub duplicate_count: usize,
+    pub skipped_incompatible_count: usize,
+    pub profile_revision: i64,
+    pub category_breakdown: HashMap<String, usize>,
+}
+
+/// Cached lookup tables for Fortnite.GG numeric IDs and slugs.
+#[derive(Debug, Clone, Default)]
+pub struct FnggLookupTables {
+    /// Fortnite.GG numeric ID -> full MCP template ID.
+    pub numeric: HashMap<String, String>,
+    /// Normalized slug/name/bare key -> full MCP template ID.
+    pub slugs: HashMap<String, String>,
+}
+
+fn normalize_slug(raw: &str) -> String {
+    raw.trim()
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect()
+}
+
+impl FnggLookupTables {
+    pub fn from_item_map_and_manifest(
+        map: &FnggItemMap,
+        manifest: &[project_r_shared::AssetManifestEntry],
+    ) -> Self {
+        let mut tables = Self::default();
+        for (bare, numeric) in map {
+            let Some(prefix) = fngg_template_prefix_for_bare_id(bare) else {
+                // Bundle keys/pack keys are not cosmetic template IDs.
+                continue;
+            };
+            let template_id = format!("{prefix}:{bare}");
+            // Several Fortnite.GG numeric IDs map to both a base cosmetic and a
+            // bonus variant (for example Midas -> 261). Pick the shortest base
+            // key deterministically instead of depending on HashMap iteration.
+            let numeric_key = numeric.trim().to_string();
+            let prefer_new = match tables.numeric.get(&numeric_key) {
+                None => true,
+                Some(existing) => {
+                    let existing_bare = existing.split_once(':').map(|(_, b)| b).unwrap_or(existing);
+                    let rank = |value: &str| {
+                        let lower = value.to_ascii_lowercase();
+                        let gold_variant = lower.contains("_gold");
+                        (gold_variant, value.len(), lower)
+                    };
+                    rank(bare) < rank(existing_bare)
+                }
+            };
+            if prefer_new {
+                tables.numeric.insert(numeric_key, template_id.clone());
+            }
+            for key in [bare.clone(), normalize_slug(bare)] {
+                if !key.is_empty() {
+                    tables.slugs.insert(key, template_id.clone());
+                }
+            }
+        }
+        for entry in manifest {
+            if let Some(numeric) = entry.gg_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                tables
+                    .numeric
+                    .entry(numeric.to_string())
+                    .or_insert_with(|| entry.template_id.clone());
+            }
+            let bare = entry.bare_id.trim().to_ascii_lowercase();
+            if !bare.is_empty() {
+                tables.slugs.insert(bare.clone(), entry.template_id.clone());
+            }
+            let display_slug = normalize_slug(&entry.name);
+            if !display_slug.is_empty() {
+                tables
+                    .slugs
+                    .entry(display_slug)
+                    .or_insert_with(|| entry.template_id.clone());
+            }
+            if let Some(gg_id) = entry.gg_id.as_deref() {
+                tables
+                    .slugs
+                    .entry(format!("fngg{}", gg_id.trim()))
+                    .or_insert_with(|| entry.template_id.clone());
+            }
+        }
+        // Local catalog seeds keep slug/numeric resolution usable completely offline.
+        for seed in crate::catalog::preseeded_cosmetic_catalog() {
+            let bare = seed
+                .template_id
+                .split(':')
+                .last()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !bare.is_empty() {
+                tables
+                    .slugs
+                    .insert(bare.clone(), seed.template_id.to_string());
+                let compact = normalize_slug(&bare);
+                if !compact.is_empty() {
+                    tables
+                        .slugs
+                        .insert(compact, seed.template_id.to_string());
+                }
+            }
+        }
+        tables
+    }
+
+    /// Add a Fortnite-API cosmetic dump (`data` array with `id` and `name`) to
+    /// the slug table. Existing Fortnite.GG numeric mappings always win.
+    pub fn merge_fortnite_api_cosmetics(&mut self, root: &Value) {
+        let Some(items) = root.get("data").and_then(Value::as_array) else {
+            return;
+        };
+        for item in items {
+            let Some(id) = item.get("id").and_then(Value::as_str).map(str::trim) else {
+                continue;
+            };
+            if id.is_empty() {
+                continue;
+            }
+            let Some(prefix) = fngg_template_prefix_for_bare_id(id) else {
+                continue;
+            };
+            let template_id = format!("{prefix}:{}", id.split(':').last().unwrap_or(id));
+            let id_slug = normalize_slug(id.split(':').last().unwrap_or(id));
+            if !id_slug.is_empty() {
+                self.slugs.entry(id_slug).or_insert_with(|| template_id.clone());
+            }
+            if let Some(name) = item.get("name").and_then(Value::as_str) {
+                let name_slug = normalize_slug(name);
+                if !name_slug.is_empty() {
+                    self.slugs.entry(name_slug).or_insert_with(|| template_id.clone());
+                }
+            }
+        }
+    }
+
+    pub fn resolve_token(&self, token: &str) -> Option<String> {
+        let trimmed = token.trim().trim_matches('"').trim();
+        if trimmed.is_empty() || trimmed.len() > 200 {
+            return None;
+        }
+        if trimmed.bytes().all(|b| b.is_ascii_digit()) {
+            if let Some(found) = self.numeric.get(trimmed) {
+                return Some(found.clone());
+            }
+            // Numeric ID without a table entry cannot be classified safely.
+            return None;
+        }
+        if trimmed.contains(':') {
+            return normalize_fngg_template_id(trimmed);
+        }
+        if let Some(found) = self.slugs.get(&trimmed.to_ascii_lowercase()) {
+            return Some(found.clone());
+        }
+        let slug = normalize_slug(trimmed);
+        if !slug.is_empty() {
+            if let Some(found) = self.slugs.get(&slug) {
+                return Some(found.clone());
+            }
+            if let Some(found) = self.slugs.get(&format!("fngg{slug}")) {
+                return Some(found.clone());
+            }
+        }
+        normalize_fngg_template_id(trimmed)
+    }
+}
+
+/// Load the Fortnite-API mapping cache and refresh it when stale or missing.
+/// Failures are non-fatal: callers fall back to the local catalog/bundled map.
+pub async fn load_fortnite_api_mapping(client: &reqwest::Client, path: &Path) -> Value {
+    if let Ok(raw) = fs::read_to_string(path) {
+        if disk_cache_is_fresh(path) {
+            if let Ok(value) = serde_json::from_str::<Value>(&raw) {
+                if value.get("data").and_then(Value::as_array).is_some() {
+                    return value;
+                }
+            }
+        }
+    }
+    let fetched = async {
+        let resp = client
+            .get(FNGG_API_COSMETICS_URL)
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        resp.json::<Value>().await.ok()
+    }
+    .await;
+    if let Some(value) = fetched {
+        if value.get("data").and_then(Value::as_array).is_some() {
+            if let Some(parent) = path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if let Ok(serialized) = serde_json::to_string(&value) {
+                let _ = fs::write(path, serialized);
+            }
+            return value;
+        }
+    }
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .unwrap_or_else(|| json!({ "data": [] }))
+}
+
+/// Recursively extract candidate Fortnite.GG IDs from a JSON dump.
+pub fn extract_fngg_tokens_from_json(payload: &Value) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut seen = HashSet::new();
+    collect_fngg_tokens(payload, &mut tokens, &mut seen, false);
+    tokens
+}
+
+fn push_token(token: String, tokens: &mut Vec<String>, seen: &mut HashSet<String>) {
+    let clean = token.trim().trim_matches('"').trim().to_string();
+    if !clean.is_empty() && clean.len() <= 200 && seen.insert(clean.clone()) {
+        tokens.push(clean);
+    }
+}
+
+fn collect_fngg_tokens(
+    value: &Value,
+    tokens: &mut Vec<String>,
+    seen: &mut HashSet<String>,
+    in_id_collection: bool,
+) {
+    match value {
+        Value::String(s) => {
+            let trimmed = s.trim();
+            if trimmed.starts_with("http://") || trimmed.starts_with("https://") || trimmed.contains("fortnite.gg") {
+                if let Some(payload) = extract_fngg_locker_payload(trimmed) {
+                    push_token(payload, tokens, seen);
+                }
+                return;
+            }
+            if in_id_collection || trimmed.contains(':') || fngg_template_prefix_for_bare_id(trimmed).is_some() {
+                push_token(trimmed.to_string(), tokens, seen);
+            } else if trimmed.bytes().all(|b| b.is_ascii_digit()) && !trimmed.is_empty() {
+                push_token(trimmed.to_string(), tokens, seen);
+            }
+        }
+        Value::Number(n) => {
+            if in_id_collection {
+                if let Some(u) = n.as_u64() {
+                    if u > 0 {
+                        push_token(u.to_string(), tokens, seen);
+                    }
+                }
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr {
+                collect_fngg_tokens(item, tokens, seen, in_id_collection);
+            }
+        }
+        Value::Object(map) => {
+            for (key, item) in map {
+                let lower = key.to_ascii_lowercase();
+                let id_key = matches!(
+                    lower.as_str(),
+                    "items"
+                        | "ids"
+                        | "item_ids"
+                        | "itemids"
+                        | "cosmetic_ids"
+                        | "cosmeticids"
+                        | "template_ids"
+                        | "templateids"
+                        | "fngg_ids"
+                        | "fnggids"
+                        | "locker"
+                        | "cosmetics"
+                        | "owned"
+                        | "outfits"
+                        | "backblings"
+                        | "pickaxes"
+                        | "gliders"
+                        | "emotes"
+                        | "wraps"
+                        | "contrails"
+                        | "kicks"
+                );
+                // `templateId` / `id` on an individual item object.
+                if matches!(lower.as_str(), "templateid" | "fngg_id" | "fnggid") {
+                    if let Some(s) = item.as_str() {
+                        push_token(s.to_string(), tokens, seen);
+                    }
+                }
+                collect_fngg_tokens(item, tokens, seen, in_id_collection || id_key);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn tokens_from_locker_url(url: &str) -> Result<Vec<String>, String> {
+    let payload = extract_fngg_locker_payload(url)
+        .ok_or_else(|| "Fortnite.GG locker URL does not contain an items payload.".to_string())?;
+    // 1) URL-safe Base64 + raw DEFLATE (Fortnite.GG's native format).
+    if let Ok(decoded) = decode_fngg_payload(&payload) {
+        return Ok(decoded.item_ids.into_iter().map(|id| id.to_string()).collect());
+    }
+    // 2) Base64 with padding fallback.
+    if let Ok(decoded) = decode_from_fortnite_gg(&format!("{payload}=")) {
+        let mut tokens = Vec::new();
+        for part in decoded.split(',') {
+            let part = part.trim();
+            if !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()) {
+                tokens.push(part.to_string());
+            }
+        }
+        if !tokens.is_empty() {
+            return Ok(tokens);
+        }
+    }
+    // 3) Plain comma-separated numeric list fallback.
+    if payload.contains(',') {
+        let tokens: Vec<String> = payload
+            .split(|c: char| c == ',' || c == ' ')
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+            .map(str::to_string)
+            .collect();
+        if !tokens.is_empty() {
+            return Ok(tokens);
+        }
+    }
+    Err("Could not decode Fortnite.GG locker URL payload.".to_string())
+}
+
+/// Pure parse + normalize step for Module B. Resolves numeric/slug IDs through
+/// `tables` and returns deduplicated MCP template IDs.
+pub fn extract_fngg_template_ids(
+    request: &FnggImportRequest,
+    tables: &FnggLookupTables,
+) -> Result<Vec<String>, String> {
+    let tokens: Vec<String> = match &request.source {
+        FnggImportSource::LockerUrl { url } => tokens_from_locker_url(url)?,
+        FnggImportSource::CosmeticIds { ids } => ids
+            .iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        FnggImportSource::FnggJson { payload } => {
+            let byte_len = serde_json::to_vec(payload)
+                .map_err(|_| "Fortnite.GG JSON payload could not be serialized.".to_string())?
+                .len();
+            if byte_len > FNGG_MAX_IMPORT_BYTES {
+                return Err("Fortnite.GG JSON payload exceeds the 5 MB limit.".to_string());
+            }
+            extract_fngg_tokens_from_json(payload)
+        }
+    };
+    if tokens.is_empty() {
+        return Err("No Fortnite.GG cosmetic IDs or locker payload were found.".to_string());
+    }
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut encoded_payloads: Vec<String> = Vec::new();
+    for token in tokens {
+        // A JSON dump may include an encoded Fortnite.GG URL payload as a token.
+        if !token.contains(':')
+            && !token.bytes().all(|b| b.is_ascii_digit())
+            && fngg_template_prefix_for_bare_id(&token).is_none()
+            && token.len() > 24
+        {
+            if let Ok(decoded) = decode_fngg_payload(&token) {
+                encoded_payloads.extend(decoded.item_ids.into_iter().map(|id| id.to_string()));
+                continue;
+            }
+        }
+        if let Some(template_id) = tables.resolve_token(&token) {
+            if seen.insert(template_id.clone()) {
+                out.push(template_id);
+            }
+        }
+    }
+    for token in encoded_payloads {
+        if let Some(template_id) = tables.resolve_token(&token) {
+            if seen.insert(template_id.clone()) {
+                out.push(template_id);
+            }
+        }
+    }
+    if out.is_empty() {
+        return Err("No Fortnite.GG IDs could be mapped to Project R cosmetics.".to_string());
+    }
+    Ok(out)
+}
+
+/// Apply normalized Fortnite.GG template IDs atomically inside the caller's
+/// `VaultStore::mutate_account` transaction.
+pub fn apply_fngg_import_to_vault<F>(
+    vault: &mut AccountVault,
+    extracted: Vec<String>,
+    req: &FnggImportRequest,
+    mut variants_for: F,
+) -> Result<FnggImportApplyOutcome, String>
+where
+    F: FnMut(&str) -> Vec<VariantSelection>,
+{
+    let mut candidates: Vec<String> = Vec::new();
+    let mut skipped_incompatible_count = 0usize;
+    let mut seen = HashSet::new();
+    for template_id in extracted {
+        let tid = template_id.trim();
+        if tid.is_empty() || !seen.insert(tid.to_string()) {
+            continue;
+        }
+        if !is_template_compatible_with_build(tid, req.target_build.as_deref()) {
+            skipped_incompatible_count += 1;
+            continue;
+        }
+        candidates.push(tid.to_string());
+    }
+
+    let athena = vault
+        .profiles
+        .get_mut("athena")
+        .ok_or_else(|| "athena profile missing".to_string())?;
+
+    let mut cleared = false;
+    if req.overwrite {
+        let before = athena.items.len();
+        athena.items.retain(|key, item| {
+            key.starts_with("CosmeticLocker:")
+                || item.template_id.starts_with("CosmeticLocker:")
+                || key.starts_with("Currency:")
+                || item.template_id.starts_with("Currency:")
+        });
+        cleared = athena.items.len() != before;
+    }
+
+    let mut imported_count = 0usize;
+    let mut duplicate_count = 0usize;
+    let mut category_breakdown: HashMap<String, usize> = HashMap::new();
+    for template_id in candidates {
+        if crate::shop_ai::items_contain_template(&athena.items, &template_id) {
+            duplicate_count += 1;
+            continue;
+        }
+        let variants = if req.grant_variants {
+            variants_for(&template_id)
+        } else {
+            Vec::new()
+        };
+        let attributes = json!({
+            "max_level_bonus": 0,
+            "level": 1,
+            "item_seen": true,
+            "xp": 0,
+            "variants": variants,
+            "favorite": false,
+        });
+        athena.items.insert(
+            Uuid::new_v4().to_string(),
+            McpItem {
+                template_id: template_id.clone(),
+                attributes,
+                quantity: 1,
+            },
+        );
+        imported_count += 1;
+        let category = template_category(&template_id).to_string();
+        *category_breakdown.entry(category).or_insert(0) += 1;
+    }
+
+    if imported_count > 0 || cleared {
+        athena.rvn += 1;
+        athena.command_revision += 1;
+        athena.updated = Utc::now();
+    }
+
+    Ok(FnggImportApplyOutcome {
+        imported_count,
+        duplicate_count,
+        skipped_incompatible_count,
+        profile_revision: athena.rvn as i64,
+        category_breakdown,
+    })
+}
+
+fn encode_fngg_locker_url(vault: &AccountVault, ids: &BTreeSet<u64>) -> Result<String, String> {
+    let stats = founder_account_stats(vault);
+    let mut tokens: Vec<String> = Vec::with_capacity(6 + ids.len());
+    tokens.push(ATHENA_CREATED_MILESTONE_ISO.to_string());
+    tokens.push(format!("vb={}", stats.vbucks_total()));
+    tokens.push(format!("al={}", stats.account_level));
+    tokens.push(format!("lw={}", stats.lifetime_wins));
+    tokens.push(format!("bl={}", stats.book_level));
+    tokens.push(format!("nm={}", sanitize_name_token(&vault.display_name)));
+    let mut previous = 0u64;
+    for (index, id) in ids.iter().enumerate() {
+        let delta = if index == 0 { *id } else { *id - previous };
+        tokens.push(delta.to_string());
+        previous = *id;
+    }
+    let encoded = encode_for_fortnite_gg(&tokens.join(","))?;
+    Ok(format!("{FORTNITE_GG_LOCKER_URL_PREFIX}{encoded}"))
+}
+
+/// Build the Module B export DTO from the player's native Project R `athena`
+/// profile. `allowlist` is optional so offline/local catalogs still export.
+pub fn build_fngg_export_response(
+    vault: &AccountVault,
+    map: &FnggItemMap,
+    allowlist: Option<&HashSet<String>>,
+) -> Result<FnggExportResponse, String> {
+    let mut fngg_ids = BTreeSet::new();
+    let mut item_rows: Vec<Value> = Vec::new();
+    let mut seen_templates = HashSet::new();
+
+    if let Some(athena) = vault.profiles.get(McpProfileId::Athena.as_str()) {
+        for item in athena.items.values() {
+            if !seen_templates.insert(item.template_id.clone()) {
+                continue;
+            }
+            let Some((prefix, bare_raw)) = item.template_id.split_once(':') else {
+                continue;
+            };
+            if prefix == "CosmeticLocker" || is_excluded_fngg_template(&item.template_id) {
+                continue;
+            }
+            let bare = bare_raw.trim().to_ascii_lowercase();
+            if let Some(allow) = allowlist {
+                if !allow.contains(&bare) {
+                    continue;
+                }
+            }
+            let Some(numeric) = lookup_fngg_numeric_id(map, &item.template_id) else {
+                continue;
+            };
+            fngg_ids.insert(numeric);
+            item_rows.push(json!({
+                "template_id": item.template_id,
+                "bare_id": bare_raw,
+                "fngg_id": numeric.to_string(),
+            }));
+        }
+    }
+
+    let ids: Vec<u64> = fngg_ids.into_iter().collect();
+    let ids_strings: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+    let locker_url = encode_fngg_locker_url(vault, &ids.iter().copied().collect())?;
+    let shareable_json = build_fngg_shareable_json(
+        &vault.account_id,
+        &vault.display_name,
+        &locker_url,
+        &ids_strings,
+        &item_rows,
+    );
+    Ok(FnggExportResponse {
+        account_id: vault.account_id.clone(),
+        cosmetic_count: ids_strings.len(),
+        fngg_ids: ids_strings,
+        shareable_json,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1700,5 +2338,167 @@ mod tests {
             decode_from_fortnite_gg(&encoded).unwrap(),
             "2017-09-12T00:00:00.000Z,261"
         );
+    }
+}
+
+
+#[cfg(test)]
+mod connector_tests {
+    use super::*;
+    use project_r_shared::FnggImportSource;
+
+    fn test_vault() -> AccountVault {
+        crate::catalog::build_default_vault(
+            "FnggRouteAccount",
+            "Tester",
+            project_r_shared::ProgressionMode::Progression,
+            13_500,
+            3,
+        )
+    }
+
+    fn add_item(vault: &mut AccountVault, template_id: &str) {
+        let athena = vault.profiles.get_mut("athena").unwrap();
+        athena.items.insert(
+            uuid::Uuid::new_v4().to_string(),
+            McpItem {
+                template_id: template_id.to_string(),
+                attributes: json!({"item_seen": true}),
+                quantity: 1,
+            },
+        );
+    }
+
+    fn tables() -> FnggLookupTables {
+        let mut tables = FnggLookupTables::from_item_map_and_manifest(&bundled_items_map(), &[]);
+        tables.slugs.insert(
+            "renegaderaider".to_string(),
+            "AthenaCharacter:cid_028_athena_commando_f".to_string(),
+        );
+        tables
+    }
+
+    #[test]
+    fn parses_locker_url_json_and_numeric_ids() {
+        let mut vault = test_vault();
+        add_item(&mut vault, "AthenaCharacter:CID_694_Athena_Commando_M_CatBurglar");
+        add_item(&mut vault, "AthenaDance:EID_TakeTheL");
+        let exported = build_fngg_export_response(&vault, &bundled_items_map(), None).unwrap();
+        assert_eq!(exported.cosmetic_count, 2);
+        assert!(exported.fngg_ids.contains(&"261".to_string()));
+        assert!(exported.fngg_ids.contains(&"4032".to_string()));
+        let url = exported.shareable_json["url"].as_str().unwrap().to_string();
+        assert!(url.starts_with(FORTNITE_GG_LOCKER_URL_PREFIX));
+
+        let req = FnggImportRequest {
+            source: FnggImportSource::LockerUrl { url: url.clone() },
+            overwrite: false,
+            target_build: Some("14.60".to_string()),
+            grant_variants: false,
+        };
+        let ids = extract_fngg_template_ids(&req, &tables()).unwrap();
+        assert!(ids.iter().any(|id| id.eq_ignore_ascii_case("AthenaCharacter:cid_694_athena_commando_m_catburglar")));
+        assert!(ids.iter().any(|id| id.eq_ignore_ascii_case("AthenaDance:eid_takethel")));
+
+        // JSON dump with mixed numeric IDs, direct template ID, and slug.
+        let json_req = FnggImportRequest {
+            source: FnggImportSource::FnggJson {
+                payload: json!({
+                    "items": [261, "CID_028_Athena_Commando_F"],
+                    "outfits": ["renegaderaider"],
+                    "templateIds": ["AthenaBackpack:BID_004_BlackKnight"]
+                }),
+            },
+            overwrite: false,
+            target_build: None,
+            grant_variants: true,
+        };
+        let from_json = extract_fngg_template_ids(&json_req, &tables()).unwrap();
+        assert!(from_json
+            .iter()
+            .any(|id| id.eq_ignore_ascii_case("AthenaCharacter:cid_028_athena_commando_f")));
+        assert!(from_json.iter().any(|id| id == "AthenaBackpack:BID_004_BlackKnight"));
+        assert!(from_json.iter().any(|id| id.contains("catburglar")));
+        assert!(from_json.iter().any(|id| id.contains("cid_028_athena_commando_f")));
+    }
+
+    #[test]
+    fn export_import_round_trip_and_build_filtering() {
+        let mut source = test_vault();
+        add_item(&mut source, "AthenaCharacter:CID_028_Athena_Commando_F");
+        add_item(&mut source, "AthenaDance:EID_TakeTheL");
+        add_item(&mut source, "CosmeticLocker:CosmeticLocker_Athena");
+        source
+            .profiles
+            .get_mut("athena")
+            .unwrap()
+            .items
+            .insert(
+                "CosmeticLocker:cosmeticlocker_athena".to_string(),
+                McpItem {
+                    template_id: "CosmeticLocker:cosmeticlocker_athena".to_string(),
+                    attributes: json!({}),
+                    quantity: 1,
+                },
+            );
+        let exported = build_fngg_export_response(&source, &bundled_items_map(), None).unwrap();
+        assert_eq!(exported.cosmetic_count, 2);
+        let url = exported.shareable_json["url"].as_str().unwrap();
+
+        let mut target = test_vault();
+        let req = FnggImportRequest {
+            source: FnggImportSource::LockerUrl { url: url.to_string() },
+            overwrite: true,
+            target_build: Some("14.60".to_string()),
+            grant_variants: false,
+        };
+        let ids = extract_fngg_template_ids(&req, &tables()).unwrap();
+        let outcome = apply_fngg_import_to_vault(&mut target, ids, &req, |_| Vec::new()).unwrap();
+        assert_eq!(outcome.imported_count, 2);
+        let athena = &target.profiles["athena"];
+        assert!(athena.items.contains_key("CosmeticLocker:cosmeticlocker_athena"));
+        assert!(crate::shop_ai::items_contain_template(
+            &athena.items,
+            "AthenaCharacter:cid_028_athena_commando_f"
+        ));
+        assert!(crate::shop_ai::items_contain_template(
+            &athena.items,
+            "AthenaDance:eid_takethel"
+        ));
+
+        // Build filtering skips Kicks below 28.00.
+        let mut filtered = test_vault();
+        let filter_req = FnggImportRequest {
+            source: FnggImportSource::CosmeticIds {
+                ids: vec![
+                    "CID_028_Athena_Commando_F".to_string(),
+                    "Shoes_AtlasBrightAttire".to_string(),
+                ],
+            },
+            overwrite: false,
+            target_build: Some("14.60".to_string()),
+            grant_variants: false,
+        };
+        let filter_ids = extract_fngg_template_ids(&filter_req, &tables()).unwrap();
+        let outcome = apply_fngg_import_to_vault(&mut filtered, filter_ids, &filter_req, |_| Vec::new()).unwrap();
+        assert_eq!(outcome.imported_count, 1);
+        assert_eq!(outcome.skipped_incompatible_count, 1);
+        assert!(!crate::shop_ai::items_contain_template(
+            &filtered.profiles["athena"].items,
+            "AthenaShoe:Shoes_AtlasBrightAttire"
+        ));
+    }
+
+    #[test]
+    fn slug_and_fortnite_api_mapping_work_offline() {
+        let mut tables = FnggLookupTables::from_item_map_and_manifest(&bundled_items_map(), &[]);
+        tables.merge_fortnite_api_cosmetics(&json!({
+            "data": [{"id": "CID_694_Athena_Commando_M_CatBurglar", "name": "Midas"}]
+        }));
+        assert_eq!(
+            tables.resolve_token("midas").as_deref(),
+            Some("AthenaCharacter:CID_694_Athena_Commando_M_CatBurglar")
+        );
+        assert_eq!(tables.resolve_token("261").as_deref(), Some("AthenaCharacter:cid_694_athena_commando_m_catburglar"));
     }
 }
