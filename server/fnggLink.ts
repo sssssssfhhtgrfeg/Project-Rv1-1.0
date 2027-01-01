@@ -376,7 +376,9 @@ export async function buildFnggLinkForAccount(requestedAccountId: string): Promi
   // built-in emote back to the export.
   for (const emoteId of Object.keys(BUILT_IN_EMOTE_OWNERS)) {
     const meta = index.itemsById[emoteId] || index.itemsById[emoteId.toLowerCase()];
-    if (meta?.templateId) consider(meta.templateId, false);
+    if (!meta?.templateId) continue;
+    if (!isFortniteGgExportableCosmetic(meta) || isFnggUnreleasedItemId(meta.id)) continue;
+    consider(meta.templateId, false);
   }
 
   const itemCount = exportedIds.size;
