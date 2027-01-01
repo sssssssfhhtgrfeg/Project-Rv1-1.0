@@ -5,6 +5,7 @@
 #include "src/creative/CreativeVolumeManager.hpp"
 #include "src/portal/CreatorPreferences.hpp"
 #include "infinite_royale.hpp"
+#include "arena_1v1.hpp"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <winhttp.h>
@@ -37,6 +38,7 @@ std::atomic<bool> g_auto_fill{false};
 std::atomic<bool> g_loadout_applied{false};
 std::atomic<bool> g_world_initialized{false};
 std::atomic<bool> g_match_ended_posted{false};
+std::atomic<uint32_t> g_arena_eliminations{0};
 
 std::mutex g_cfg_mtx;
 std::string g_playlist_id = "Playlist_DefaultSolo";
@@ -685,6 +687,8 @@ void GameModeManager::TriggerMatchEnd(bool victory, uint32_t eliminations, bool 
 void GameModeManager::PerformPostMatchCleanup() {
     BotManager::Instance().ClearAll();
     StwManager::Instance().Reset();
+    Arena1v1Manager::Instance().Reset();
+    g_arena_eliminations.store(0);
     ProjectR::Creative::CreativeMinigameController::Instance().Reset();
     ProjectR::Creative::CreativeDeviceEngine::Instance().Reset();
     ProjectR::Creative::CreativePhoneHandler::Instance().Reset();
@@ -732,6 +736,8 @@ void GameModeManager::TickLoop() {
                     TriggerMatchEnd(true, 1, true);
                 } else if (cmd.rfind("MATCH_END_LOSS", 0) == 0) {
                     TriggerMatchEnd(false, 0, false);
+                } else if (cmd.rfind("ARENA_ELIM", 0) == 0) {
+                    (void)g_arena_eliminations.fetch_add(1);
                 } else if (cmd.rfind("CHAT ", 0) == 0 || cmd.rfind("CMD ", 0) == 0) {
                     const size_t space = cmd.find(' ');
                     const std::string line = (space != std::string::npos) ? cmd.substr(space + 1) : "";
@@ -757,7 +763,9 @@ void GameModeManager::TickLoop() {
                            << ";BOTS=" << BotManager::Instance().ActiveBotCount()
                            << ";SURVIVORS=" << StwManager::Instance().ActiveSurvivorCount()
                            << ";LOOT=" << StwManager::Instance().ActiveLootCount()
-                           << ";INFINITE=" << (InfiniteRoyaleManager::Instance().IsInfinite() ? 1 : 0);
+                           << ";INFINITE=" << (InfiniteRoyaleManager::Instance().IsInfinite() ? 1 : 0)
+                           << ";ARENA=" << (Arena1v1Manager::Instance().IsActive() ? 1 : 0)
+                           << ";ARENA_RESETS=" << Arena1v1Manager::Instance().ResetCount();
                     const std::string s = status.str();
                     sendto(g_udp_socket, s.c_str(), static_cast<int>(s.size()), 0,
                            reinterpret_cast<sockaddr*>(&sender), sender_len);
@@ -774,6 +782,12 @@ void GameModeManager::TickLoop() {
             (void)InfiniteRoyaleManager::Instance().RefreshState();
             (void)InfiniteRoyaleManager::Instance().ApplyInfiniteState(ref.Capabilities());
         }
+
+        // 1v1 arena auto-reset: settings file is written by the backend lobby API.
+        if ((tick % 30ULL) == 1ULL) {
+            (void)Arena1v1Manager::Instance().RefreshSettings();
+        }
+        (void)Arena1v1Manager::Instance().Tick(dt, g_arena_eliminations.load());
 
         // Ensure possession + McpLoadoutApplier completes before Warmup ends.
         if (!g_loadout_applied.load() && (tick % 30 == 1)) {

@@ -1181,6 +1181,40 @@ export function isFortniteGgExportableCosmetic(meta: CosmeticMetadata): boolean 
  * Rejects unreleased flags, PH placeholders, the swept unreleased list and
  * TBD / placeholder / coming-soon names.
  */
+const UNRELEASED_NAME_WORDS = new Set([
+  'tbd',
+  'tba',
+  'placeholder',
+  'unreleased',
+  'wip',
+  'proto',
+  'dummy',
+  'dev',
+  'debug',
+  'test',
+  'testing',
+  'npc',
+  'scrapped',
+  'unfinished',
+]);
+
+/**
+ * True when a name/id looks like an unreleased, TBD, placeholder or dev-only
+ * cosmetic. Used to keep those items out of every locker and vault surface.
+ */
+export function hasUnreleasedNameToken(...values: Array<string | null | undefined>): boolean {
+  for (const raw of values) {
+    const text = String(raw || '').trim().toLowerCase();
+    if (!text) continue;
+    if (/(^|[^a-z])(tbd|tba|placeholder|unreleased|coming soon|scrapped|do not ship)([^a-z]|$)/.test(text)) {
+      return true;
+    }
+    const words = text.split(/[^a-z0-9]+/).filter(Boolean);
+    if (words.some((word) => UNRELEASED_NAME_WORDS.has(word))) return true;
+  }
+  return false;
+}
+
 export function isOfficialReleasedCosmetic(
   meta: Pick<CosmeticMetadata, 'id' | 'name' | 'isReleased' | 'backendType' | 'rarity'>,
   unreleasedIds: Set<string> = getUnreleasedItemIds(),
@@ -1190,6 +1224,7 @@ export function isOfficialReleasedCosmetic(
   const name = (meta.name || '').trim().toLowerCase();
   if (!idLower || !name) return false;
   if (isPhPlaceholderEntry(meta)) return false;
+  if (hasUnreleasedNameToken(meta.id, meta.name)) return false;
   if (unreleasedIds.has(idLower)) return false;
   if (/(^|[^a-z])(tbd|tba|placeholder|unreleased|coming soon)([^a-z]|$)/.test(name)) {
     return false;
@@ -2216,7 +2251,12 @@ export function buildVaultAthenaProfile(
 
   const insertCosmetic = (meta: CosmeticMetadata) => {
     const key = meta.id.toLowerCase();
-    if (isPhPlaceholderEntry(meta) || unreleasedIds.has(key)) {
+    if (
+      !meta.isReleased ||
+      isPhPlaceholderEntry(meta) ||
+      unreleasedIds.has(key) ||
+      hasUnreleasedNameToken(meta.id, meta.name)
+    ) {
       unreleasedExcluded += 1;
       return;
     }
@@ -2345,20 +2385,26 @@ export function buildVaultAthenaProfile(
     }
   }
   if (!items['CosmeticLocker:cosmeticlocker_athena']) {
-    const equippedDance = isBuiltInEmoteId(vault.equipped.emote) ? '' : vault.equipped.emote || '';
+    const safeEquippedId = (raw: string | undefined): string => {
+      const value = String(raw || '').trim();
+      if (!value) return '';
+      const meta = lookupCosmetic(index, value);
+      return isOfficialReleasedCosmetic(meta, unreleasedIds) ? value : '';
+    };
+    const equippedDance = isBuiltInEmoteId(vault.equipped.emote) ? '' : safeEquippedId(vault.equipped.emote);
     items['CosmeticLocker:cosmeticlocker_athena'] = {
       templateId: 'CosmeticLocker:cosmeticlocker_athena',
       attributes: {
         locker_name: 'Loadout 1',
         locker_slots_data: {
           slots: {
-            Character: { items: [vault.equipped.character || ''], activeVariants: [] },
-            Backpack: { items: [vault.equipped.backpack || ''], activeVariants: [] },
-            Pickaxe: { items: [vault.equipped.pickaxe || ''], activeVariants: [] },
-            Glider: { items: [vault.equipped.glider || ''], activeVariants: [] },
+            Character: { items: [safeEquippedId(vault.equipped.character)], activeVariants: [] },
+            Backpack: { items: [safeEquippedId(vault.equipped.backpack)], activeVariants: [] },
+            Pickaxe: { items: [safeEquippedId(vault.equipped.pickaxe)], activeVariants: [] },
+            Glider: { items: [safeEquippedId(vault.equipped.glider)], activeVariants: [] },
             SkyDiveContrail: { items: [''], activeVariants: [] },
             Dance: { items: [equippedDance, '', '', '', '', ''], activeVariants: [] },
-            ItemWrap: { items: [vault.equipped.wrap || '', '', '', '', '', '', ''], activeVariants: [] },
+            ItemWrap: { items: [safeEquippedId(vault.equipped.wrap), '', '', '', '', '', '', ''], activeVariants: [] },
             MusicPack: { items: [''], activeVariants: [] },
             LoadingScreen: { items: [''], activeVariants: [] },
           },
@@ -2603,13 +2649,13 @@ function importFromAccountVault(index: CompactMetaIndex): {
   const vault = getVault();
   const warnings: string[] = [];
   let unreleasedExcluded = 0;
+  const unreleasedIds = getUnreleasedItemIds();
 
   // In Unlock All mode, own EVERY released cosmetic from OT1 through Current Season (excluding unreleased)
   if (vault.progressionMode === 'unlock_all') {
     const allIndexed = Object.values(index.itemsById);
     if (allIndexed.length > 100) {
       const lockerKeys = getMyLockerItemKeys();
-      const unreleasedIds = getUnreleasedItemIds();
       const seen = new Set<string>();
       const entries: ResolvedLockerEntry[] = [];
       for (const meta of allIndexed) {
@@ -2666,7 +2712,7 @@ function importFromAccountVault(index: CompactMetaIndex): {
   const seen = new Set<string>();
   for (const item of vault.grantedItems) {
     const meta = lookupCosmetic(index, item.templateId, item);
-    if (!meta.isReleased) {
+    if (!isOfficialReleasedCosmetic(meta, unreleasedIds)) {
       unreleasedExcluded += 1;
       continue;
     }
@@ -2681,7 +2727,7 @@ function importFromAccountVault(index: CompactMetaIndex): {
   }
   for (const tid of linkedActive?.epicSyncedTemplateIds || []) {
     const meta = lookupCosmetic(index, tid);
-    if (!meta.isReleased) {
+    if (!isOfficialReleasedCosmetic(meta, unreleasedIds)) {
       unreleasedExcluded += 1;
       continue;
     }
@@ -4513,8 +4559,13 @@ export async function queryCosmeticCatalog(opts: CatalogQueryOptions = {}): Prom
   const limit = Math.max(1, Math.min(120, Number(opts.limit) || 48));
   const requestedPage = Math.max(1, Number(opts.page) || 1);
 
+  const unreleasedIds = getUnreleasedItemIds();
   const released = Object.values(index.itemsById || {}).filter(
-    (m) => m.isReleased && !isPhPlaceholderEntry(m),
+    (m) =>
+      m.isReleased &&
+      !isPhPlaceholderEntry(m) &&
+      !unreleasedIds.has(m.id.toLowerCase()) &&
+      !hasUnreleasedNameToken(m.id, m.name),
   );
 
   const filtered = released.filter((m) => {

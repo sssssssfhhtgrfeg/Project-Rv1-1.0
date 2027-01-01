@@ -687,8 +687,39 @@ export function findOwnedVaultItem(vault: PortalVaultState, templateId: string):
   return vault.grantedItems.find((existing) => isTemplateIdMatch(existing.templateId, templateId));
 }
 
+const UNRELEASED_VAULT_WORDS = new Set([
+  'tbd',
+  'tba',
+  'placeholder',
+  'unreleased',
+  'wip',
+  'proto',
+  'dummy',
+  'dev',
+  'debug',
+  'test',
+  'testing',
+  'npc',
+  'scrapped',
+]);
+
+/** True when a template id or name looks unreleased / TBD / placeholder / dev-only. */
+export function looksUnreleasedTemplate(templateId: string, name?: string): boolean {
+  for (const raw of [templateId, name]) {
+    const text = String(raw || '').trim().toLowerCase();
+    if (!text) continue;
+    if (/(^|[^a-z])(tbd|tba|placeholder|unreleased|coming soon|scrapped|do not ship)([^a-z]|$)/.test(text)) {
+      return true;
+    }
+    const words = text.split(/[^a-z0-9]+/).filter(Boolean);
+    if (words.some((word) => UNRELEASED_VAULT_WORDS.has(word))) return true;
+  }
+  return false;
+}
+
 export function isVaultItemOwned(vault: PortalVaultState, templateId: string): boolean {
   if (!templateId.trim()) return false;
+  if (looksUnreleasedTemplate(templateId)) return false;
   if (findOwnedVaultItem(vault, templateId)) return true;
   if (vault.progressionMode === 'unlock_all') {
     const lockerKeys = getMyLockerItemKeys();
@@ -1084,7 +1115,8 @@ export function grantVaultItem(
     name: candidateName,
     categoryHint: 'br',
   });
-  if (purgeCheck.purged) {
+  const unreleasedLike = looksUnreleasedTemplate(cleanId, candidateName);
+  if (purgeCheck.purged || unreleasedLike) {
     const fallbackItem: LockerItem = {
       templateId: cleanId,
       name: candidateName,
@@ -1095,7 +1127,7 @@ export function grantVaultItem(
     };
     return {
       ok: false,
-      error: `Blocked purged/unreleased item ${cleanId} (${purgeCheck.reason}).`,
+      error: `Blocked purged/unreleased item ${cleanId} (${purgeCheck.purged ? purgeCheck.reason : 'unreleased, TBD or placeholder item'}). Only officially released cosmetics can be granted.`,
       vault: getVault(),
       item: fallbackItem,
     };
@@ -1188,7 +1220,9 @@ export function equipVaultItem(
       categoryHint: 'br',
     }).purged;
   const isBuiltInDance = slot === 'emote' && isBuiltInEmoteId(clean);
-  const finalId = isPurged || isBuiltInDance ? getSafeFallbackForSlot(slot) : clean;
+  const isUnreleasedLike =
+    slot !== 'sprite' && Boolean(clean) && looksUnreleasedTemplate(clean, prettifyTemplateName(clean));
+  const finalId = isPurged || isUnreleasedLike || isBuiltInDance ? getSafeFallbackForSlot(slot) : clean;
   return updateVault((v) => {
     v.equipped[slot] = finalId;
   }, actor);

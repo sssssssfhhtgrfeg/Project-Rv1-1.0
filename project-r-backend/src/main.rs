@@ -6,6 +6,7 @@ mod unreleased_sync;
 mod db;
 mod fngg;
 mod legacy_importer;
+mod lobby;
 mod lobby_bot;
 mod locker_checker;
 mod mcp;
@@ -14,6 +15,7 @@ mod portal_sync;
 mod security;
 mod services;
 mod shop_ai;
+mod shop_snapshot;
 mod stw;
 mod stw_catalog_filter;
 mod xmpp;
@@ -712,18 +714,113 @@ fn enrich_shop_catalog_json(
     payload
 }
 
+/// Return the active shop offers: today's imported snapshot when present,
+/// otherwise the deterministic daily auto-rotation from the local released catalog.
+async fn get_active_shop_offers(
+    state: &AppState,
+    _vault: &AccountVault,
+) -> (Vec<shop_snapshot::SnapshotOffer>, String, String) {
+    let today = shop_snapshot::snapshot_day(Utc::now());
+    if let Ok(Some(raw)) = state.store.get_meta(shop_snapshot::SHOP_SNAPSHOT_META_KEY) {
+        if let Some(stored) = shop_snapshot::parse_stored_snapshot(&raw) {
+            if stored.day == today && !stored.offers.is_empty() {
+                let rotation_id = format!("{}_{}", stored.source, today.replace('-', ""));
+                return (stored.offers, stored.source, rotation_id);
+            }
+        }
+    }
+    let offers = shop_snapshot::build_daily_snapshot(&today);
+    let _ = state.store.set_meta(
+        shop_snapshot::SHOP_SNAPSHOT_META_KEY,
+        &shop_snapshot::snapshot_to_json(&today, "daily_auto", &offers).to_string(),
+    );
+    let rotation_id = format!("daily_{}", today.replace('-', ""));
+    (offers, "daily_auto".to_string(), rotation_id)
+}
+
+fn merge_live_storefront(payload: &mut serde_json::Value, live: &serde_json::Value) {
+    if let (Some(map), Some(live_map)) = (payload.as_object_mut(), live.as_object()) {
+        for key in [
+            "refreshIntervalHrs",
+            "dailyPurchaseHrs",
+            "expiration",
+            "rotationId",
+            "generatedAt",
+            "source",
+            "storefronts",
+        ] {
+            if let Some(value) = live_map.get(key) {
+                map.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+}
+
 async fn storefront_catalog(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
-    match get_or_refresh_shop(&state, &vault).await {
-        Ok(catalog) => (
-            StatusCode::OK,
-            Json(enrich_shop_catalog_json(&catalog, &vault, &state.asset_resolver)),
-        ),
-        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    let catalog = match get_or_refresh_shop(&state, &vault).await {
+        Ok(c) => c,
+        Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    let mut payload = enrich_shop_catalog_json(&catalog, &vault, &state.asset_resolver);
+    let (offers, source, rotation_id) = get_active_shop_offers(&state, &vault).await;
+    let live = shop_snapshot::build_live_storefront(&offers, &vault, &rotation_id, &source);
+    merge_live_storefront(&mut payload, &live);
+    (StatusCode::OK, Json(payload))
+}
+
+async fn shop_snapshot_get(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
+        Ok(v) => v,
+        Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    let (offers, source, rotation_id) = get_active_shop_offers(&state, &vault).await;
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "rotationId": rotation_id,
+            "source": source,
+            "day": shop_snapshot::snapshot_day(Utc::now()),
+            "summary": shop_snapshot::snapshot_counts(&offers),
+            "offers": offers,
+        })),
+    )
+}
+
+async fn import_shop_snapshot(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err;
     }
+    let offers = match shop_snapshot::parse_catalog_snapshot(&body) {
+        Ok(o) => o,
+        Err(e) => return api_error(StatusCode::BAD_REQUEST, e),
+    };
+    let day = shop_snapshot::snapshot_day(Utc::now());
+    let stored = shop_snapshot::snapshot_to_json(&day, "import", &offers);
+    if let Err(e) = state
+        .store
+        .set_meta(shop_snapshot::SHOP_SNAPSHOT_META_KEY, &stored.to_string())
+    {
+        return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "day": day,
+            "rotationId": format!("import_{}", day.replace('-', "")),
+            "source": "import",
+            "summary": shop_snapshot::snapshot_counts(&offers),
+        })),
+    )
 }
 
 async fn rotate_shop_now(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -735,10 +832,16 @@ async fn rotate_shop_now(State(state): State<Arc<AppState>>) -> impl IntoRespons
     if let Err(e) = state.store.save_shop_catalog(&fresh) {
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
-    (
-        StatusCode::OK,
-        Json(enrich_shop_catalog_json(&fresh, &vault, &state.asset_resolver)),
-    )
+    let today = shop_snapshot::snapshot_day(Utc::now());
+    let offers = shop_snapshot::build_daily_snapshot(&today);
+    let _ = state.store.set_meta(
+        shop_snapshot::SHOP_SNAPSHOT_META_KEY,
+        &shop_snapshot::snapshot_to_json(&today, "daily_auto", &offers).to_string(),
+    );
+    let mut payload = enrich_shop_catalog_json(&fresh, &vault, &state.asset_resolver);
+    let live = shop_snapshot::build_live_storefront(&offers, &vault, &format!("daily_{}", today.replace('-', "")), "daily_auto");
+    merge_live_storefront(&mut payload, &live);
+    (StatusCode::OK, Json(payload))
 }
 
 fn mcp_profile_response(
@@ -835,9 +938,19 @@ async fn mcp_client_command(
                 Ok(c) => c,
                 Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
             };
+            let (snapshot_offers, _, _) = get_active_shop_offers(&state, &current_vault).await;
             let mut receipt = None;
             let updated = state.store.mutate_account(&account_id, |vault| {
-                let r = shop_ai::execute_purchase(vault, &catalog, &req)?;
+                let r = match shop_ai::execute_purchase(vault, &catalog, &req) {
+                    Ok(r) => Ok(r),
+                    Err(e) if e.starts_with("Offer not found") => shop_snapshot::purchase_from_offers(
+                        vault,
+                        &snapshot_offers,
+                        &req.offer_id,
+                        req.expected_total_price,
+                    ),
+                    Err(e) => Err(e),
+                }?;
                 receipt = Some(r);
                 Ok(())
             });
@@ -1523,7 +1636,84 @@ async fn mcp_client_command(
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
             }
         }
-        // Standard read/quest profile operations (ClaimMfaEnabled, ClientQuestLogin, QueryProfile, UpdateQuestClientObjectives, ClaimQuestReward, etc.)
+        "ClaimCollectedRewards" => {
+            let mut claimed = serde_json::Value::Null;
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                lobby::ensure_lobby_state(vault);
+                claimed = lobby::claim_collected_rewards(vault)?;
+                Ok(())
+            });
+            match updated {
+                Ok(vault) => {
+                    broadcast_profile_updates(
+                        &state,
+                        &account_id,
+                        &vault,
+                        &["athena", "common_core"],
+                        "ClaimCollectedRewards",
+                    );
+                    mcp_profile_response(
+                        &vault,
+                        parsed_profile,
+                        vec![json!({ "type": "ClaimCollectedRewards", "rewards": claimed })],
+                    )
+                }
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
+        "ClaimQuestReward" => {
+            let quest_id = payload
+                .get("questId")
+                .or_else(|| payload.get("quest_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if quest_id.is_empty() {
+                return api_error(StatusCode::BAD_REQUEST, "questId is required.");
+            }
+            let mut claimed = serde_json::Value::Null;
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                lobby::ensure_lobby_state(vault);
+                claimed = lobby::claim_quest_reward(vault, &quest_id)?;
+                Ok(())
+            });
+            match updated {
+                Ok(vault) => {
+                    broadcast_profile_updates(
+                        &state,
+                        &account_id,
+                        &vault,
+                        &["athena", "common_core"],
+                        "ClaimQuestReward",
+                    );
+                    mcp_profile_response(
+                        &vault,
+                        parsed_profile,
+                        vec![json!({ "type": "ClaimQuestReward", "reward": claimed })],
+                    )
+                }
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
+        "ClientQuestLogin" | "AthenaClientQuestLogin" => {
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                lobby::ensure_lobby_state(vault);
+                Ok(())
+            });
+            match updated {
+                Ok(vault) => {
+                    let quests = lobby::client_quest_login(&vault);
+                    mcp_profile_response(
+                        &vault,
+                        parsed_profile,
+                        vec![json!({ "type": "ClientQuestLogin", "quests": quests })],
+                    )
+                }
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
+        // Standard read/quest profile operations (ClaimMfaEnabled, QueryProfile, UpdateQuestClientObjectives, etc.)
         _ => {
             let vault = match state.store.get_or_create_account(&account_id, "mcarmiela") {
                 Ok(v) => v,
@@ -1884,11 +2074,34 @@ async fn match_reward(
     }
 
     let mut reward_res = None;
+    let mut pass_result: Option<serde_json::Value> = None;
+    let mut sprite_result: Option<serde_json::Value> = None;
     let updated = state.store.mutate_account(&account_id, |vault| {
         if is_public_online_mode(&state) {
             security::isolation::ensure_online_progression_allowed(vault)?;
         }
         reward_res = Some(shop_ai::apply_match_reward(&state.config, vault, &req));
+        let xp_gain = req.xp_earned.unwrap_or_else(|| {
+            u64::from(req.eliminations) * 500
+                + if req.victory_royale { 5000 } else { 1000 }
+                + if req.stw_mission_completed { 4000 } else { 0 }
+        });
+        pass_result = Some(lobby::apply_match_xp(vault, &playlist_id_raw, xp_gain));
+        if playlist_id_raw.to_ascii_lowercase().contains("infinite") {
+            sprite_result = Some(lobby::record_infinite_eliminations(vault, req.eliminations));
+        }
+        if !match_id.is_empty() {
+            let _ = lobby::record_replay(
+                vault,
+                &json!({
+                    "match_id": match_id,
+                    "playlist_id": if playlist_id_raw.is_empty() { "Playlist_DefaultSolo" } else { playlist_id_raw.as_str() },
+                    "outcome": if req.victory_royale { "victory" } else { "completed" },
+                    "eliminations": req.eliminations,
+                    "duration_seconds": req.creative_minutes.saturating_mul(60),
+                }),
+            );
+        }
         // Winning a Battle Royale (Infinite Royale) makes the player an Infinite.
         let playlist_lower = playlist_id_raw.to_ascii_lowercase();
         let infinite_eligibility = req.victory_royale
@@ -1976,6 +2189,12 @@ async fn match_reward(
                 obj.insert("gold_bars_delta".to_string(), json!(gold_bars_delta));
                 obj.insert("crown_win_awarded".to_string(), json!(crown_win && req.victory_royale));
                 obj.insert("msk_mythic_cache".to_string(), json!(msk_mythic_cache));
+                if let Some(passes) = &pass_result {
+                    obj.insert("passes".to_string(), passes["passes"].clone());
+                }
+                if let Some(sprite) = &sprite_result {
+                    obj.insert("spritedeck".to_string(), sprite.clone());
+                }
                 obj.insert(
                     "infinite".to_string(),
                     json!({
@@ -4215,6 +4434,16 @@ async fn gameplay_progress(
     let gold_delta = body.get("gold_bars_delta").and_then(|v| v.as_i64()).unwrap_or(0);
     let quest_id = body.get("quest_id").and_then(|v| v.as_str()).unwrap_or("");
     let increment = body.get("increment").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    let pass_xp = body.get("pass_xp").and_then(|v| v.as_u64()).unwrap_or(0);
+    let playlist_id = body
+        .get("playlist_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Playlist_DefaultSolo")
+        .to_string();
+    let sprite_id = body.get("sprite_id").and_then(|v| v.as_str()).map(str::to_string);
+    let sprite_variant = body.get("variant").and_then(|v| v.as_str()).map(str::to_string);
+    let mut pass_summary: Option<serde_json::Value> = None;
+    let mut sprite_summary: Option<serde_json::Value> = None;
     if is_public_online_mode(&state) {
         if let Ok(existing) = state.store.get_or_create_account(account_id, "mcarmiela") {
             if let Err(msg) = security::isolation::ensure_online_progression_allowed(&existing) {
@@ -4226,6 +4455,7 @@ async fn gameplay_progress(
         if is_public_online_mode(&state) {
             security::isolation::ensure_online_progression_allowed(vault)?;
         }
+        lobby::ensure_lobby_state(vault);
         if let Some(athena) = vault.profiles.get_mut("athena") {
             if let Some(attrs) = athena.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
                 let current_gold = attrs.get("gold_bars").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -4241,10 +4471,22 @@ async fn gameplay_progress(
                     q.current = (q.current + increment).min(q.target);
                     if q.current >= q.target {
                         q.completed = true;
-                        vault.vbucks += q.vbucks_reward;
+                        if !q.claimed {
+                            q.claimed = true;
+                            vault.vbucks = (vault.vbucks + q.vbucks_reward).clamp(0, 250_000);
+                        }
                     }
                 }
             }
+        }
+        if pass_xp > 0 {
+            pass_summary = Some(lobby::apply_match_xp(vault, &playlist_id, pass_xp));
+        }
+        if let Some(sid) = &sprite_id {
+            sprite_summary = Some(match lobby::discover_sprite(vault, sid, sprite_variant.as_deref()) {
+                Ok(v) => v,
+                Err(e) => json!({ "error": e }),
+            });
         }
         Ok(())
     });
@@ -4261,7 +4503,23 @@ async fn gameplay_progress(
                 account_id,
                 "GameplayProgress",
             ));
-            (StatusCode::OK, Json(json!({ "ok": true, "goldBars": gold, "vbucks": vault.vbucks })))
+            let mut payload = json!({
+                "ok": true,
+                "goldBars": gold,
+                "vbucks": vault.vbucks,
+                "passes": lobby::passes_payload(&vault).get("passes").cloned().unwrap_or(json!([])),
+                "spritedeck": lobby::spritedeck_payload(&vault),
+                "quests": lobby::quests_payload(&vault).get("quests").cloned().unwrap_or(json!([])),
+            });
+            if let Some(map) = payload.as_object_mut() {
+                if let Some(p) = &pass_summary {
+                    map.insert("passXp".to_string(), p.clone());
+                }
+                if let Some(s) = &sprite_summary {
+                    map.insert("sprite".to_string(), s.clone());
+                }
+            }
+            (StatusCode::OK, Json(payload))
         }
         Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
@@ -4810,30 +5068,52 @@ async fn creative_links_favorites(
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
     let islands = state.store.list_creative_islands(&account_id).unwrap_or_default();
-    let results: Vec<serde_json::Value> = islands
-        .into_iter()
-        .filter(|s| !s.deleted)
-        .map(|s| {
-            json!({
-                "linkCode": s.island_code,
-                "isFavorite": false,
-                "sortDate": s.updated_at
-            })
-        })
-        .collect();
-    Json(json!({ "results": results, "hasMore": false }))
+    let vault = state.store.get_or_create_account(&account_id, "mcarmiela").ok();
+    let favorites: Vec<String> = vault
+        .as_ref()
+        .map(|v| v.lobby.favorites.clone())
+        .unwrap_or_default();
+    let mut results: Vec<serde_json::Value> = Vec::new();
+    for s in islands.into_iter().filter(|s| !s.deleted) {
+        let is_favorite = favorites
+            .iter()
+            .any(|f| f.eq_ignore_ascii_case(&s.island_code));
+        results.push(json!({
+            "linkCode": s.island_code,
+            "isFavorite": is_favorite,
+            "sortDate": s.updated_at
+        }));
+    }
+    for fav in &favorites {
+        if !results
+            .iter()
+            .any(|r| r["linkCode"].as_str().is_some_and(|c| c.eq_ignore_ascii_case(fav)))
+        {
+            results.push(json!({
+                "linkCode": fav,
+                "isFavorite": true,
+                "sortDate": Utc::now()
+            }));
+        }
+    }
+    Json(json!({ "results": results, "hasMore": false, "favorites": favorites }))
 }
 
-async fn discovery_surface(
-    Path(account_id): Path<String>,
+async fn discovery_surface_impl(
+    state: Arc<AppState>,
+    account_id: String,
     headers: HeaderMap,
-    State(state): State<Arc<AppState>>,
-) -> impl IntoResponse {
+) -> (StatusCode, Json<serde_json::Value>) {
     let active_ver = extract_client_version(&headers, &state);
     let era = resolve_era_capability(&active_ver);
     let islands = state.store.list_creative_islands(&account_id).unwrap_or_default();
-    let rows: Vec<serde_json::Value> = islands
-        .into_iter()
+    let vault = match state.store.get_or_create_account(&account_id, "mcarmiela") {
+        Ok(v) => v,
+        Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    let is_legacy_era = era.ue_generation == project_r_shared::UeGeneration::Ue4Legacy;
+    let flat: Vec<serde_json::Value> = islands
+        .iter()
         .filter(|s| !s.deleted && s.published)
         .map(|s| {
             json!({
@@ -4843,16 +5123,38 @@ async fn discovery_surface(
                 "creatorName": account_id,
                 "minBuild": s.min_build,
                 "maxBuild": s.max_build,
-                "playlist": if era.ue_generation == project_r_shared::UeGeneration::Ue4Legacy { "Playlist_Playground" } else { "Playlist_Creative_PlayOnly" },
+                "playlist": if is_legacy_era { "Playlist_Playground" } else { "Playlist_Creative_PlayOnly" },
+                "arena1v1": lobby::is_arena_island(s),
+                "arena": if lobby::is_arena_island(s) { Some(lobby::arena_settings_for_island(s)) } else { None },
                 "updatedAt": s.updated_at
             })
         })
         .collect();
-    Json(json!({
-        "discoveryRows": rows,
-        "era": era.era_id,
-        "clientVersion": active_ver
-    }))
+    let mut payload = lobby::discovery_rows(&era.era_id, &islands, &vault);
+    if let Some(map) = payload.as_object_mut() {
+        map.insert("islands".to_string(), json!(flat));
+        map.insert("era".to_string(), json!(era.era_id));
+        map.insert("clientVersion".to_string(), json!(active_ver));
+        map.insert("favorites".to_string(), json!(vault.lobby.favorites));
+    }
+    (StatusCode::OK, Json(payload))
+}
+
+async fn discovery_surface(
+    Path(account_id): Path<String>,
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    discovery_surface_impl(state, account_id, headers).await
+}
+
+async fn discovery_surface_v2(
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = query_account(&query);
+    discovery_surface_impl(state, account_id, headers).await
 }
 
 async fn island_save_mnemonic(
@@ -4888,6 +5190,33 @@ async fn island_save_mnemonic(
             }
         }
     }
+    let arena_source = payload.get("arena").cloned().or_else(|| {
+        if payload.get("arena_1v1").is_some()
+            || payload.get("autoResetSeconds").is_some()
+            || payload.get("buildReset").is_some()
+        {
+            Some(payload.clone())
+        } else {
+            None
+        }
+    });
+    let mut saved_arena: Option<serde_json::Value> = None;
+    if let Some(arena) = arena_source {
+        let mut arena_value = arena;
+        if let Some(obj) = arena_value.as_object_mut() {
+            obj.entry("arena_1v1".to_string()).or_insert(json!(true));
+        }
+        lobby::apply_arena_settings(&mut slot, &arena_value);
+        let merged = lobby::arena_settings_for_island(&slot);
+        lobby::write_arena_settings_file(&merged);
+        let owner_for_arena = owner.clone();
+        let _ = state.store.mutate_account(&owner_for_arena, |vault| {
+            vault.lobby.arena = merged.clone();
+            vault.updated_at = Utc::now();
+            Ok(())
+        });
+        saved_arena = Some(merged);
+    }
     slot.updated_at = Utc::now();
 
     if let Err(e) = state.store.save_creative_island(&owner, &slot) {
@@ -4900,7 +5229,9 @@ async fn island_save_mnemonic(
             "saved": true,
             "mnemonic": slot.island_code,
             "owner": owner,
-            "updated_at": slot.updated_at
+            "updated_at": slot.updated_at,
+            "arena": saved_arena,
+            "arena1v1": lobby::is_arena_island(&slot)
         })),
     )
 }
@@ -5633,6 +5964,683 @@ async fn project_fngg_link_get(
     }
 }
 
+const DEFAULT_LOBBY_ACCOUNT: &str = "ProjectR_OfflineUser";
+
+fn body_account(body: &serde_json::Value) -> String {
+    body.get("account_id")
+        .or_else(|| body.get("accountId"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_LOBBY_ACCOUNT)
+        .to_string()
+}
+
+fn query_account(query: &HashMap<String, String>) -> String {
+    query
+        .get("account_id")
+        .or_else(|| query.get("accountId"))
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_LOBBY_ACCOUNT)
+        .to_string()
+}
+
+fn lobby_vault(
+    state: &AppState,
+    account_id: &str,
+) -> Result<AccountVault, (StatusCode, Json<serde_json::Value>)> {
+    let clean = account_id.trim();
+    let clean = if clean.is_empty() { DEFAULT_LOBBY_ACCOUNT } else { clean };
+    state
+        .store
+        .get_or_create_account(clean, "mcarmiela")
+        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+fn mutate_lobby<F>(
+    state: &AppState,
+    account_id: &str,
+    f: F,
+) -> Result<(AccountVault, serde_json::Value), (StatusCode, Json<serde_json::Value>)>
+where
+    F: FnOnce(&mut AccountVault) -> Result<serde_json::Value, String>,
+{
+    let clean = account_id.trim();
+    let clean = if clean.is_empty() { DEFAULT_LOBBY_ACCOUNT } else { clean };
+    let mut out = serde_json::Value::Null;
+    let updated = state.store.mutate_account(clean, |vault| {
+        lobby::ensure_lobby_state(vault);
+        out = f(vault)?;
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            let _ = state
+                .xmpp_tx
+                .send(xmpp::build_profile_refresh_stanza(clean, "LobbyTab"));
+            Ok((vault, out))
+        }
+        Err(e) => Err(api_error(StatusCode::BAD_REQUEST, e)),
+    }
+}
+
+fn respond_lobby(
+    result: Result<(AccountVault, serde_json::Value), (StatusCode, Json<serde_json::Value>)>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    match result {
+        Ok((_, payload)) => (StatusCode::OK, Json(payload)),
+        Err(e) => e,
+    }
+}
+
+fn passes_for(state: &AppState, account_id: String) -> (StatusCode, Json<serde_json::Value>) {
+    match lobby_vault(state, &account_id) {
+        Ok(vault) => (StatusCode::OK, Json(lobby::passes_payload(&vault))),
+        Err(e) => e,
+    }
+}
+
+async fn passes_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    passes_for(&state, query_account(&query))
+}
+
+async fn passes_get_account(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    passes_for(&state, account_id)
+}
+
+async fn passes_claim(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let pass_id = body
+        .get("pass_id")
+        .or_else(|| body.get("passId"))
+        .or_else(|| body.get("pass"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let tier = body
+        .get("tier")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
+        .min(u64::from(u32::MAX)) as u32;
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        let outcome = lobby::claim_pass_tier(vault, &pass_id, tier)?;
+        let passes = lobby::passes_payload(vault)
+            .get("passes")
+            .cloned()
+            .unwrap_or(json!([]));
+        Ok(json!({
+            "ok": true,
+            "passId": outcome.pass_id,
+            "tier": outcome.tier,
+            "title": outcome.title,
+            "battleStars": outcome.battle_stars,
+            "xp": outcome.xp,
+            "cosmeticUnlock": outcome.cosmetic_unlock,
+            "totalBattleStars": vault.battle_stars,
+            "passes": passes,
+        }))
+    });
+    respond_lobby(result)
+}
+
+async fn passes_skip(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let pass_id = body
+        .get("pass_id")
+        .or_else(|| body.get("passId"))
+        .or_else(|| body.get("pass"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let count = body
+        .get("count")
+        .or_else(|| body.get("tiers"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(1)
+        .clamp(1, 200) as u32;
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        let mut out = lobby::skip_pass_tier(vault, &pass_id, count)?;
+        if let Some(map) = out.as_object_mut() {
+            map.insert("ok".to_string(), json!(true));
+            map.insert(
+                "passes".to_string(),
+                lobby::passes_payload(vault).get("passes").cloned().unwrap_or(json!([])),
+            );
+        }
+        Ok(out)
+    });
+    respond_lobby(result)
+}
+
+async fn passes_premium(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let pass_id = body
+        .get("pass_id")
+        .or_else(|| body.get("passId"))
+        .or_else(|| body.get("pass"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        let mut out = lobby::buy_pass_premium(vault, &pass_id)?;
+        if let Some(map) = out.as_object_mut() {
+            map.insert("ok".to_string(), json!(true));
+            map.insert(
+                "passes".to_string(),
+                lobby::passes_payload(vault).get("passes").cloned().unwrap_or(json!([])),
+            );
+        }
+        Ok(out)
+    });
+    respond_lobby(result)
+}
+
+fn spritedeck_for(state: &AppState, account_id: String) -> (StatusCode, Json<serde_json::Value>) {
+    match lobby_vault(state, &account_id) {
+        Ok(vault) => (StatusCode::OK, Json(lobby::spritedeck_payload(&vault))),
+        Err(e) => e,
+    }
+}
+
+async fn spritedeck_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    spritedeck_for(&state, query_account(&query))
+}
+
+async fn spritedeck_get_account(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    spritedeck_for(&state, account_id)
+}
+
+async fn spritedeck_post(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let sprite_id = body
+        .get("sprite_id")
+        .or_else(|| body.get("spriteId"))
+        .or_else(|| body.get("id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let variant = body.get("variant").and_then(|v| v.as_str()).map(str::to_string);
+    let mastery = body.get("mastery").and_then(|v| v.as_str()).map(str::to_string);
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        let mut out = if let Some(m) = mastery.as_deref() {
+            lobby::set_sprite_mastery(vault, &sprite_id, m)?
+        } else {
+            lobby::discover_sprite(vault, &sprite_id, variant.as_deref())?
+        };
+        if let Some(map) = out.as_object_mut() {
+            map.insert("ok".to_string(), json!(true));
+            map.insert("spritedeck".to_string(), lobby::spritedeck_payload(vault));
+        }
+        Ok(out)
+    });
+    respond_lobby(result)
+}
+
+async fn spritedeck_eliminations(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let count = body
+        .get("count")
+        .or_else(|| body.get("eliminations"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(1)
+        .min(10_000) as u32;
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        let mut out = lobby::record_infinite_eliminations(vault, count);
+        if let Some(map) = out.as_object_mut() {
+            map.insert("ok".to_string(), json!(true));
+            map.insert("spritedeck".to_string(), lobby::spritedeck_payload(vault));
+        }
+        Ok(out)
+    });
+    respond_lobby(result)
+}
+
+async fn quests_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = query_account(&query);
+    match lobby_vault(&state, &account_id) {
+        Ok(vault) => (StatusCode::OK, Json(lobby::quests_payload(&vault))),
+        Err(e) => e,
+    }
+}
+
+async fn quests_claim(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let quest_id = body
+        .get("questId")
+        .or_else(|| body.get("quest_id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        let mut out = lobby::claim_quest_reward(vault, &quest_id)?;
+        if let Some(map) = out.as_object_mut() {
+            map.insert("ok".to_string(), json!(true));
+            map.insert("quests".to_string(), lobby::quests_payload(vault));
+        }
+        Ok(out)
+    });
+    respond_lobby(result)
+}
+
+async fn compete_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = query_account(&query);
+    match lobby_vault(&state, &account_id) {
+        Ok(vault) => (StatusCode::OK, Json(lobby::compete_payload(&vault, &account_id))),
+        Err(e) => e,
+    }
+}
+
+async fn compete_get_account(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    match lobby_vault(&state, &account_id) {
+        Ok(vault) => (StatusCode::OK, Json(lobby::compete_payload(&vault, &account_id))),
+        Err(e) => e,
+    }
+}
+
+async fn compete_score(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let event_id = body
+        .get("eventId")
+        .or_else(|| body.get("event_id"))
+        .or_else(|| body.get("event"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let match_id = body
+        .get("matchId")
+        .or_else(|| body.get("match_id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let placement = body.get("placement").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    let eliminations = body.get("eliminations").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        let mut out = lobby::submit_compete_score(vault, &event_id, &match_id, placement, eliminations)?;
+        if let Some(map) = out.as_object_mut() {
+            map.insert("ok".to_string(), json!(true));
+            map.insert(
+                "compete".to_string(),
+                lobby::compete_payload(vault, &vault.account_id.clone()),
+            );
+        }
+        Ok(out)
+    });
+    respond_lobby(result)
+}
+
+fn career_for(state: &AppState, account_id: String) -> (StatusCode, Json<serde_json::Value>) {
+    match lobby_vault(state, &account_id) {
+        Ok(vault) => (StatusCode::OK, Json(lobby::career_payload(&vault, &account_id))),
+        Err(e) => e,
+    }
+}
+
+async fn career_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    career_for(&state, query_account(&query))
+}
+
+async fn career_get_account(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    career_for(&state, account_id)
+}
+
+async fn career_replay(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        let entry = lobby::record_replay(vault, &body)?;
+        Ok(json!({
+            "ok": true,
+            "replay": entry,
+            "replays": lobby::replays_payload(vault),
+        }))
+    });
+    respond_lobby(result)
+}
+
+fn lobby_overview_for(state: &AppState, account_id: String) -> (StatusCode, Json<serde_json::Value>) {
+    match lobby_vault(state, &account_id) {
+        Ok(vault) => (StatusCode::OK, Json(lobby::lobby_overview(&vault, &account_id))),
+        Err(e) => e,
+    }
+}
+
+async fn lobby_overview_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    lobby_overview_for(&state, query_account(&query))
+}
+
+async fn lobby_overview_account(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    lobby_overview_for(&state, account_id)
+}
+
+fn lego_for(state: &AppState, account_id: String) -> (StatusCode, Json<serde_json::Value>) {
+    match lobby_vault(state, &account_id) {
+        Ok(vault) => (StatusCode::OK, Json(lobby::lego_payload(&vault))),
+        Err(e) => e,
+    }
+}
+
+async fn lego_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    lego_for(&state, query_account(&query))
+}
+
+async fn lego_get_account(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    lego_for(&state, account_id)
+}
+
+async fn lego_post(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let world = body
+        .get("world")
+        .and_then(|v| v.as_str())
+        .unwrap_or("odyssey")
+        .to_string();
+    let state_value = body.get("state").cloned().unwrap_or_else(|| body.clone());
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        lobby::save_lego_world(vault, &world, &state_value)
+    });
+    respond_lobby(result)
+}
+
+fn festival_for(state: &AppState, account_id: String) -> (StatusCode, Json<serde_json::Value>) {
+    match lobby_vault(state, &account_id) {
+        Ok(vault) => (StatusCode::OK, Json(lobby::festival_payload(&vault))),
+        Err(e) => e,
+    }
+}
+
+async fn festival_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    festival_for(&state, query_account(&query))
+}
+
+async fn festival_get_account(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    festival_for(&state, account_id)
+}
+
+async fn festival_post(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        lobby::submit_festival_score(vault, &body)
+    });
+    respond_lobby(result)
+}
+
+async fn arena_settings_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = query_account(&query);
+    match lobby_vault(&state, &account_id) {
+        Ok(vault) => {
+            let is_empty = vault
+                .lobby
+                .arena
+                .as_object()
+                .map(|o| o.is_empty())
+                .unwrap_or(true);
+            let settings = if is_empty {
+                lobby::default_arena_settings()
+            } else {
+                vault.lobby.arena.clone()
+            };
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "ok": true,
+                    "accountId": account_id,
+                    "arena": settings,
+                    "settingsFile": "ProjectR_Data/arena_1v1_settings.json",
+                })),
+            )
+        }
+        Err(e) => e,
+    }
+}
+
+async fn arena_settings_post(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let arena_src = body.get("arena").cloned().unwrap_or_else(|| body.clone());
+    if let Some(mnemonic) = body
+        .get("mnemonic")
+        .or_else(|| body.get("island_mnemonic"))
+        .and_then(|v| v.as_str())
+    {
+        if let Ok(Some((owner, mut slot))) = state.store.resolve_mnemonic(mnemonic.trim()) {
+            let mut arena_value = arena_src.clone();
+            if let Some(obj) = arena_value.as_object_mut() {
+                obj.entry("arena_1v1".to_string()).or_insert(json!(true));
+            }
+            lobby::apply_arena_settings(&mut slot, &arena_value);
+            slot.updated_at = Utc::now();
+            let _ = state.store.save_creative_island(&owner, &slot);
+        }
+    }
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        let mut merged = lobby::default_arena_settings();
+        if let (Some(target), Some(existing)) = (merged.as_object_mut(), vault.lobby.arena.as_object()) {
+            for (k, v) in existing {
+                target.insert(k.clone(), v.clone());
+            }
+        }
+        if let Some(incoming) = arena_src.as_object() {
+            if let Some(target) = merged.as_object_mut() {
+                for key in [
+                    "arena_1v1",
+                    "autoResetSeconds",
+                    "buildReset",
+                    "resetOnElimination",
+                    "unlimitedMats",
+                    "unlimitedAmmo",
+                    "loadout",
+                    "loadouts",
+                ] {
+                    if let Some(value) = incoming.get(key) {
+                        target.insert(key.to_string(), value.clone());
+                    }
+                }
+                let seconds = target
+                    .get("autoResetSeconds")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(30)
+                    .clamp(3, 600);
+                target.insert("autoResetSeconds".to_string(), json!(seconds));
+                target.insert("arena_1v1".to_string(), json!(true));
+            }
+        }
+        vault.lobby.arena = merged;
+        vault.updated_at = Utc::now();
+        lobby::write_arena_settings_file(&vault.lobby.arena);
+        Ok(json!({
+            "ok": true,
+            "accountId": vault.account_id,
+            "arena": vault.lobby.arena,
+            "settingsFile": "ProjectR_Data/arena_1v1_settings.json",
+        }))
+    });
+    respond_lobby(result)
+}
+
+async fn island_arena_get(
+    Path(mnemonic): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    match state.store.resolve_mnemonic(&mnemonic) {
+        Ok(Some((_owner, slot))) => {
+            let settings = lobby::arena_settings_for_island(&slot);
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "ok": true,
+                    "mnemonic": slot.island_code,
+                    "title": slot.title,
+                    "arena1v1": lobby::is_arena_island(&slot) || slot.settings_json.get("arena_1v1").is_some(),
+                    "arena": settings,
+                    "settingsFile": "ProjectR_Data/arena_1v1_settings.json",
+                })),
+            )
+        }
+        Ok(None) => api_error(StatusCode::NOT_FOUND, "Creative mnemonic not found in this vault"),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn favorites_get(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    match lobby_vault(&state, &account_id) {
+        Ok(vault) => (StatusCode::OK, Json(lobby::favorites_payload(&vault, &account_id))),
+        Err(e) => e,
+    }
+}
+
+async fn favorites_post(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let mnemonic = body
+        .get("mnemonic")
+        .or_else(|| body.get("linkCode"))
+        .or_else(|| body.get("link_code"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        let mut out = lobby::toggle_favorite(vault, &mnemonic)?;
+        if let Some(map) = out.as_object_mut() {
+            map.insert("ok".to_string(), json!(true));
+            map.insert("accountId".to_string(), json!(account_id));
+        }
+        Ok(out)
+    });
+    respond_lobby(result)
+}
+
+async fn statsv2_get(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    match lobby_vault(&state, &account_id) {
+        Ok(vault) => (StatusCode::OK, Json(lobby::statsv2_payload(&vault, &account_id))),
+        Err(e) => e,
+    }
+}
+
+async fn events_get(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    match lobby_vault(&state, &account_id) {
+        Ok(vault) => {
+            let compete = lobby::compete_payload(&vault, &account_id);
+            let events = compete.get("events").cloned().unwrap_or(json!([]));
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "accountId": account_id,
+                    "player": {
+                        "accountId": account_id,
+                        "displayName": vault.display_name,
+                        "accountLevel": vault.battle_pass_level,
+                    },
+                    "events": events,
+                    "activeEvents": events,
+                    "totalPoints": compete.get("totalPoints").cloned().unwrap_or(json!(0)),
+                })),
+            )
+        }
+        Err(e) => e,
+    }
+}
+
+async fn leaderboards_get(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    match lobby_vault(&state, &account_id) {
+        Ok(vault) => (StatusCode::OK, Json(lobby::leaderboards_payload(&vault, &account_id))),
+        Err(e) => e,
+    }
+}
+
 fn build_http_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/api/project/accounts/:account_id/fngg-link", get(project_fngg_link_get))
@@ -5689,6 +6697,38 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/fortnite/api/matchmaking/session/:session_id/join", post(matchmaking_session_join))
         .route("/api/projectr/session/playlist", get(session_playlist_get).post(session_playlist_set))
         .route("/api/projectr/shop/rotate", post(rotate_shop_now))
+        .route("/api/projectr/shop/snapshot", get(shop_snapshot_get))
+        .route("/admin/shop/import-snapshot", post(import_shop_snapshot))
+        .route("/api/projectr/admin/shop/import-snapshot", post(import_shop_snapshot))
+        .route("/discovery/api/v2/discovery/surface", post(discovery_surface_v2))
+        .route("/favorites/api/v1/:account_id/favorites", get(favorites_get).post(favorites_post))
+        .route("/api/projectr/passes", get(passes_get))
+        .route("/api/projectr/passes/:account_id", get(passes_get_account))
+        .route("/api/projectr/passes/claim", post(passes_claim))
+        .route("/api/projectr/passes/skip", post(passes_skip))
+        .route("/api/projectr/passes/premium", post(passes_premium))
+        .route("/api/projectr/spritedeck", get(spritedeck_get).post(spritedeck_post))
+        .route("/api/projectr/spritedeck/:account_id", get(spritedeck_get_account))
+        .route("/api/projectr/spritedeck/eliminations", post(spritedeck_eliminations))
+        .route("/api/projectr/quests", get(quests_get))
+        .route("/api/projectr/quests/claim", post(quests_claim))
+        .route("/api/projectr/compete", get(compete_get))
+        .route("/api/projectr/compete/:account_id", get(compete_get_account))
+        .route("/api/projectr/compete/score", post(compete_score))
+        .route("/api/projectr/career", get(career_get))
+        .route("/api/projectr/career/:account_id", get(career_get_account))
+        .route("/api/projectr/career/replay", post(career_replay))
+        .route("/api/projectr/lobby", get(lobby_overview_get))
+        .route("/api/projectr/lobby/:account_id", get(lobby_overview_account))
+        .route("/api/projectr/lego/world", get(lego_get).post(lego_post))
+        .route("/api/projectr/lego/world/:account_id", get(lego_get_account))
+        .route("/api/projectr/festival", get(festival_get).post(festival_post))
+        .route("/api/projectr/festival/:account_id", get(festival_get_account))
+        .route("/api/projectr/arena/settings", get(arena_settings_get).post(arena_settings_post))
+        .route("/api/v1/islands/:mnemonic/arena", get(island_arena_get))
+        .route("/statsproxy/api/statsv2/account/:account_id", get(statsv2_get))
+        .route("/events/api/v1/events/Fortnite/data/:account_id", get(events_get))
+        .route("/fortnite/api/game/v2/leaderboards/:account_id", get(leaderboards_get))
         .route(
             "/fortnite/api/game/v2/profile/:account_id/client/:operation",
             post(mcp_client_command),
@@ -5710,7 +6750,7 @@ fn build_http_router(state: Arc<AppState>) -> Router {
             get(creative_islands_list),
         )
         .route("/links/api/fn/mnemonic/:mnemonic", get(creative_mnemonic_get))
-        .route("/api/v1/discovery/surface/:account_id", post(discovery_surface))
+        .route("/api/v1/discovery/surface/:account_id", get(discovery_surface).post(discovery_surface))
         .route("/api/v1/islands/:mnemonic/save", post(island_save_mnemonic))
         .route("/api/v1/islands/:mnemonic/publish", post(island_publish_mnemonic))
         .route("/api/v1/islands/:mnemonic/export", get(island_export_rv1map))
@@ -5824,6 +6864,38 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
             get(get_portal_sync).post(post_portal_sync),
         )
         .route("/api/projectr/shop/rotate", post(rotate_shop_now))
+        .route("/api/projectr/shop/snapshot", get(shop_snapshot_get))
+        .route("/admin/shop/import-snapshot", post(import_shop_snapshot))
+        .route("/api/projectr/admin/shop/import-snapshot", post(import_shop_snapshot))
+        .route("/discovery/api/v2/discovery/surface", post(discovery_surface_v2))
+        .route("/favorites/api/v1/:account_id/favorites", get(favorites_get).post(favorites_post))
+        .route("/api/projectr/passes", get(passes_get))
+        .route("/api/projectr/passes/:account_id", get(passes_get_account))
+        .route("/api/projectr/passes/claim", post(passes_claim))
+        .route("/api/projectr/passes/skip", post(passes_skip))
+        .route("/api/projectr/passes/premium", post(passes_premium))
+        .route("/api/projectr/spritedeck", get(spritedeck_get).post(spritedeck_post))
+        .route("/api/projectr/spritedeck/:account_id", get(spritedeck_get_account))
+        .route("/api/projectr/spritedeck/eliminations", post(spritedeck_eliminations))
+        .route("/api/projectr/quests", get(quests_get))
+        .route("/api/projectr/quests/claim", post(quests_claim))
+        .route("/api/projectr/compete", get(compete_get))
+        .route("/api/projectr/compete/:account_id", get(compete_get_account))
+        .route("/api/projectr/compete/score", post(compete_score))
+        .route("/api/projectr/career", get(career_get))
+        .route("/api/projectr/career/:account_id", get(career_get_account))
+        .route("/api/projectr/career/replay", post(career_replay))
+        .route("/api/projectr/lobby", get(lobby_overview_get))
+        .route("/api/projectr/lobby/:account_id", get(lobby_overview_account))
+        .route("/api/projectr/lego/world", get(lego_get).post(lego_post))
+        .route("/api/projectr/lego/world/:account_id", get(lego_get_account))
+        .route("/api/projectr/festival", get(festival_get).post(festival_post))
+        .route("/api/projectr/festival/:account_id", get(festival_get_account))
+        .route("/api/projectr/arena/settings", get(arena_settings_get).post(arena_settings_post))
+        .route("/api/v1/islands/:mnemonic/arena", get(island_arena_get))
+        .route("/statsproxy/api/statsv2/account/:account_id", get(statsv2_get))
+        .route("/events/api/v1/events/Fortnite/data/:account_id", get(events_get))
+        .route("/fortnite/api/game/v2/leaderboards/:account_id", get(leaderboards_get))
         .route("/api/projectr/match/reward", post(match_reward))
         .route("/internal/match/infinite-state", post(post_internal_infinite_state))
         .route("/api/projectr/infinite/state", get(infinite_state_get).post(infinite_state_set))

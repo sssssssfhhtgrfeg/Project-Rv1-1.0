@@ -405,6 +405,14 @@ function loadMetaEntries(): MetaEntry[] {
       if (!bareId || !templateId || !category) continue;
       const entryName = typeof item.name === 'string' && item.name.trim() ? item.name : bareId;
       if (item.isReleased === false) continue;
+      const lowerName = entryName.toLowerCase();
+      const lowerBare = bareId.toLowerCase();
+      if (
+        /(^|[^a-z0-9])(tbd|tba|placeholder|unreleased|dev|debug|test|wip|dummy|npc|scrapped)([^a-z0-9]|$)/.test(lowerName) ||
+        /(^|[^a-z0-9])(tbd|tba|placeholder|unreleased|dev|debug|test|wip|dummy|npc|scrapped)([^a-z0-9]|$)/.test(lowerBare)
+      ) {
+        continue;
+      }
       if (isNonLobbyBare(bareId)) continue;
       if (isPhPlaceholderEntry({
         id: bareId,

@@ -125,6 +125,41 @@ V4.0.0 is the largest update of Project R. It finishes the v44.10 (Fortnite Infi
 
 ---
 
+<a id="whats-new-in-v41"></a>
+
+## 🆕 What's New in V4.1.0 — Lobby Tabs, Passes, SpriteDeck & Live Shop
+
+This update closes the remaining v44.10 lobby parity items. Everything works offline and stores its state in the isolated account vault. No live Epic service is used.
+
+### 1. Dynamic Shop Snapshot Import
+
+- **Import a catalog snapshot:** `POST /admin/shop/import-snapshot` (also `POST /api/projectr/admin/shop/import-snapshot`, admin secret protected) accepts a standard `catalog.json` snapshot (`storefronts[].catalogEntries[]` with `itemGrants` or `templateIds`) or a compact `sections[]` / `offers[]` payload.
+- **Live storefront sections:** `GET /fortnite/api/storefront/v2/catalog` now returns live-style `storefronts` for Featured, Daily, JamTracks, LEGO, Vehicles, Kicks, Sidekicks, CrossoverBundles and SpecialOffers, with `tileSize`, `sectionId`, `displayAssetPath`, `newDisplayAssetPath` (`DAv2_*`), `metaInfo`, `itemGrants` and `GiftCatalogEntry` gift info. The legacy `featured` / `daily` / `curated_bundles` lists stay for the portal.
+- **Daily auto-rotation:** when no snapshot exists for the current UTC day, the shop rotates itself from the local parsed catalog (`cache/cosmetics/metadata_index.json`), released items only. The rotation is deterministic per day and falls back to a bundled released pool on a fresh checkout.
+- **Bundle pricing:** owned items are deducted from bundle prices, fully owned offers show as owned and cannot be gifted, and Unlock All marks every offer as owned.
+- **Snapshot purchase:** `PurchaseCatalogEntry` resolves snapshot offer IDs as well as the legacy ShopAI offers and keeps the same price check, wallet cap and Unlock All rules.
+
+### 2. Full Lobby-Tab Parity
+
+- **Passes (4):** Infinite Battle Pass (200 levels, 950 V-Bucks premium), OG Pass, LEGO Pass and Festival Pass (100 levels each). The backend tracks XP per pass, levels, premium unlock, tier skips (150 V-Bucks each) and claimed tiers. Endpoints: `GET /api/projectr/passes`, `POST /api/projectr/passes/claim`, `/passes/skip`, `/passes/premium`; MCP `ClaimCollectedRewards` claims every unlocked tier.
+- **SpriteDeck:** 10 Sprites with variants, mastery (`uncollected` / `collected` / `fully_mastered`) and Infinite elimination milestones (1 to 2500, 50 Battle Stars each). Endpoints: `GET/POST /api/projectr/spritedeck` and `POST /api/projectr/spritedeck/eliminations`; Infinite Royale match rewards also count eliminations.
+- **Quests:** `GET /api/projectr/quests`, `POST /api/projectr/quests/claim`, and real MCP handlers for `ClaimQuestReward` and `ClientQuestLogin`. Three new quests cover Infinite Royale, Compete and SpriteDeck.
+- **Compete, Career & Leaderboards:** `GET /api/projectr/compete`, `POST /api/projectr/compete/score` (Ranked Cup, Cash Cup, FNCS Major), `GET /api/projectr/career`, `POST /api/projectr/career/replay`, `GET /statsproxy/api/statsv2/account/:account_id`, `GET /events/api/v1/events/Fortnite/data/:account_id` and `GET /fortnite/api/game/v2/leaderboards/:account_id`.
+- **Play & Discover, Search & Library:** `POST /discovery/api/v2/discovery/surface` and `GET/POST /api/v1/discovery/surface/:account_id` return By Epic, Vaulted Originals and Custom Islands rows. Favorites and recently played items live at `GET/POST /favorites/api/v1/:account_id/favorites` and are included in `GET /api/projectr/lobby`, the 8-tab lobby overview.
+- **LEGO Fortnite & Festival persistence:** `GET/POST /api/projectr/lego/world` stores Odyssey and Brick Life world state; `GET/POST /api/projectr/festival` stores Main Stage, Jam Stage and Battle Stage scores, best score per song and instrument plays. Both persist in the vault and in the `athena` profile attributes.
+- **Infinite Royale playlist:** `Playlist_InfiniteRoyale` is now a first-class playlist with aliases `infinite` and `infiniteroyale`.
+
+### 3. 1v1 Arena Auto-Reset
+
+- **Settings API:** `GET/POST /api/projectr/arena/settings` stores `autoResetSeconds`, `buildReset`, `resetOnElimination`, `unlimitedMats`, `unlimitedAmmo` and `loadout`, and writes `ProjectR_Data/arena_1v1_settings.json` for the gameserver. `GET /api/v1/islands/:mnemonic/arena` returns arena settings for a Creative island; island saves with an `arena` block persist them too.
+- **Gameserver (`arena_1v1.cpp/.hpp`):** `Arena1v1Manager` reads the settings file, resets builds and the loadout on elimination or when the timer runs out, applies unlimited mats/ammo flags through reflection, and reports `ARENA` and `ARENA_RESETS` in the UDP `STATUS` line. The UDP `ARENA_ELIM` command counts an elimination.
+
+### 4. Released Cosmetics Only — Every Mode
+
+- **Locker & vault:** unreleased, TBD, placeholder and dev-only items are blocked in the locker catalog, `athena.json` export, locker check imports, Unlock All grants, portal vault grants and equips, and lobby-bot catalogs. The checker, portal vault and lobby-bot loader all share the same TBD/dev/placeholder token checks, so those items cannot appear even if an old save contains them.
+
+---
+
 <a id="platform-and-hardware-support"></a>
 
 ## 🖥️ Platform & Hardware Support

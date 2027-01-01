@@ -1397,6 +1397,8 @@ pub struct QuestProgress {
     pub xp_reward: u32,
     pub vbucks_reward: i64,
     pub completed: bool,
+    #[serde(default)]
+    pub claimed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1405,6 +1407,9 @@ pub enum QuestCategory {
     Daily,
     Weekly,
     Milestone,
+    Story,
+    Ranked,
+    Kickstart,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1623,6 +1628,202 @@ impl Default for InfiniteRoyaleState {
     }
 }
 
+/// One pass track (Infinite Battle Pass, OG Pass, LEGO Pass, Festival Pass).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LobbyPassState {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "default_pass_level")]
+    pub level: u32,
+    #[serde(default)]
+    pub xp: u64,
+    #[serde(default)]
+    pub premium: bool,
+    #[serde(default)]
+    pub claimed_tiers: Vec<u32>,
+    #[serde(default)]
+    pub tier_skips: u32,
+    #[serde(default)]
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+fn default_pass_level() -> u32 {
+    1
+}
+
+impl Default for LobbyPassState {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            level: 1,
+            xp: 0,
+            premium: false,
+            claimed_tiers: Vec::new(),
+            tier_skips: 0,
+            updated_at: None,
+        }
+    }
+}
+
+impl LobbyPassState {
+    pub fn is_claimed(&self, tier: u32) -> bool {
+        self.claimed_tiers.contains(&tier)
+    }
+}
+
+/// The four v44.10+ passes tracked at the same time.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LobbyPassesState {
+    #[serde(default)]
+    pub infinite: LobbyPassState,
+    #[serde(default)]
+    pub og: LobbyPassState,
+    #[serde(default)]
+    pub lego: LobbyPassState,
+    #[serde(default)]
+    pub festival: LobbyPassState,
+}
+
+impl LobbyPassesState {
+    pub fn get(&self, pass_id: &str) -> Option<&LobbyPassState> {
+        match normalize_pass_key(pass_id) {
+            "infinite" => Some(&self.infinite),
+            "og" => Some(&self.og),
+            "lego" => Some(&self.lego),
+            "festival" => Some(&self.festival),
+            _ => None,
+        }
+    }
+
+    pub fn get_mut(&mut self, pass_id: &str) -> Option<&mut LobbyPassState> {
+        match normalize_pass_key(pass_id) {
+            "infinite" => Some(&mut self.infinite),
+            "og" => Some(&mut self.og),
+            "lego" => Some(&mut self.lego),
+            "festival" => Some(&mut self.festival),
+            _ => None,
+        }
+    }
+}
+
+/// Map a pass id/name/alias to a stable key.
+pub fn normalize_pass_key(raw: &str) -> &'static str {
+    let lower = raw.trim().to_ascii_lowercase();
+    if lower.contains("festival") {
+        "festival"
+    } else if lower.contains("lego") {
+        "lego"
+    } else if lower == "og" || lower.contains("og_pass") || lower.contains("og pass") {
+        "og"
+    } else if lower.contains("infinite") || lower.contains("battle") {
+        "infinite"
+    } else {
+        ""
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SpriteDeckEntry {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub element: String,
+    #[serde(default)]
+    pub discovered: bool,
+    #[serde(default)]
+    pub variant: String,
+    #[serde(default)]
+    pub mastery: String,
+    #[serde(default)]
+    pub eliminations: u32,
+}
+
+/// SpriteDeck: discovered sprites, elemental variants and Infinite elimination milestones.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SpriteDeckState {
+    #[serde(default)]
+    pub sprites: BTreeMap<String, SpriteDeckEntry>,
+    #[serde(default)]
+    pub infinite_eliminations: u32,
+    #[serde(default)]
+    pub milestones_claimed: Vec<u32>,
+    #[serde(default)]
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecentlyPlayedEntry {
+    pub mnemonic: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub playlist_id: String,
+    pub played_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CompeteScoreEntry {
+    #[serde(default)]
+    pub event_id: String,
+    #[serde(default)]
+    pub match_id: String,
+    #[serde(default)]
+    pub placement: u32,
+    #[serde(default)]
+    pub eliminations: u32,
+    #[serde(default)]
+    pub points: u32,
+    #[serde(default)]
+    pub recorded_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ReplayEntry {
+    #[serde(default)]
+    pub replay_id: String,
+    #[serde(default)]
+    pub match_id: String,
+    #[serde(default)]
+    pub playlist_id: String,
+    #[serde(default)]
+    pub outcome: String,
+    #[serde(default)]
+    pub eliminations: u32,
+    #[serde(default)]
+    pub duration_seconds: u32,
+    #[serde(default)]
+    pub recorded_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub metadata: serde_json::Value,
+}
+
+/// v44.10+ lobby tab state: passes, SpriteDeck, library, Compete, Career,
+/// LEGO/Festival world persistence and custom 1v1 arena settings.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LobbyState {
+    #[serde(default)]
+    pub passes: LobbyPassesState,
+    #[serde(default)]
+    pub spritedeck: SpriteDeckState,
+    #[serde(default)]
+    pub favorites: Vec<String>,
+    #[serde(default)]
+    pub recently_played: Vec<RecentlyPlayedEntry>,
+    #[serde(default)]
+    pub compete_scores: Vec<CompeteScoreEntry>,
+    #[serde(default)]
+    pub replays: Vec<ReplayEntry>,
+    #[serde(default)]
+    pub lego: serde_json::Value,
+    #[serde(default)]
+    pub festival: serde_json::Value,
+    #[serde(default)]
+    pub arena: serde_json::Value,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountVault {
     pub account_id: String,
@@ -1657,6 +1858,8 @@ pub struct AccountVault {
     pub selected_playlist: String,
     #[serde(default)]
     pub infinite_royale: InfiniteRoyaleState,
+    #[serde(default)]
+    pub lobby: LobbyState,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

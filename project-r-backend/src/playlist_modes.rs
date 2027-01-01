@@ -20,6 +20,7 @@ pub struct PlaylistSpec {
 /// separators removed.
 pub const PLAYLISTS: &[PlaylistSpec] = &[
     PlaylistSpec { id: "Playlist_DefaultSolo", mode: "battle_royale", aliases: &["solo", "br", "brsolo", "battleroyale", "battle royale", "defaultsolo", "classic"] },
+    PlaylistSpec { id: "Playlist_InfiniteRoyale", mode: "battle_royale", aliases: &["infinite", "infiniteroyale", "infinite royale"] },
     PlaylistSpec { id: "Playlist_DefaultDuo", mode: "battle_royale", aliases: &["duo", "duos", "brduo", "defaultduo"] },
     PlaylistSpec { id: "Playlist_DefaultTrio", mode: "battle_royale", aliases: &["trio", "trios", "brtrio"] },
     PlaylistSpec { id: "Playlist_DefaultSquad", mode: "battle_royale", aliases: &["squad", "squads", "brsquad", "defaultsquad"] },
