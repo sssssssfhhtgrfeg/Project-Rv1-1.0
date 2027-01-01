@@ -1,24 +1,31 @@
 # Exclusivity Audit
 
-Updated: 2027-01-01 (tournament hold)
+Updated: 2027-01-01 (hold cleanup)
 
 ## Current state
 
-- Athena items kept: **21,942**
+- Athena items kept: **22,007**
 - Removed by exclusivity rules: **35**
-- Tournament / cup rewards on hold: **161**
-- Fortnite.gg export: **19,413** cosmetics + **1,865** bundles = **21,278** ids (`totalOwned` 21,941)
-- Release check: 21,128 items matched the official Fortnite-API cosmetics catalog, 811 banner tokens + 3 profile utility entries. Blocked-tag items: **0**. Items still on the unreleased `itemIds` list: **0**.
+- Tournament / cup rewards on hold: **2**
+- Fortnite.gg export: **19,431** cosmetics + **1,865** bundles = **21,296** ids (`totalOwned` 22,006)
+- Release check: all 22,007 entries are officially released; hidden built-in emotes **0**, hidden duplicate aliases **0**, case/same-icon duplicates **0**, blocked-tag items **0**, items on the unreleased `itemIds` list **0**.
 
-## Tournament rewards on hold (do not add until user says)
+## Tournament rewards on hold (recent only)
 
-Held items have no Item Shop history, quest proof, or Battle Pass proof. They come from FNCS, cup/tournament drops and tournament event rewards.
-
-- 161 items: 78 sprays, 40 emoticons, 17 banners, 14 loading screens, 9 back blings, 2 music packs, 1 wrap (`Wrap_325_Valentine2021`).
+- 2 items held (cups under one month old as of 2027-01-01):
+  - `AthenaEmoji:Emoticon_GeoidTuskCup` (Po!, Kung Fu Panda Cup, Dec 11 2026)
+  - `AthenaSpray:Spray_MollyFNCS` (Competitor Cate, Champion Cate Meowdy FNCS Cup, Dec 11-12 2026)
 - Full list: `data/competitive_variants.json` -> `tournamentHoldTemplateIds`.
 - Enforced by `isExclusivityRemovedTemplate` in `server/exclusivityRules.ts` and `is_tournament_held` in `project-r-backend/src/competitive.rs`.
-- 14 of the 61 FNCS top-placement list are held. The other 47 stay because they are Item Shop or quest rewards.
+- 159 items released from hold: 158 older cup/false-hold items restored to My Locker and Fortnite.gg export. `MusicPack_218_FNCSGlobal` (I'm a Winner, released Sep 4 2024 as an FNCS Global reward) was also graduated from `data/fngg_unreleased.json`.
+- All 61 FNCS top-placement champion items are now included.
 - Kept (not tournament rewards): the 4 Arena Champion III wraps, `SPID_089_ShareTheLove_E`, modern Ranked rewards and the permanent Battle Pass style locks.
+
+## Built-in emotes
+
+- 144 standalone built-in emote IDs stay hidden and blocked from the Dance slot.
+- Parent items stay in the locker: 170 of 173 mapped owner items are present (153 outfits, all 11 built-in pickaxes, 4 shoes, Eivor's Shield back bling, and The Child pet carrier). The 3 missing IDs are aliases (`cid_jonesy3l`, `cid_a_309_athena_commando_m_orbitteal_forswitchlod1`, `eid_biomehose`).
+- Built-in emotes work in game through their owner item (outfit, pickaxe, back bling, shoes, or pet carrier), not as separate equippable locker emotes.
 
 ## Removed by exclusivity rules
 
@@ -43,3 +50,4 @@ Held items have no Item Shop history, quest proof, or Battle Pass proof. They co
   - `Shoes_AirJordan1_BlackToe` -> `Shoes_AtlasBrightAttire` (Air Jordan 1 1985 Royal, Item Shop)
   - `Companion_Louis` -> `Companion_ScrollVessel` (Louis, Item Shop)
 - Graduated `AthenaItemWrap:Wrap_RankedTrooper` (Vanguard Elite) from the unreleased list: official Fortnite-API source is `Cosmetics.Source.QuestReward`.
+- Graduated `AthenaMusicPack:MusicPack_218_FNCSGlobal` (I'm a Winner) from the unreleased list: released Sep 4, 2024 as an FNCS Global tournament/challenge reward.

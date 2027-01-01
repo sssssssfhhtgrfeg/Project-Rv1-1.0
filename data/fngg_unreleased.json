@@ -9,8 +9,8 @@
     "Fortnite-API.com /v2/cosmetics gameplayTags + item shop history"
   ],
   "counts": {
-    "ggIds": 546,
-    "itemIds": 481,
+    "ggIds": 545,
+    "itemIds": 480,
     "bundleKeys": 51
   },
   "ggIds": [
@@ -256,7 +256,6 @@
     14613,
     14615,
     14622,
-    14721,
     14728,
     14752,
     14863,
@@ -844,7 +843,6 @@
     "musicpack_206_sparksoriginal",
     "musicpack_208_beanstalk",
     "musicpack_214_infernoisland",
-    "musicpack_218_fncsglobal",
     "musicpack_221_jam",
     "musicpack_225_polishedjade",
     "musicpack_226_rosedepth",
@@ -1098,6 +1096,13 @@
     "youthflume_bundle"
   ],
   "graduatedHistory": [
+    {
+      "id": "MusicPack_218_FNCSGlobal",
+      "name": "I'm a Winner",
+      "proof": "official_source",
+      "detail": "Released Sep 4, 2024 as an FNCS Global tournament/challenge reward",
+      "graduatedAt": "2027-01-01T21:40:00.000Z"
+    },
     {
       "id": "Wrap_RankedTrooper",
       "name": "Vanguard Elite",

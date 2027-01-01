@@ -1,8 +1,10 @@
 /**
  * Built-in (ParentAttached) emotes.
  *
- * Fortnite ties these emotes to a specific outfit. They are never separate locker
- * emote items and must not be granted, unlocked or equipped on any other outfit.
+ * Fortnite ties these emotes to an owner cosmetic (outfit, pickaxe, back bling,
+ * shoes, or pet carrier). They are never separate locker emote items: keeping the
+ * owner item lets the built-in emote appear in the in-game emote wheel, while
+ * standalone built-in IDs must not be granted, unlocked, or equipped in the Dance slot.
  * Source: fortnite-api.com /v2/cosmetics/br builtInEmoteIds (fetched 2027-01-01, 144 emotes).
  */
 export const BUILT_IN_EMOTE_OWNERS: Readonly<Record<string, string>> = {
