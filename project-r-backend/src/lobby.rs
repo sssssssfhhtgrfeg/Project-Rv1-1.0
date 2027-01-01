@@ -604,6 +604,45 @@ pub fn buy_pass_premium(
     }))
 }
 
+/// Grant Battle Pass levels to every pass without charging V-Bucks (free Level Up packs).
+pub fn grant_pass_levels(vault: &mut AccountVault, levels: u32) -> Value {
+    ensure_lobby_state(vault);
+    let mut passes = serde_json::Map::new();
+    for def in PASS_DEFS {
+        if let Some(pass) = vault.lobby.passes.get_mut(def.id) {
+            let gained = levels.min(def.max_level.saturating_sub(pass.level));
+            if gained > 0 {
+                pass.level = (pass.level + gained).min(def.max_level);
+                if pass.level >= def.max_level {
+                    pass.xp = 0;
+                }
+                pass.tier_skips = pass.tier_skips.saturating_add(gained);
+                pass.updated_at = Some(Utc::now());
+            }
+            passes.insert(def.id.to_string(), json!({ "level": pass.level, "gained": gained }));
+        }
+    }
+    touch_athena(vault, "pass_levels_grant");
+    json!({ "passes": passes })
+}
+
+/// Unlock premium on every pass without charging V-Bucks (free Fortnite Crew).
+pub fn grant_pass_premium_all(vault: &mut AccountVault) -> Value {
+    ensure_lobby_state(vault);
+    let mut updated_ids = Vec::new();
+    for def in PASS_DEFS {
+        if let Some(pass) = vault.lobby.passes.get_mut(def.id) {
+            if !pass.premium {
+                pass.premium = true;
+                pass.updated_at = Some(Utc::now());
+                updated_ids.push(def.id);
+            }
+        }
+    }
+    touch_athena(vault, "pass_premium_grant");
+    json!({ "premium": true, "newlyUnlocked": updated_ids })
+}
+
 pub fn skip_pass_tier(vault: &mut AccountVault, pass_id: &str, count: u32) -> Result<Value, String> {
     ensure_lobby_state(vault);
     let def = pass_def(pass_id).ok_or_else(|| format!("Unknown pass: {pass_id}"))?;

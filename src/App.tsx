@@ -42,6 +42,7 @@ import { StwHubPanel } from './components/StwHubPanel';
 import { DevsiteHeroLanding } from './components/DevsiteHeroLanding';
 import { AppleSegmentedControl, AppleSpotlightModal, type SpotlightAction } from './components/AppleUiPrimitives';
 import { canonicalizeTemplateId, isCosmeticOwned, isTemplateIdMatch } from './lib/templateId';
+import { VAULT_PACKS } from './lib/vaultPacks';
 import {
   PROJECT_SITES,
   RELEASE_BUILD_DATE,
@@ -652,7 +653,7 @@ export default function App() {
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
-  const [lockerSubTab, setLockerSubTab] = useState<'checker' | 'vault' | 'shop' | 'sprites'>('checker');
+  const [lockerSubTab, setLockerSubTab] = useState<'checker' | 'vault' | 'vbucks' | 'shop' | 'sprites'>('checker');
   const [githubRepo, setGithubRepo] = useState<string>(() => {
     try {
       return window.localStorage.getItem('projectr_github_repo') || '';
@@ -2070,12 +2071,13 @@ export default function App() {
                 </div>
               </div>
 
-              <AppleSegmentedControl<'checker' | 'vault' | 'shop' | 'sprites'>
+              <AppleSegmentedControl<'checker' | 'vault' | 'vbucks' | 'shop' | 'sprites'>
                 value={lockerSubTab}
                 onChange={setLockerSubTab}
                 options={[
                   { id: 'checker', label: 'Checker' },
                   { id: 'vault', label: 'Vault' },
+                  { id: 'vbucks', label: 'V-Bucks' },
                   { id: 'shop', label: 'Shop' },
                   { id: 'sprites', label: 'Sprites' },
                 ]}
@@ -2085,6 +2087,98 @@ export default function App() {
                 <LockerCheckerPanel
                   refreshKey={`${vault?.progressionMode}-${vault?.stwPowerLevel}-${vault?.battlePassLevel}-${vault?.vbucks}-${vault?.grantedItems?.length ?? 0}`}
                 />
+              ) : null}
+
+              {lockerSubTab === 'vbucks' ? (
+              <div className="space-y-5 apple-fade-enter">
+                <div className="border border-white/[0.08] bg-[#1C1C1E] rounded-2xl p-5 space-y-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                      <Coins className="w-4 h-4 text-white" />
+                      V-Bucks Tab — Free V-Bucks, Money Packs &amp; Crew
+                    </h3>
+                    <p className="text-xs text-[#8E8E93] mt-1">
+                      Every pack is free. Original prices are shown for reference only. Buying adds V-Bucks, cosmetics and Battle Pass levels so you can get items and pass tiers right away.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <div className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/55 p-3">
+                      <div className="text-[11px] text-[#8E8E93]">V-Bucks Balance</div>
+                      <div className="text-xl font-semibold font-mono tabular-nums text-[#F5F5F7]">
+                        {(vault?.vbucks ?? 0).toLocaleString()}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/55 p-3">
+                      <div className="text-[11px] text-[#8E8E93]">Battle Pass Level</div>
+                      <div className="text-xl font-semibold font-mono tabular-nums text-[#F5F5F7]">
+                        {vault?.battlePassLevel ?? 1}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/55 p-3">
+                      <div className="text-[11px] text-[#8E8E93]">Battle Pass Premium</div>
+                      <div className="text-lg font-semibold text-[#F5F5F7]">Crew unlocks all</div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#8E8E93]">
+                    Use Battle Pass tier skips in Lobby Tabs to spend V-Bucks on levels.
+                  </p>
+                </div>
+
+                {(['V-Bucks', 'Packs', 'Crew'] as const).map((section) => (
+                  <div key={section} className="border border-white/[0.08] bg-[#1C1C1E] rounded-2xl p-5 space-y-4">
+                    <div>
+                      <h3 className="text-sm font-semibold text-white">
+                        {section === 'V-Bucks' ? 'V-Bucks Packs' : section === 'Packs' ? 'Money Packs' : 'Fortnite Crew'}
+                      </h3>
+                      <p className="text-xs text-[#8E8E93] mt-0.5">
+                        {section === 'V-Bucks'
+                          ? 'Free V-Bucks packs. Original store price is kept, but buying costs nothing.'
+                          : section === 'Packs'
+                            ? 'Starter, Level Up and Quest packs. Original price stays visible; buying is free.'
+                            : 'Free Fortnite Crew: V-Bucks, Crew Pack items and every Battle Pass premium.'}
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                      {VAULT_PACKS.filter((pack) => pack.section === section).map((pack) => (
+                        <div
+                          key={pack.id}
+                          className="p-3 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/55 flex flex-col justify-between gap-2.5"
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="text-[11px] font-medium text-[#8E8E93]">{section}</div>
+                              <span className="rounded-lg px-2 py-0.5 text-[10px] font-semibold bg-[#30D158]/15 text-[#30D158]">
+                                FREE
+                              </span>
+                            </div>
+                            <div className="text-sm font-semibold text-[#F5F5F7] mt-0.5">{pack.title}</div>
+                            <div className="text-xs text-[#8E8E93] mt-0.5">{pack.description}</div>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <span className="text-xs font-mono tabular-nums text-[#8E8E93] line-through">
+                              {pack.priceLabel}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={vaultBusy}
+                              onClick={() =>
+                                void mutateVault(
+                                  '/api/vault/packs/buy',
+                                  { packId: pack.id },
+                                  `Claimed ${pack.title} for free.`,
+                                )
+                              }
+                              className="px-2.5 py-1 rounded text-xs font-semibold bg-white hover:bg-zinc-200 disabled:opacity-50 text-black"
+                            >
+                              Buy Free
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
               ) : null}
 
               {lockerSubTab === 'vault' ? (

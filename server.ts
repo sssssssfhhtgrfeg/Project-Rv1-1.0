@@ -26,6 +26,7 @@ import {
   STW_MISSIONS,
   applyCuratedPreset,
   applyUnlockAllMax,
+  buyVaultPack,
   buyVaultShopOffer,
   createCustomPreset,
   deleteCustomPreset,
@@ -2026,6 +2027,11 @@ function forwardPortalSyncToBackend(v: {
   offlineArchivedTemplateIds?: string[];
   onlineArchivedTemplateIds?: string[];
   customPresets?: unknown[];
+}, packGrant?: {
+  vbucks?: number;
+  grantedTemplateIds?: string[];
+  passLevels?: number;
+  grantPassPremium?: boolean;
 }): void {
   const adminAddr = (process.env.PROJECTR_ADMIN_ADDR || '127.0.0.1:3553').trim();
   const secret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
@@ -2048,6 +2054,20 @@ function forwardPortalSyncToBackend(v: {
     offlineArchivedTemplateIds: v.offlineArchivedTemplateIds,
     onlineArchivedTemplateIds: v.onlineArchivedTemplateIds,
     customPresets: v.customPresets,
+    ...(packGrant
+      ? {
+          vbucks: typeof packGrant.vbucks === 'number' && Number.isFinite(packGrant.vbucks)
+            ? Math.max(0, Math.min(250_000, Math.trunc(packGrant.vbucks)))
+            : undefined,
+          grantedTemplateIds: Array.isArray(packGrant.grantedTemplateIds)
+            ? packGrant.grantedTemplateIds.filter((id) => typeof id === 'string').slice(0, 32)
+            : undefined,
+          passLevels: typeof packGrant.passLevels === 'number' && Number.isFinite(packGrant.passLevels)
+            ? Math.max(0, Math.min(1000, Math.trunc(packGrant.passLevels)))
+            : undefined,
+          grantPassPremium: packGrant.grantPassPremium === true ? true : undefined,
+        }
+      : {}),
   };
   void fetch(`http://${adminAddr}/api/projectr/portal/sync`, {
     method: 'POST',
@@ -3604,6 +3624,41 @@ app.post('/api/vault/shop/buy', (req, res) => {
     return;
   }
   res.json({ ok: true, boughtTitle: result.boughtTitle, vault: result.vault });
+});
+
+app.post('/api/vault/packs/buy', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  if (!hasExactJsonKeys(req.body, ['packId']) || typeof req.body.packId !== 'string') {
+    res.status(400).json({ error: 'Invalid request payload.' });
+    return;
+  }
+  const packId = String(req.body.packId || '').trim();
+  const result = buyVaultPack(packId, 'Web Portal');
+  if (!result.ok || !result.pack) {
+    res.status(400).json({
+      ok: false,
+      error: result.error || 'Pack purchase failed.',
+      vault: enrichVaultWithIcons(result.vault),
+    });
+    return;
+  }
+  const pack = result.pack;
+  void syncVaultAthenaFile().catch(() => {});
+  forwardPortalSyncToBackend(result.vault, {
+    vbucks: result.vault.vbucks,
+    grantedTemplateIds: pack.items.map((item) => item.templateId),
+    passLevels: pack.passLevels,
+    grantPassPremium: pack.grantPremium,
+  });
+  res.json({
+    ok: true,
+    boughtTitle: result.boughtTitle,
+    pack,
+    vault: enrichVaultWithIcons(result.vault),
+  });
 });
 
 // Start Discord OAuth 2.0 user + guild linking flow

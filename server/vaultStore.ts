@@ -5,6 +5,7 @@ import { evaluatePurgeCandidate, getSafeFallbackForSlot } from './releasePurge.t
 import { isPhPlaceholderEntry } from './phIconDetector.ts';
 import { getMyLockerItemKeys, isInMyLocker } from './myLockerAllowlist.ts';
 import { isBuiltInEmoteId } from './builtInEmotes.ts';
+import { findVaultPack, VAULT_PACK_XP_PER_LEVEL, type VaultPackDef } from '../src/lib/vaultPacks.ts';
 
 export type SpriteMasteryStatus = 'uncollected' | 'collected' | 'fully_mastered';
 export type SyncProfileScope = 'both' | 'offline' | 'online';
@@ -1582,6 +1583,48 @@ export function buyVaultShopOffer(
     });
   }, actor);
   return { ok: true, vault, boughtTitle: offer.title };
+}
+
+/**
+ * Claim a free built-in pack in the portal vault: V-Bucks packs, money packs
+ * (Starter/Level Up/Quest) and Fortnite Crew. Original prices are display-only;
+ * every pack costs 0. V-Bucks are added (portal wallet cap 1,000,000), granted
+ * cosmetics are added once, and Battle Pass levels are added to the portal level.
+ */
+export function buyVaultPack(
+  packId: string,
+  actor = 'Web Portal',
+): { ok: boolean; error?: string; vault: PortalVaultState; boughtTitle?: string; pack?: VaultPackDef } {
+  const current = getVault();
+  const pack = findVaultPack(packId);
+  if (!pack) {
+    return { ok: false, error: 'Pack not found.', vault: current };
+  }
+  const vault = updateVault((v) => {
+    if (pack.vbucks > 0) {
+      v.vbucks = Math.min(1_000_000, Math.max(0, v.vbucks) + pack.vbucks);
+    }
+    for (const item of pack.items) {
+      const exists = v.grantedItems.some(
+        (existing) => existing.templateId.toLowerCase() === item.templateId.toLowerCase(),
+      );
+      if (!exists) {
+        v.grantedItems.unshift({
+          templateId: item.templateId,
+          name: item.name,
+          category: item.category,
+          rarity: item.rarity,
+          seasonAdded: v.buildVersion,
+          grantedAt: new Date().toISOString(),
+        });
+      }
+    }
+    if (pack.passLevels > 0) {
+      v.battlePassLevel = Math.min(1000, Math.max(1, v.battlePassLevel || 1) + pack.passLevels);
+      v.xp = Math.min(80_000_000, Math.max(0, v.xp || 0) + pack.passLevels * VAULT_PACK_XP_PER_LEVEL);
+    }
+  }, actor);
+  return { ok: true, vault, boughtTitle: pack.title, pack };
 }
 
 // ---------------------------------------------------------------------------

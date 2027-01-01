@@ -733,7 +733,7 @@ async fn get_active_shop_offers(
         if let Some(stored) = shop_snapshot::parse_stored_snapshot(&raw) {
             if stored.day == today && !stored.offers.is_empty() {
                 let rotation_id = format!("{}_{}", stored.source, today.replace('-', ""));
-                return (stored.offers, stored.source, rotation_id);
+                return (shop_snapshot::with_free_store_offers(stored.offers), stored.source, rotation_id);
             }
         }
     }
@@ -743,7 +743,7 @@ async fn get_active_shop_offers(
         &shop_snapshot::snapshot_to_json(&today, "daily_auto", &offers).to_string(),
     );
     let rotation_id = format!("daily_{}", today.replace('-', ""));
-    (offers, "daily_auto".to_string(), rotation_id)
+    (shop_snapshot::with_free_store_offers(offers), "daily_auto".to_string(), rotation_id)
 }
 
 fn merge_live_storefront(payload: &mut serde_json::Value, live: &serde_json::Value) {
@@ -841,11 +841,12 @@ async fn rotate_shop_now(State(state): State<Arc<AppState>>) -> impl IntoRespons
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
     let today = shop_snapshot::snapshot_day(Utc::now());
-    let offers = shop_snapshot::build_daily_snapshot(&today);
+    let base_offers = shop_snapshot::build_daily_snapshot(&today);
     let _ = state.store.set_meta(
         shop_snapshot::SHOP_SNAPSHOT_META_KEY,
-        &shop_snapshot::snapshot_to_json(&today, "daily_auto", &offers).to_string(),
+        &shop_snapshot::snapshot_to_json(&today, "daily_auto", &base_offers).to_string(),
     );
+    let offers = shop_snapshot::with_free_store_offers(base_offers);
     let mut payload = enrich_shop_catalog_json(&fresh, &vault, &state.asset_resolver);
     let live = shop_snapshot::build_live_storefront(&offers, &vault, &format!("daily_{}", today.replace('-', "")), "daily_auto");
     merge_live_storefront(&mut payload, &live);
@@ -2639,6 +2640,7 @@ async fn post_portal_sync(
             }
         }
         profiles_updated = identity_changed || profiles_updated;
+        profiles_updated = portal_sync::apply_pack_grants(vault, &payload) || profiles_updated;
         profiles_updated = portal_sync::apply_to_profiles(vault) || profiles_updated;
         let banner_icon = payload.get("bannerIcon").and_then(|v| v.as_str()).unwrap_or("");
         let banner_color = payload.get("bannerColor").and_then(|v| v.as_str()).unwrap_or("");

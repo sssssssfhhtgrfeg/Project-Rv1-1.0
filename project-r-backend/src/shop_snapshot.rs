@@ -17,6 +17,9 @@ pub const LOCAL_COSMETIC_INDEX_PATH: &str = "./cache/cosmetics/metadata_index.js
 
 /// Canonical v44.10+ storefront sections in display order.
 pub const SECTION_ORDER: &[&str] = &[
+    "V-Bucks",
+    "Crew",
+    "Packs",
     "Featured",
     "Daily",
     "JamTracks",
@@ -65,6 +68,194 @@ pub struct StoredShopSnapshot {
     pub offers: Vec<SnapshotOffer>,
 }
 
+fn meta_value<'a>(meta: &'a [Value], key: &str) -> Option<&'a Value> {
+    meta.iter().find_map(|entry| {
+        if entry.get("key").and_then(Value::as_str) == Some(key) {
+            entry.get("value")
+        } else {
+            None
+        }
+    })
+}
+
+fn meta_i64(meta: &[Value], key: &str) -> i64 {
+    match meta_value(meta, key) {
+        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f.round() as i64)).unwrap_or(0),
+        Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+fn meta_bool(meta: &[Value], key: &str) -> bool {
+    match meta_value(meta, key) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
+        Some(Value::String(s)) => matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"),
+        _ => false,
+    }
+}
+
+/// Built-in free packs always shown in the storefront (V-Bucks, Crew, money packs).
+/// The original live price is kept in `regular_price` / `OriginalPrice` meta, while
+/// `final_price` is 0 so the client charges nothing.
+pub fn free_store_offers() -> Vec<SnapshotOffer> {
+    fn pack(
+        offer_id: &str,
+        title: &str,
+        description: &str,
+        section: &str,
+        regular_price: i64,
+        template_ids: &[&str],
+        kind: &str,
+        vbucks: i64,
+        pass_levels: i64,
+        grant_pass_premium: bool,
+    ) -> SnapshotOffer {
+        let original_label = format!("${:.2}", regular_price as f64 / 100.0);
+        SnapshotOffer {
+            offer_id: offer_id.to_string(),
+            dev_name: format!("ProjectR_Free_{}", offer_id.trim_start_matches("free_")),
+            title: title.to_string(),
+            description: description.to_string(),
+            section: section.to_string(),
+            template_ids: template_ids.iter().map(|s| (*s).to_string()).collect(),
+            regular_price,
+            final_price: 0,
+            bundle: !template_ids.is_empty(),
+            tile_size: if template_ids.is_empty() { "Normal".to_string() } else { "DoubleWide".to_string() },
+            categories: vec![section.to_string()],
+            giftable: false,
+            meta_info: vec![
+                json!({ "key": "OfferKind", "value": kind }),
+                json!({ "key": "OriginalPrice", "value": original_label }),
+                json!({ "key": "VbucksAmount", "value": vbucks }),
+                json!({ "key": "PassLevels", "value": pass_levels }),
+                json!({ "key": "GrantPassPremium", "value": grant_pass_premium }),
+            ],
+        }
+    }
+    vec![
+        pack(
+            "free_vbucks_1000",
+            "1,000 V-Bucks",
+            "1,000 V-Bucks added to your wallet. Original price $9.99 — free here.",
+            "V-Bucks",
+            999,
+            &[],
+            "vbucks_pack",
+            1_000,
+            0,
+            false,
+        ),
+        pack(
+            "free_vbucks_2800",
+            "2,800 V-Bucks",
+            "2,800 V-Bucks added to your wallet. Original price $24.99 — free here.",
+            "V-Bucks",
+            2_499,
+            &[],
+            "vbucks_pack",
+            2_800,
+            0,
+            false,
+        ),
+        pack(
+            "free_vbucks_5000",
+            "5,000 V-Bucks",
+            "5,000 V-Bucks added to your wallet. Original price $39.99 — free here.",
+            "V-Bucks",
+            3_999,
+            &[],
+            "vbucks_pack",
+            5_000,
+            0,
+            false,
+        ),
+        pack(
+            "free_vbucks_13500",
+            "13,500 V-Bucks",
+            "13,500 V-Bucks added to your wallet. Original price $99.99 — free here.",
+            "V-Bucks",
+            9_999,
+            &[],
+            "vbucks_pack",
+            13_500,
+            0,
+            false,
+        ),
+        pack(
+            "free_starter_pack",
+            "Starter Pack",
+            "600 V-Bucks + Black Knight outfit. Original price $4.99 — free here.",
+            "Packs",
+            499,
+            &["AthenaCharacter:CID_035_Athena_Commando_M_Medieval"],
+            "money_pack",
+            600,
+            0,
+            false,
+        ),
+        pack(
+            "free_level_up_pack",
+            "Level Up Pack",
+            "25 Battle Pass levels added to every pass. Original price $9.99 — free here.",
+            "Packs",
+            999,
+            &[],
+            "money_pack",
+            0,
+            25,
+            false,
+        ),
+        pack(
+            "free_quest_pack",
+            "Quest Pack",
+            "2,800 V-Bucks + Celestial Back Bling + Neon Party Wrap. Original price $19.99 — free here.",
+            "Packs",
+            1_999,
+            &[
+                "AthenaBackpack:BID_093_Celestial",
+                "AthenaItemWrap:Wrap_253_NeonParty",
+            ],
+            "money_pack",
+            2_800,
+            0,
+            false,
+        ),
+        pack(
+            "free_crew_pack",
+            "Fortnite Crew",
+            "1,000 V-Bucks + Crew Pack (Gwenpool outfit, Celestial Back Bling, Raider's Revenge) + every Battle Pass premium. Original price $11.99/month — free here.",
+            "Crew",
+            1_199,
+            &[
+                "AthenaCharacter:CID_C5S4_Gwenpool_Backport",
+                "AthenaBackpack:BID_093_Celestial",
+                "AthenaPickaxe:Pickaxe_ID_013_Teslacoil",
+            ],
+            "crew",
+            1_000,
+            0,
+            true,
+        ),
+    ]
+}
+
+pub fn is_free_pack_offer(offer: &SnapshotOffer) -> bool {
+    meta_value(&offer.meta_info, "OfferKind")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| matches!(kind, "vbucks_pack" | "money_pack" | "crew"))
+}
+
+/// Append the built-in free packs to any offer list without duplicating them.
+pub fn with_free_store_offers(mut offers: Vec<SnapshotOffer>) -> Vec<SnapshotOffer> {
+    let free = free_store_offers();
+    let free_ids: Vec<String> = free.iter().map(|o| o.offer_id.clone()).collect();
+    offers.retain(|o| !free_ids.iter().any(|id| id == &o.offer_id));
+    offers.extend(free);
+    offers
+}
+
 fn fnv1a(input: &str) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for byte in input.as_bytes() {
@@ -87,7 +278,13 @@ pub fn normalize_section_name(raw: &str) -> Option<&'static str> {
     if token.is_empty() {
         return None;
     }
-    if token.contains("featured") {
+    if token.contains("vbucks") {
+        Some("V-Bucks")
+    } else if token.contains("crew") {
+        Some("Crew")
+    } else if token.contains("pack") {
+        Some("Packs")
+    } else if token.contains("featured") {
         Some("Featured")
     } else if token.contains("daily") {
         Some("Daily")
@@ -730,6 +927,9 @@ fn owned_template_count(vault: &AccountVault, offer: &SnapshotOffer) -> usize {
 
 /// Dynamic bundle pricing: owned items are deducted from the bundle price.
 pub fn effective_price(vault: &AccountVault, offer: &SnapshotOffer) -> (i64, usize, usize) {
+    if is_free_pack_offer(offer) {
+        return (0, 0, 0);
+    }
     let total = offer.template_ids.len();
     let owned = owned_template_count(vault, offer);
     if total == 0 {
@@ -794,6 +994,20 @@ pub fn build_live_storefront(
                     }
                 }
                 let can_gift = offer.giftable && !owned_all;
+                let mut item_grants: Vec<Value> = offer
+                    .template_ids
+                    .iter()
+                    .map(|tid| json!({ "templateId": tid, "quantity": 1 }))
+                    .collect();
+                if is_free_pack_offer(offer) {
+                    let vbucks_grant = meta_i64(&offer.meta_info, "VbucksAmount");
+                    if vbucks_grant > 0 {
+                        item_grants.push(json!({
+                            "templateId": "Currency:MtxPurchased",
+                            "quantity": vbucks_grant
+                        }));
+                    }
+                }
                 json!({
                     "offerId": offer.offer_id,
                     "devName": offer.dev_name,
@@ -805,7 +1019,7 @@ pub fn build_live_storefront(
                     "sectionId": offer.section,
                     "categories": offer.categories,
                     "metaInfo": meta,
-                    "itemGrants": offer.template_ids.iter().map(|tid| json!({ "templateId": tid, "quantity": 1 })).collect::<Vec<_>>(),
+                    "itemGrants": item_grants,
                     "regularPrice": offer.regular_price,
                     "finalPrice": final_price,
                     "basePrice": offer.regular_price,
@@ -860,6 +1074,9 @@ pub fn purchase_from_offers(
     let offer = find_snapshot_offer(offers, offer_id)
         .ok_or_else(|| format!("Offer not found in shop catalog: {offer_id}"))?
         .clone();
+    if is_free_pack_offer(&offer) {
+        return purchase_free_pack(vault, &offer, expected_total_price);
+    }
     if vault.progression_mode == ProgressionMode::UnlockAll {
         return Err(format!("All items in {} are already owned (Unlock All active).", offer.offer_id));
     }
@@ -915,6 +1132,77 @@ pub fn purchase_from_offers(
         offer_id: offer.offer_id,
         template_ids: offer.template_ids,
         total_mtx_paid: effective_price,
+        purchased_at: now,
+        refunded: false,
+        free_undo_eligible_until: now + Duration::hours(24),
+    };
+    vault.purchase_history.push(entry.clone());
+    vault.updated_at = now;
+    Ok(entry)
+}
+
+/// Claim a free built-in pack (V-Bucks, Crew, money pack/Level Up pack). Always
+/// free, always allowed in Unlock All, repeatable for V-Bucks packs, and grants
+/// V-Bucks (clamped to the 250,000 wallet cap), cosmetics, Battle Pass levels and
+/// premium unlocks.
+fn purchase_free_pack(
+    vault: &mut AccountVault,
+    offer: &SnapshotOffer,
+    expected_total_price: i64,
+) -> Result<PurchaseHistoryEntry, String> {
+    if expected_total_price != 0 {
+        return Err(format!(
+            "Price mismatch for {}: expected {}, actual 0",
+            offer.offer_id, expected_total_price
+        ));
+    }
+    let now = Utc::now();
+    let vbucks_grant = meta_i64(&offer.meta_info, "VbucksAmount").clamp(0, 250_000);
+    vault.vbucks = vault.vbucks.saturating_add(vbucks_grant).clamp(0, 250_000);
+    if let Some(cc) = vault.profiles.get_mut("common_core") {
+        if let Some(mtx) = cc.items.get_mut("Currency:MtxPurchased") {
+            mtx.quantity = vault.vbucks;
+        }
+        cc.rvn += 1;
+        cc.command_revision += 1;
+        cc.updated = now;
+    }
+    if let Some(athena) = vault.profiles.get_mut("athena") {
+        for tid in &offer.template_ids {
+            if tid.trim().is_empty() || tid.starts_with("Currency:") {
+                continue;
+            }
+            if !crate::shop_ai::items_contain_template(&athena.items, tid) {
+                athena.items.insert(
+                    tid.clone(),
+                    McpItem {
+                        template_id: tid.clone(),
+                        attributes: json!({
+                            "item_seen": false,
+                            "purchased_via": "Item Shop",
+                            "offer_id": offer.offer_id
+                        }),
+                        quantity: 1,
+                    },
+                );
+            }
+        }
+        athena.rvn += 1;
+        athena.command_revision += 1;
+        athena.updated = now;
+    }
+    let pass_levels = meta_i64(&offer.meta_info, "PassLevels").clamp(0, 1_000) as u32;
+    if pass_levels > 0 {
+        let _ = crate::lobby::grant_pass_levels(vault, pass_levels);
+    }
+    if meta_bool(&offer.meta_info, "GrantPassPremium") {
+        let _ = crate::lobby::grant_pass_premium_all(vault);
+    }
+    let entry = PurchaseHistoryEntry {
+        purchase_id: Uuid::new_v4().to_string(),
+        offer_id: offer.offer_id.clone(),
+        template_ids: offer.template_ids.clone(),
+        total_mtx_paid: 0,
         purchased_at: now,
         refunded: false,
         free_undo_eligible_until: now + Duration::hours(24),
@@ -1112,5 +1400,64 @@ mod tests {
         assert_eq!(parsed.offers.len(), offers.len());
         let counts = snapshot_counts(&offers);
         assert_eq!(counts["total"], json!(offers.len()));
+    }
+
+    #[test]
+    fn free_packs_keep_original_price_and_grant_for_zero() {
+        let offers = with_free_store_offers(auto_rotate_from_index(None, "2027-01-01"));
+        assert_eq!(offers.iter().filter(|o| o.offer_id == "free_vbucks_13500").count(), 1);
+        let pack = offers.iter().find(|o| o.offer_id == "free_vbucks_13500").unwrap();
+        assert_eq!(pack.regular_price, 9999);
+        assert_eq!(pack.final_price, 0);
+        let mut vault = test_vault(ProgressionMode::UnlockAll);
+        vault.vbucks = 240_000;
+        let (price, owned, total) = effective_price(&vault, pack);
+        assert_eq!((price, owned, total), (0, 0, 0));
+        let storefront = build_live_storefront(&offers, &vault, "rot", "daily_auto");
+        let sections = storefront["storefronts"].as_array().unwrap();
+        let vb_section = sections.iter().find(|s| s["name"] == json!("V-Bucks")).expect("V-Bucks section");
+        let entry = vb_section["catalogEntries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["offerId"] == json!("free_vbucks_13500"))
+            .unwrap();
+        assert_eq!(entry["regularPrice"], json!(9999));
+        assert_eq!(entry["finalPrice"], json!(0));
+        assert_eq!(entry["owned"], json!(false));
+        let receipt = purchase_from_offers(&mut vault, &offers, "free_vbucks_13500", 0).unwrap();
+        assert_eq!(receipt.total_mtx_paid, 0);
+        assert_eq!(vault.vbucks, 250_000);
+        let cc = vault.profiles.get("common_core").unwrap();
+        assert_eq!(cc.items.get("Currency:MtxPurchased").unwrap().quantity, 250_000);
+        // Repeatable, wallet stays capped.
+        purchase_from_offers(&mut vault, &offers, "free_vbucks_1000", 0).unwrap();
+        assert_eq!(vault.vbucks, 250_000);
+        assert!(purchase_from_offers(&mut vault, &offers, "free_vbucks_1000", 999).is_err());
+    }
+
+    #[test]
+    fn free_crew_and_level_up_pack_grant_items_levels_and_premium() {
+        let offers = free_store_offers();
+        let mut prog = test_vault(ProgressionMode::Progression);
+        let crew = offers.iter().find(|o| o.offer_id == "free_crew_pack").unwrap();
+        assert_eq!(crew.regular_price, 1199);
+        assert_eq!(crew.section, "Crew");
+        purchase_from_offers(&mut prog, &offers, "free_crew_pack", 0).unwrap();
+        let athena = prog.profiles.get("athena").unwrap();
+        assert!(athena.items.contains_key("AthenaCharacter:CID_C5S4_Gwenpool_Backport"));
+        assert!(athena.items.contains_key("AthenaBackpack:BID_093_Celestial"));
+        assert_eq!(prog.vbucks, 14_500);
+        assert!(prog.lobby.passes.infinite.premium);
+        assert!(prog.lobby.passes.og.premium);
+        assert!(prog.lobby.passes.lego.premium);
+        assert!(prog.lobby.passes.festival.premium);
+        purchase_from_offers(&mut prog, &offers, "free_level_up_pack", 0).unwrap();
+        assert!(prog.lobby.passes.infinite.level >= 25);
+        // Starter Pack grants 600 V-Bucks and the outfit only once.
+        purchase_from_offers(&mut prog, &offers, "free_starter_pack", 0).unwrap();
+        assert_eq!(prog.vbucks, 14_500 + 600);
+        purchase_from_offers(&mut prog, &offers, "free_starter_pack", 0).unwrap();
+        assert_eq!(prog.vbucks, 14_500 + 1_200);
     }
 }

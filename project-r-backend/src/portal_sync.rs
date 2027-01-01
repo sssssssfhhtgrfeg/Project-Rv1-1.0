@@ -7,7 +7,7 @@
 //! also read it from `GET /api/projectr/portal/sync`.
 
 use chrono::Utc;
-use project_r_shared::{AccountVault, McpProfileId, PortalSyncSettings};
+use project_r_shared::{AccountVault, McpItem, McpProfileId, PortalSyncSettings};
 use serde_json::{json, Value};
 
 pub const DEFAULT_ACCOUNT_ID: &str = "ProjectR_OfflineUser";
@@ -44,6 +44,123 @@ pub fn merge_settings(current: &PortalSyncSettings, payload: &Value) -> PortalSy
         next.ranked_rank = v.to_string();
     }
     next.sanitized()
+}
+
+const ALLOWED_GRANT_PREFIXES: &[&str] = &[
+    "AthenaCharacter:",
+    "AthenaBackpack:",
+    "AthenaPickaxe:",
+    "AthenaGlider:",
+    "AthenaDance:",
+    "AthenaItemWrap:",
+    "AthenaMusicPack:",
+    "CosmeticShoes:",
+    "CosmeticCompanion:",
+    "VehicleCosmetics",
+    "Sparks",
+];
+
+fn is_allowed_grant_template(raw: &str) -> bool {
+    let tid = raw.trim();
+    if tid.is_empty() || tid.len() > 128 || tid.to_ascii_lowercase().contains("currency:") {
+        return false;
+    }
+    ALLOWED_GRANT_PREFIXES
+        .iter()
+        .any(|prefix| tid.starts_with(prefix))
+}
+
+/// Apply free pack/Crew purchases forwarded by the portal: V-Bucks balance,
+/// granted cosmetic templates, Battle Pass levels and premium unlocks.
+pub fn apply_pack_grants(vault: &mut AccountVault, payload: &Value) -> bool {
+    let now = Utc::now();
+    let mut any_changed = false;
+
+    if let Some(vbucks) = payload.get("vbucks").and_then(Value::as_i64) {
+        let target = vbucks.clamp(0, 250_000);
+        if vault.vbucks != target {
+            vault.vbucks = target;
+            any_changed = true;
+        }
+        if let Some(cc) = vault.profiles.get_mut(McpProfileId::CommonCore.as_str()) {
+            let mut changed = false;
+            if let Some(mtx) = cc.items.get_mut("Currency:MtxPurchased") {
+                if mtx.quantity != target {
+                    mtx.quantity = target;
+                    changed = true;
+                }
+            }
+            if changed {
+                cc.rvn = cc.rvn.saturating_add(1);
+                cc.command_revision = cc.command_revision.saturating_add(1);
+                cc.updated = now;
+            }
+        }
+    }
+
+    let templates = payload
+        .get("grantedTemplateIds")
+        .or_else(|| payload.get("granted_template_ids"))
+        .and_then(Value::as_array);
+    if let Some(list) = templates {
+        let mut athena_changed = false;
+        if let Some(athena) = vault.profiles.get_mut(McpProfileId::Athena.as_str()) {
+            for item in list {
+                let Some(raw) = item.as_str() else { continue };
+                let tid = raw.trim();
+                if !is_allowed_grant_template(tid) {
+                    continue;
+                }
+                if !crate::shop_ai::items_contain_template(&athena.items, tid) {
+                    athena.items.insert(
+                        tid.to_string(),
+                        McpItem {
+                            template_id: tid.to_string(),
+                            attributes: json!({
+                                "item_seen": false,
+                                "purchased_via": "Portal Pack",
+                                "source": "portal_sync"
+                            }),
+                            quantity: 1,
+                        },
+                    );
+                    athena_changed = true;
+                }
+            }
+            if athena_changed {
+                athena.rvn = athena.rvn.saturating_add(1);
+                athena.command_revision = athena.command_revision.saturating_add(1);
+                athena.updated = now;
+            }
+        }
+        any_changed = any_changed || athena_changed;
+    }
+
+    let pass_levels = payload
+        .get("passLevels")
+        .or_else(|| payload.get("pass_levels"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .min(1_000) as u32;
+    if pass_levels > 0 {
+        let _ = crate::lobby::grant_pass_levels(vault, pass_levels);
+        any_changed = true;
+    }
+
+    let grant_premium = payload
+        .get("grantPassPremium")
+        .or_else(|| payload.get("grant_pass_premium"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if grant_premium {
+        let _ = crate::lobby::grant_pass_premium_all(vault);
+        any_changed = true;
+    }
+
+    if any_changed {
+        vault.updated_at = now;
+    }
+    any_changed
 }
 
 /// Write the profile-visible values (Victory Crowns and Ranked tier) into the profiles
@@ -297,6 +414,50 @@ mod tests {
         assert_eq!(body["applied"]["athenaCrownWins"], json!(42));
         assert_eq!(body["applied"]["athenaRankedRank"], json!("Champion"));
         assert_eq!(body["applied"]["commonCoreVictoryCrowns"], json!(42));
+    }
+
+    #[test]
+    fn pack_grants_apply_vbucks_templates_levels_and_premium() {
+        let mut vault = crate::catalog::build_default_vault(
+            DEFAULT_ACCOUNT_ID,
+            "Tester",
+            ProgressionMode::Progression,
+            1_000,
+            3,
+        );
+        let changed = apply_pack_grants(
+            &mut vault,
+            &json!({
+                "vbucks": 14_500,
+                "grantedTemplateIds": [
+                    "AthenaCharacter:CID_C5S4_Gwenpool_Backport",
+                    "Currency:MtxPurchased",
+                    "BadPrefix:Thing"
+                ],
+                "passLevels": 25,
+                "grantPassPremium": true
+            }),
+        );
+        assert!(changed);
+        assert_eq!(vault.vbucks, 14_500);
+        assert_eq!(vault.profiles["common_core"].items["Currency:MtxPurchased"].quantity, 14_500);
+        let athena = vault.profiles.get("athena").unwrap();
+        assert!(athena.items.contains_key("AthenaCharacter:CID_C5S4_Gwenpool_Backport"));
+        assert!(!athena.items.contains_key("Currency:MtxPurchased"));
+        assert!(!athena.items.contains_key("BadPrefix:Thing"));
+        assert!(vault.lobby.passes.infinite.premium);
+        assert!(vault.lobby.passes.og.premium);
+        assert!(vault.lobby.passes.lego.premium);
+        assert!(vault.lobby.passes.festival.premium);
+        assert!(vault.lobby.passes.infinite.level >= 25);
+        // Wallet clamps to 250,000 and invalid template entries are ignored.
+        apply_pack_grants(
+            &mut vault,
+            &json!({ "vbucks": 999_999, "grantedTemplateIds": ["Currency:MtxPurchased", 42] }),
+        );
+        assert_eq!(vault.vbucks, 250_000);
+        assert_eq!(vault.profiles["common_core"].items["Currency:MtxPurchased"].quantity, 250_000);
+        assert!(!apply_pack_grants(&mut vault, &json!({})));
     }
 
     #[test]
