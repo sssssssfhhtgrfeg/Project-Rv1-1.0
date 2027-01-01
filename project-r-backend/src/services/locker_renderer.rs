@@ -517,7 +517,10 @@ fn collect_render_candidates(
         let Some((prefix, bare_raw)) = template_id.split_once(':') else {
             continue;
         };
-        if prefix == "CosmeticLocker" || prefix == "Currency" {
+        if matches!(
+            prefix,
+            "CosmeticLocker" | "Currency" | "CosmeticVariantToken" | "HomebaseBannerColor"
+        ) {
             continue;
         }
         if crate::locker_checker::is_hidden_locker_cosmetic(template_id) {

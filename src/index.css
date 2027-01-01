@@ -163,8 +163,146 @@
   }
   .pr-show-card,
   .apple-sheet-enter,
-  .apple-fade-enter {
+  .apple-fade-enter,
+  .gold-card,
+  .gold-btn {
     transition: none;
     animation: none;
   }
+}
+
+/* ===== Golden Luxury Locker Theme ===== */
+:root {
+  --gold-bg: #0A0A0D;
+  --gold-panel: #121318;
+  --gold-panel-2: #181A22;
+  --gold-panel-3: #20232E;
+  --gold-ivory: #F8F5EC;
+  --gold-accent: #E5C158;
+  --gold-mid: #D4AF37;
+  --gold-deep: #996515;
+  --gold-highlight: #F6E27A;
+  --gold-muted: #9A9589;
+  --gold-line: rgba(212, 175, 55, 0.22);
+  --gold-line-strong: rgba(246, 226, 122, 0.55);
+  --gold-gradient: linear-gradient(135deg, #F6E27A 0%, #D4AF37 50%, #996515 100%);
+  --font-gold-display: "Cinzel", Georgia, "Times New Roman", serif;
+  --font-gold-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-gold-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.gold-shell {
+  font-family: var(--font-gold-sans);
+  background:
+    radial-gradient(ellipse at 50% -10%, rgba(212, 175, 55, 0.12) 0%, transparent 55%),
+    var(--gold-bg);
+  color: var(--gold-ivory);
+  border: 1px solid var(--gold-line);
+  border-radius: 20px;
+}
+
+.gold-display {
+  font-family: var(--font-gold-display);
+  letter-spacing: 0.04em;
+}
+
+.gold-mono {
+  font-family: var(--font-gold-mono);
+}
+
+.gold-text {
+  background: var(--gold-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.gold-surface {
+  background: var(--gold-panel);
+  border: 1px solid var(--gold-line);
+}
+
+.gold-surface-elevated {
+  background: var(--gold-panel-2);
+  border: 1px solid var(--gold-line);
+}
+
+.gold-metallic-bar {
+  background: var(--gold-gradient);
+  height: 2px;
+}
+
+.gold-card {
+  background: linear-gradient(180deg, rgba(24, 26, 34, 0.96) 0%, rgba(16, 17, 23, 0.98) 100%);
+  border: 1px solid rgba(212, 175, 55, 0.2);
+  border-radius: 14px;
+  transition: transform 180ms cubic-bezier(0.25, 0.1, 0.25, 1), border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.gold-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(246, 226, 122, 0.52);
+  box-shadow: 0 8px 24px -10px rgba(212, 175, 55, 0.32), 0 0 0 1px rgba(246, 226, 122, 0.16);
+}
+
+.gold-card-selected {
+  border-color: rgba(246, 226, 122, 0.85);
+  box-shadow: 0 0 0 1px rgba(246, 226, 122, 0.4), 0 10px 28px -10px rgba(212, 175, 55, 0.45);
+}
+
+.gold-btn {
+  background: var(--gold-gradient);
+  color: #100E08;
+  font-weight: 700;
+  border: 1px solid rgba(246, 226, 122, 0.65);
+  transition: filter 160ms ease, transform 140ms ease;
+}
+
+.gold-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.gold-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.gold-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.gold-btn-ghost {
+  background: rgba(212, 175, 55, 0.08);
+  color: var(--gold-accent);
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.gold-btn-ghost:hover:not(:disabled) {
+  background: rgba(212, 175, 55, 0.16);
+  border-color: rgba(246, 226, 122, 0.58);
+  color: var(--gold-highlight);
+}
+
+.gold-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 600;
+  padding: 0.3rem 0.52rem;
+  border-radius: 6px;
+  border: 1px solid rgba(212, 175, 55, 0.38);
+  background: rgba(18, 19, 24, 0.9);
+  color: var(--gold-ivory);
+  white-space: nowrap;
+}
+
+.gold-drawer {
+  background: linear-gradient(180deg, rgba(18, 19, 24, 0.98) 0%, rgba(10, 10, 13, 0.99) 100%);
+  backdrop-filter: saturate(160%) blur(24px);
+  -webkit-backdrop-filter: saturate(160%) blur(24px);
+  border-left: 1px solid rgba(212, 175, 55, 0.35);
+  box-shadow: -20px 0 60px rgba(0, 0, 0, 0.65);
 }

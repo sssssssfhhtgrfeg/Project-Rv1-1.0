@@ -17,6 +17,7 @@ import {
 } from './vaultStore.ts';
 import {
   buildVaultAthenaProfile,
+  getCommonCoreBannerItems,
   getCosmeticIndex,
   syncVaultAthenaFile,
 } from './lockerChecker.ts';
@@ -194,11 +195,16 @@ function mapMcpSlotToVaultSlot(slotNameRaw: string): keyof EquippedLoadout | nul
   return null;
 }
 
-function buildCommonCoreProfile(accountOverride?: { accountId?: string; displayName?: string }) {
+export function buildCommonCoreProfile(accountOverride?: {
+  accountId?: string;
+  displayName?: string;
+  bannerItems?: Record<string, { templateId: string; attributes: Record<string, unknown>; quantity: number }>;
+}) {
   const vault = getVault();
   const resolved = resolveBackendAccount(accountOverride?.accountId);
   const targetAccountId = accountOverride?.accountId || resolved.accountId;
   const now = new Date().toISOString();
+  const bannerItems = accountOverride?.bannerItems || getCommonCoreBannerItems();
   return {
     profileRevision: 1,
     profileId: 'common_core',
@@ -230,6 +236,7 @@ function buildCommonCoreProfile(accountOverride?: { accountId?: string; displayN
               attributes: { platform: 'EpicPC' },
               quantity: 0,
             },
+            ...bannerItems,
           },
           stats: {
             attributes: {
@@ -239,6 +246,9 @@ function buildCommonCoreProfile(accountOverride?: { accountId?: string; displayN
               allowed_to_send_gifts: true,
               mfa_enabled: true,
               refund_credits: vault.returnTickets,
+              banner_icon: vault.selectedBannerIcon || 'BRS1Level10',
+              banner_color: vault.selectedBannerColor || 'DefaultColor17',
+              banner_count: Object.keys(bannerItems).length,
             },
           },
           commandRevision: 1,

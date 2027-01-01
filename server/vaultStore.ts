@@ -179,6 +179,9 @@ export interface PortalVaultState {
   onlineArchivedTemplateIds?: string[];
   customPresets?: CustomLockerPreset[];
   activePresetId?: string | null;
+  grantUnreleasedAssets?: boolean;
+  selectedBannerIcon?: string;
+  selectedBannerColor?: string;
   linkedDiscord?: {
     userId: string;
     username: string;
@@ -2129,4 +2132,32 @@ export function deleteCustomPreset(
     if (v.activePresetId === targetId) v.activePresetId = null;
   }, actor);
   return { ok: true, vault };
+}
+
+export function setVaultGrantUnreleasedAssets(
+  enabled: boolean,
+  actor = 'Web Portal',
+): PortalVaultState {
+  return updateVault((v) => {
+    v.grantUnreleasedAssets = Boolean(enabled);
+  }, actor);
+}
+
+export function setVaultSelectedBanner(
+  bannerIcon: string,
+  bannerColor: string,
+  actor = 'Web Portal',
+): PortalVaultState {
+  const cleanIcon = String(bannerIcon || '')
+    .replace(/^HomebaseBannerIcon:/i, '')
+    .replace(/[^a-zA-Z0-9_.-]/g, '')
+    .slice(0, 96);
+  const cleanColor = String(bannerColor || '')
+    .replace(/^HomebaseBannerColor:/i, '')
+    .replace(/[^a-zA-Z0-9_.-]/g, '')
+    .slice(0, 64);
+  return updateVault((v) => {
+    if (cleanIcon) v.selectedBannerIcon = cleanIcon;
+    if (cleanColor) v.selectedBannerColor = cleanColor;
+  }, actor);
 }
