@@ -153,6 +153,8 @@ export interface PortalVaultState {
   classicEmoteWheel?: boolean;
   victoryCrowns?: number;
   rankedRank?: string;
+  bannerIcon?: string;
+  bannerColor?: string;
   lastModifiedBy: string;
   updatedAt: string;
   athenaCreated?: string;
@@ -854,6 +856,8 @@ function createDefaultVault(): PortalVaultState {
     classicEmoteWheel: false,
     victoryCrowns: 2840,
     rankedRank: 'Unreal #1',
+    bannerIcon: 'HomebaseBannerIcon:OT11Banner',
+    bannerColor: 'HomebaseBannerColor:DefaultColor17',
     lastModifiedBy: 'System',
     updatedAt: new Date().toISOString(),
     athenaCreated: '2017-09-12T00:00:00.000Z',
@@ -1152,11 +1156,27 @@ export function revokeVaultItem(templateId: string, actor = 'Web Portal'): Porta
   }, actor);
 }
 
+function bareTemplateSuffix(raw: string): string {
+  const text = String(raw || '').trim();
+  return (text.includes(':') ? text.slice(text.lastIndexOf(':') + 1) : text).trim();
+}
+
 export function equipVaultItem(
   slot: keyof EquippedLoadout,
   templateId: string,
   actor = 'Web Portal',
 ): PortalVaultState {
+  const slotName = String(slot);
+  if (slotName === 'bannerIcon' || slotName === 'bannerColor') {
+    const bare = bareTemplateSuffix(templateId);
+    return updateVault((v) => {
+      if (slotName === 'bannerIcon') {
+        v.bannerIcon = `HomebaseBannerIcon:${bare}`;
+      } else {
+        v.bannerColor = `HomebaseBannerColor:${bare}`;
+      }
+    }, actor);
+  }
   const clean = slot === 'sprite' ? templateId.trim() : canonicalizeTemplateId(templateId);
   const isPurged =
     slot !== 'sprite' &&
@@ -1351,6 +1371,10 @@ export function applyCuratedPreset(
   const updated = updateVault((v) => {
     v.equipped = { ...v.equipped, ...targetPreset!.loadout };
     v.activePresetId = targetPreset!.id;
+    const presetBannerIcon = (targetPreset as { bannerIcon?: string }).bannerIcon;
+    const presetBannerColor = (targetPreset as { bannerColor?: string }).bannerColor;
+    if (presetBannerIcon) v.bannerIcon = `HomebaseBannerIcon:${bareTemplateSuffix(presetBannerIcon)}`;
+    if (presetBannerColor) v.bannerColor = `HomebaseBannerColor:${bareTemplateSuffix(presetBannerColor)}`;
     if (spritesToMerge) {
       if (!v.spriteProgress) v.spriteProgress = {};
       Object.assign(v.spriteProgress, spritesToMerge);

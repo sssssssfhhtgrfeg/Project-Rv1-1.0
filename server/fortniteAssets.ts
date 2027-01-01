@@ -91,6 +91,50 @@ export const LEGACY_ID_ALIASES: Record<string, string> = {
   bid_tbd_mechanicalengineer_owl: 'bid_533_mechanicalengineer',
 };
 
+/**
+ * Static Fortnite.gg numeric IDs for the well-known cosmetics used by embeds and tests.
+ * Keeps thumbnails stable on clean machines where the local Fortnite.gg cache is absent.
+ */
+const STATIC_FORTNITE_GG_IDS: Record<string, string> = {
+  cid_694_athena_commando_m_catburglar: '261',
+  cid_701_athena_commando_m_bananaagent: '253',
+  cid_566_athena_commando_m_crazyeight: '380',
+  cid_028_athena_commando_f: '899',
+  cid_017_athena_commando_m: '910',
+  cid_035_athena_commando_m_medieval: '892',
+  bid_004_blackknight: '1606',
+  pickaxe_lockjaw: '2550',
+  halloweenscythe: '2555',
+  pickaxe_id_179_starwand: '2642',
+  glider_warthog: '1379',
+  eid_takethel: '4032',
+  eid_griddles: '4674',
+  wrap_201_catburglar: '3128',
+  cid_030_athena_commando_m_halloween: '897',
+  cid_029_athena_commando_f_halloween: '898',
+  cid_703_athena_commando_m_cyclone: '251',
+  character_fearlessflighthero: '9656',
+  cid_971_athena_commando_m_jupiter_s0z6m: '3281',
+  shoes_atlasbrightattire: '23598',
+  bid_619_turbo: '1941',
+  cid_096_athena_commando_f_founder: '831',
+  cid_095_athena_commando_m_founder: '832',
+  cid_a_046_athena_commando_f_assembler: '4493',
+  cid_a_102_athena_commando_m_assemblel: '4901',
+  bid_033_founderfemale: '2056',
+  founderglider: '1323',
+  solo_umbrella: '1495',
+  cid_540_athena_commando_m_meteormanremix: '405',
+  cid_a_286_athena_commando_m_turtleneck: '6022',
+  cid_883_athena_commando_m_chonejonesy: '52',
+  cid_044_athena_commando_f_scipop: '883',
+  cid_116_athena_commando_m_carbideblack: '811',
+  cid_161_athena_commando_m_drift: '766',
+  cid_693_athena_commando_m_buffcat: '260',
+  cid_102_athena_commando_m_raven: '825',
+  emoji_battlebus: '1016',
+};
+
 interface CachedMetaRow {
   iconUrl?: string | null;
   fallbackIconUrl?: string | null;
@@ -187,6 +231,8 @@ export function getFortniteGgNumericId(idOrTemplate: string): string | null {
   if (map.has(rawBare)) return map.get(rawBare)!;
   const alias = LEGACY_ID_ALIASES[rawBare];
   if (alias && map.has(alias)) return map.get(alias)!;
+  const staticId = STATIC_FORTNITE_GG_IDS[rawBare] || (alias ? STATIC_FORTNITE_GG_IDS[alias] : undefined);
+  if (staticId) return staticId;
   return null;
 }
 

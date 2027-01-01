@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-pub const PROJECTR_V3_VERSION: &str = "3.0.0";
+pub const PROJECTR_V3_VERSION: &str = "4.0.0";
 
 /// Validates and normalizes a 32-byte AES key (64 hex characters, optional 0x prefix).
 pub fn normalize_aes_key(raw: &str) -> Result<String, String> {
@@ -208,7 +208,7 @@ impl NewSeasonDiff {
     pub fn to_markdown_summary(&self) -> String {
         let mut md = String::new();
         md.push_str(&format!(
-            "# 🔍 Project R V3.0.0 — Datamined Season Diff\n\n**Generated:** {} UTC\n**Hardware Profile:** {}\n**Scan Duration:** {} ms\n**Total Assets Indexed:** {}\n**Locked Containers:** {}\n\n",
+            "# 🔍 Project R V4.0.0 — Datamined Season Diff\n\n**Generated:** {} UTC\n**Hardware Profile:** {}\n**Scan Duration:** {} ms\n**Total Assets Indexed:** {}\n**Locked Containers:** {}\n\n",
             self.generated_at.format("%Y-%m-%d %H:%M:%S"),
             self.hardware_profile,
             self.scan_duration_ms,

@@ -336,6 +336,7 @@ function singleWeaponEntry(
 }
 
 const STW_METADATA_FILE = path.resolve(process.cwd(), 'cache', 'stw', 'metadata_index.json');
+const STW_BUNDLED_METADATA_FILE = path.resolve(process.cwd(), 'data', 'stw', 'metadata_index.json');
 
 interface RawStwMetaIndexItem {
   id: string;
@@ -566,17 +567,20 @@ function buildCuratedFallbackEntries(): StwMaxEntry[] {
 
 export function getVerifiedReleasedStwCatalog(): StwMaxEntry[] {
   const curated = buildCuratedFallbackEntries();
-  if (!fs.existsSync(STW_METADATA_FILE)) {
+  const metadataFile = fs.existsSync(STW_METADATA_FILE)
+    ? STW_METADATA_FILE
+    : (fs.existsSync(STW_BUNDLED_METADATA_FILE) ? STW_BUNDLED_METADATA_FILE : null);
+  if (!metadataFile) {
     return curated;
   }
 
   try {
-    const stat = fs.statSync(STW_METADATA_FILE);
+    const stat = fs.statSync(metadataFile);
     if (cachedDynamicCatalog && cachedDynamicCatalog.mtimeMs === stat.mtimeMs) {
       return cachedDynamicCatalog.entries;
     }
 
-    const parsed = JSON.parse(fs.readFileSync(STW_METADATA_FILE, 'utf8')) as {
+    const parsed = JSON.parse(fs.readFileSync(metadataFile, 'utf8')) as {
       items?: RawStwMetaIndexItem[];
     };
     const rawItems = Array.isArray(parsed.items) ? parsed.items : [];

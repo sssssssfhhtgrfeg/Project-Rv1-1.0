@@ -1062,6 +1062,7 @@ struct MatchRewardPayload {
     std::string stw_mission_type;
     std::string stw_zone;
     bool msk_mythic_cache = false;
+    std::string playlist_id;
 };
 
 struct OutpostSnapshot {
@@ -1152,6 +1153,21 @@ public:
     void ClearAll();
 };
 
+struct StwSurvivor {
+    uint32_t survivor_id = 0;
+    std::string display_name;
+    bool rescued = false;
+    double health = 100.0;
+};
+
+struct StwLootPickup {
+    uint32_t pickup_id = 0;
+    std::string kind;
+    std::string template_id;
+    uint32_t amount = 1;
+    bool collected = false;
+};
+
 class StwManager {
 public:
     static StwManager& Instance();
@@ -1164,6 +1180,17 @@ public:
     double ObjectiveHealth() const;
     bool CollectBluGlo(uint32_t amount);
     bool ActivatePylon(const std::string& pylon_kind);
+    uint32_t SpawnSurvivor(const std::string& display_name = "");
+    uint32_t SpawnSurvivorsForMission();
+    bool RescueSurvivor(uint32_t survivor_id);
+    uint32_t ActiveSurvivorCount() const;
+    uint32_t RescuedSurvivorCount() const;
+    std::vector<StwSurvivor> SurvivorsSnapshot() const;
+    uint32_t SpawnLootPickup(const std::string& kind, const std::string& template_id, uint32_t amount = 1);
+    bool CollectLoot(uint32_t pickup_id);
+    uint32_t ActiveLootCount() const;
+    uint32_t CollectedLootCount() const;
+    std::vector<StwLootPickup> LootSnapshot() const;
     bool CraftSchematic(const std::string& template_id, uint32_t durability = 100);
     bool PlaceTrap(const std::string& trap_id, uint32_t durability = 60);
     bool GiveMaterial(const std::string& material_id, uint32_t amount);

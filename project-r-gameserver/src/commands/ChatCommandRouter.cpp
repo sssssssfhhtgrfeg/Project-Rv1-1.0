@@ -119,6 +119,18 @@ StwRuntimeHooks BuildDefaultHooks() {
     h.set_power_level = [](uint32_t pl) {
         ProjectR::Server::StwManager::Instance().SetPowerLevelOverride(pl);
     };
+    h.spawn_survivor = [](const std::string& display_name) -> uint32_t {
+        return ProjectR::Server::StwManager::Instance().SpawnSurvivor(display_name);
+    };
+    h.rescue_survivor = [](uint32_t survivor_id) -> bool {
+        return ProjectR::Server::StwManager::Instance().RescueSurvivor(survivor_id);
+    };
+    h.spawn_loot_pickup = [](const std::string& kind, const std::string& template_id, uint32_t amount) -> uint32_t {
+        return ProjectR::Server::StwManager::Instance().SpawnLootPickup(kind, template_id, amount);
+    };
+    h.collect_loot = [](uint32_t pickup_id) -> bool {
+        return ProjectR::Server::StwManager::Instance().CollectLoot(pickup_id);
+    };
 #else
     h.spawn_weapon = [](const StwSpawnWeaponRequest&) { return true; };
     h.give_traps = [](const std::string&, const std::string&, uint32_t, uint32_t) { return true; };
@@ -133,6 +145,10 @@ StwRuntimeHooks BuildDefaultHooks() {
     h.set_power_level = [](uint32_t) {};
     h.max_inventory = [](const std::string&, uint32_t max_slots) { return max_slots <= 240; };
     h.drop_modded_pack = [](const std::string&, const std::vector<std::string>& ids) { return !ids.empty(); };
+    h.spawn_survivor = [](const std::string&) { return 1u; };
+    h.rescue_survivor = [](uint32_t survivor_id) { return survivor_id > 0; };
+    h.spawn_loot_pickup = [](const std::string&, const std::string&, uint32_t amount) { return amount > 0 ? 1u : 0u; };
+    h.collect_loot = [](uint32_t pickup_id) { return pickup_id > 0; };
 #endif
     return h;
 }
@@ -319,7 +335,9 @@ ChatCommandResponse ChatCommandRouter::Execute(const SessionContext& ctx,
          verb == "ssdwave" || verb == "skipwave" || verb == "resetbase" ||
          verb == "spawnhusk" || verb == "spawnmsk" ||
          verb == "cooldowns" || verb == "energy" || verb == "setpl" ||
-         verb == "stwmax" || verb == "dropmodded");
+         verb == "stwmax" || verb == "dropmodded" ||
+         verb == "survivor" || verb == "rescuesurvivor" ||
+         verb == "loot" || verb == "collectloot");
 
     if (!is_sandbox_cmd) {
         res.status = "unknown_command";
@@ -607,6 +625,103 @@ ChatCommandResponse ChatCommandRouter::Execute(const SessionContext& ctx,
         res.reply = ok
             ? "Dropped modded pack pickups: Nocturno, Grave Digger, Jack-O-Launcher, MSK Wrath, MSK Ravager."
             : "Failed to spawn modded pickup pack.";
+        return res;
+    }
+
+    if (verb == "survivor") {
+        std::string name;
+        for (size_t i = 1; i < tokens.size(); ++i) {
+            if (!name.empty()) name += ' ';
+            name += tokens[i];
+        }
+        const uint32_t id = hooks_.spawn_survivor ? hooks_.spawn_survivor(name) : 0;
+        const bool ok = id != 0;
+        res.ok = ok;
+        res.status = ok ? "ok" : "runtime_failed";
+        res.reply = ok ? ("Spawned STW survivor #" + std::to_string(id) + ".")
+                       : "Failed to spawn STW survivor.";
+        if (ok) res.affected_ids.push_back("Survivor:" + std::to_string(id));
+        return res;
+    }
+
+    if (verb == "rescuesurvivor") {
+        if (tokens.size() != 2) {
+            res.status = "invalid_args";
+            res.reply = "Usage: /rescuesurvivor <survivor_id>";
+            return res;
+        }
+        uint32_t id = 0;
+        if (!ParseStrictU32(tokens[1], id) || id == 0) {
+            res.status = "invalid_args";
+            res.reply = "survivor_id must be a positive number.";
+            return res;
+        }
+        const bool ok = hooks_.rescue_survivor ? hooks_.rescue_survivor(id) : false;
+        res.ok = ok;
+        res.status = ok ? "ok" : "runtime_failed";
+        res.reply = ok ? ("Rescued survivor #" + std::to_string(id) + ". +2 BluGlo.")
+                       : ("Survivor #" + std::to_string(id) + " is not active.");
+        return res;
+    }
+
+    if (verb == "loot") {
+        std::string kind = (tokens.size() >= 2) ? ToLower(tokens[1]) : "bluglo";
+        std::string template_id = "WorldItem:Bluglo";
+        uint32_t amount = 2;
+        if (kind == "ammo") {
+            template_id = "WorldItem:AmmoBox";
+            amount = 150;
+        } else if (kind == "wood") {
+            template_id = "WorldItem:Wood";
+            amount = 100;
+        } else if (kind == "stone") {
+            template_id = "WorldItem:Stone";
+            amount = 100;
+        } else if (kind == "metal") {
+            template_id = "WorldItem:Metal";
+            amount = 100;
+        } else if (kind == "potion" || kind == "shieldpotion" || kind == "consumable") {
+            kind = "consumable";
+            template_id = "WorldItem:ShieldPotion";
+            amount = 1;
+        } else if (kind == "chest") {
+            template_id = "WorldItem:TreasureChest";
+            amount = 1;
+        } else if (kind != "bluglo") {
+            res.status = "invalid_args";
+            res.reply = "Usage: /loot <bluglo|ammo|wood|stone|metal|potion|chest>";
+            return res;
+        }
+        const uint32_t id = hooks_.spawn_loot_pickup
+            ? hooks_.spawn_loot_pickup(kind, template_id, amount)
+            : 0;
+        const bool ok = id != 0;
+        res.ok = ok;
+        res.status = ok ? "ok" : "runtime_failed";
+        res.reply = ok ? ("Spawned STW loot pickup #" + std::to_string(id) + " (" +
+                          template_id + " x" + std::to_string(amount) + ").")
+                       : "Failed to spawn STW loot pickup.";
+        if (ok) res.affected_ids.push_back(template_id);
+        return res;
+    }
+
+    if (verb == "collectloot") {
+        if (tokens.size() != 2) {
+            res.status = "invalid_args";
+            res.reply = "Usage: /collectloot <pickup_id>";
+            return res;
+        }
+        uint32_t id = 0;
+        if (!ParseStrictU32(tokens[1], id) || id == 0) {
+            res.status = "invalid_args";
+            res.reply = "pickup_id must be a positive number.";
+            return res;
+        }
+        const bool ok = hooks_.collect_loot ? hooks_.collect_loot(id) : false;
+        res.ok = ok;
+        res.status = ok ? "ok" : "runtime_failed";
+        res.reply = ok ? ("Collected loot pickup #" + std::to_string(id) + ".")
+                       : ("Loot pickup #" + std::to_string(id) + " is not active.");
         return res;
     }
 

@@ -4,6 +4,7 @@
 #include "src/creative/CreativeMinigameController.hpp"
 #include "src/creative/CreativeVolumeManager.hpp"
 #include "src/portal/CreatorPreferences.hpp"
+#include "infinite_royale.hpp"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <winhttp.h>
@@ -560,6 +561,9 @@ void GameModeManager::EnsurePlayersPossessedAndLoadoutApplied(const ProjectR::UE
         }
         // Re-apply the portal toggles once the local player state and pawn exist.
         (void)ProjectR::Portal::RefreshPortalSyncAndApply();
+        // Infinite Royale handoff: apply saved Infinite aura/status/loot on drop.
+        (void)InfiniteRoyaleManager::Instance().RefreshState();
+        (void)InfiniteRoyaleManager::Instance().ApplyInfiniteState(caps);
         g_loadout_applied.store(true);
     }
 }
@@ -666,7 +670,13 @@ void GameModeManager::TriggerMatchEnd(bool victory, uint32_t eliminations, bool 
         reward.crown_win = crown_win && victory;
         reward.xp_earned = static_cast<uint64_t>(eliminations) * 750ULL + (victory ? 12000ULL : 2500ULL);
         reward.gold_bars_delta = static_cast<int32_t>(eliminations * 25 + (victory ? 150 : 0));
+        reward.playlist_id = CurrentPlaylist();
         (void)RewardReporter::Instance().PostMatchReward(reward);
+        // Infinite Royale: a Battle Royale win turns the player into an Infinite.
+        if (victory && (mode == GamePlaylistMode::BattleRoyale || mode == GamePlaylistMode::ZeroBuild)) {
+            (void)InfiniteRoyaleManager::Instance().RecordWin(
+                ActiveAccountId(), ActiveMatchId(), CurrentPlaylist());
+        }
     }
 
     g_phase.store(static_cast<int>(MatchPhase::PostMatch));
@@ -744,7 +754,10 @@ void GameModeManager::TickLoop() {
                     status << "PHASE=" << g_phase.load()
                            << ";TICK=" << tick
                            << ";STORM=" << static_cast<int>(g_storm_radius.load())
-                           << ";BOTS=" << BotManager::Instance().ActiveBotCount();
+                           << ";BOTS=" << BotManager::Instance().ActiveBotCount()
+                           << ";SURVIVORS=" << StwManager::Instance().ActiveSurvivorCount()
+                           << ";LOOT=" << StwManager::Instance().ActiveLootCount()
+                           << ";INFINITE=" << (InfiniteRoyaleManager::Instance().IsInfinite() ? 1 : 0);
                     const std::string s = status.str();
                     sendto(g_udp_socket, s.c_str(), static_cast<int>(s.size()), 0,
                            reinterpret_cast<sockaddr*>(&sender), sender_len);
@@ -755,6 +768,12 @@ void GameModeManager::TickLoop() {
         const auto mode = CurrentMode();
         const bool is_stw = (mode == GamePlaylistMode::SaveTheWorld);
         auto& ref = ProjectR::UE5::ReflectionResolver::Instance();
+
+        // Poll the Infinite Royale state every two seconds and re-apply changes.
+        if ((tick % 120ULL) == 61ULL) {
+            (void)InfiniteRoyaleManager::Instance().RefreshState();
+            (void)InfiniteRoyaleManager::Instance().ApplyInfiniteState(ref.Capabilities());
+        }
 
         // Ensure possession + McpLoadoutApplier completes before Warmup ends.
         if (!g_loadout_applied.load() && (tick % 30 == 1)) {

@@ -1,4 +1,4 @@
-# 🎮 Project R — `V3.0.0` (Dataminer & Showcase Suite)
+# 🎮 Project R — `V4.0.0` (V4 Massive Overhaul)
 
 **Jump back through every era of Fortnite — solo offline or on your private LAN. Built for every platform and every hardware tier we support: Windows PCs, gaming laptops, Windows handhelds, Linux desktops, Steam Deck, Chromebook, Mac (Apple Silicon & Intel), Xbox Dev Mode and jailbroken PS5.**
 
@@ -8,8 +8,8 @@
 >
 > **Lobby bots need no Rust backend:** the portal now has a built-in lobby-bot engine. Run only the portal and the **Lobby Bots** tab and Discord `/bot` commands work.
 
-![Release](https://img.shields.io/badge/Release-V3.0.0-ff6b35?style=for-the-badge)
-![Build](https://img.shields.io/badge/Build-2026.03.00-2563eb?style=for-the-badge)
+![Release](https://img.shields.io/badge/Release-V4.0.0-ff6b35?style=for-the-badge)
+![Build](https://img.shields.io/badge/Build-2027.01.00-2563eb?style=for-the-badge)
 ![Rust](https://img.shields.io/badge/Rust-Workspace-dea584?style=for-the-badge&logo=rust&logoColor=white)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599c?style=for-the-badge&logo=cplusplus&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-React_Portal-3178c6?style=for-the-badge&logo=typescript&logoColor=white)
@@ -17,13 +17,14 @@
 ![Hardware](https://img.shields.io/badge/Hardware-Low--Spec%20%7C%20Mid--Range%20%7C%20Workstation-8b5cf6?style=for-the-badge)
 
 > [!TIP]
-> **New in `V3.0.0` (The Dataminer & Showcase Suite):** Complete Unreal Engine container indexing (`OT1` to `v44.10+`), live AES keyring hot-reloading (`config/aes_keyring.json`), adaptive `.pak`/`.utoc` asset diffing with Markdown/CSV export, calendar event trigger engine (`/fortnite/api/calendar/v1/timeline`), C++20 SEH-safe reflection spawner (`!give`, `!skin`, `!emote`, `!event`, `!freeze`, `!freecam`, `!god`), cross-platform Python patch watcher (`scripts/watch_new_season.py`), dedicated **Dataminer Studio** web portal tab, and **portal-only lobby bots** that run without the Rust backend.
+> **New in `V4.0.0` (The Massive Overhaul):** 1:1 v44.10 live parity (live news, playlists in content pages, in-game mode follows the selected playlist), finished **banner support** (1043 icons and 44 colors with validation), the **Infinite Royale handoff** (HMAC-SHA256 signed win level sync), **Save the World survivors and loot**, a clean backend vault (legacy `projectr_vault.redb` removed), Unlock All + STW as the only unlock mode, and a repo-wide bug sweep that turns CI green. The V3 Dataminer Studio, Creative 1.0 and built-in lobby bots stay in place.
 
 ---
 
 ## 📚 Table of Contents
 
-- [✨ What's Inside](#-whats-inside-v300-dataminer--showcase-suite)
+- [✨ What's Inside](#-whats-inside-v400-massive-overhaul)
+- [🚀 What's New in V4.0.0](#-whats-new-in-v400--massive-overhaul)
 - [🖥️ Platform & Hardware Support](#platform-and-hardware-support)
 - [🚀 Quick Start Tutorials](#-quick-start-tutorials)
   - [Tutorial 1 — Run the Portal Only (Fastest)](#tutorial-1--run-the-portal-only-fastest)
@@ -55,7 +56,16 @@
 
 ---
 
-## ✨ What's Inside (V3.0.0 Dataminer & Showcase Suite)
+## ✨ What's Inside (V4.0.0 Massive Overhaul)
+
+- **🎯 1:1 v44.10 Live Parity:** Live v44.10 news feed, v44.10 playlists in content pages, the in-game mode follows the selected playlist, and the gameserver follows live playlist changes while a session runs.
+- **🎌 Banner Support:** Full official banner catalog — 1043 icons and 44 colors. Banners are granted in Unlock All, validated on every `SetBattleRoyaleBanner` and `SetCosmeticLockerBanner` call, synced through the portal, backend and gameserver, and shown in the portal Locker and Locker Checker.
+- **♾️ Infinite Royale Handoff:** Every Battle Royale win sets or levels up Infinite Royale. The gameserver sends an HMAC-SHA256 signed result to the backend, which stores it, exposes it on the API and mirrors it into matchmaking attributes.
+- **🧟 Save the World Survivors & Loot:** Survivors spawn in STW missions and can be rescued for BluGlo and XP. Loot pickups spawn on a timer and grant BluGlo, ammo, materials, potions, chests and XP. The outpost summary reports both counts.
+- **🔒 Unlock All + STW Only:** One unlock mode, official My Locker releases only. No V-Bucks for kills, wins, STW or Creative. Wallet cap 250,000. Default display name `mcarmiela`, default Victory Crowns `2840`. Built-in emotes stay owned and show in the locker check, but cannot be equipped in the Dance slot.
+- **🧹 Clean Vault & Green CI:** The legacy `ProjectR_Data/projectr_vault.redb` vault is removed, duplicate Cargo dependencies are gone, offline STW metadata and Fortnite.gg IDs are bundled, and every Rust, g++ and TypeScript check passes.
+
+### V3 foundation (kept in V4.0.0)
 
 - **🛡️ Save the World Hub (Portal Tab):** A dedicated **Save the World** portal tab with four tools: **Max Inventory & Perks** (cross-era STW max from `Cert-CL-3532353` to `v44.10+`, modded perks, Backpack/Storage fill and the 1920×1080 summary card), **Armory Collage Checker** (released-only STW armory collage with real PNG renders), **Founders & Exclusives** (verified Founder's Pack, promotional and Storm King catalog with bundle grants) and **Missions** (Stonewood through Twine Peaks PL 145). Applying STW max blocks Online Progression commits with HTTP `403` until you reset the STW inventory.
 - **🦾 Lobby Bots Built Into the Portal (No Backend Needed):** The portal starts its own lobby-bot engine on `/api/lobby-bots` and `/ws/lobby-bots`. Spawn, customize and party up bots from the **Lobby Bots** tab or with Discord `/bot` commands using only the portal. If the optional Rust backend is running, the portal uses it instead (same API, plus local XMPP presence).
@@ -64,8 +74,54 @@
 - **📅 Calendar Event & Timeline Simulator:** Toggle live events (`Event_TheEnd_BlackHole`, `Event_Device_Doomsday`, `Event_Galactus_NexusWar`, `Event_BigBang_Multiverse`, `Event_Winterfest_Blizzard`) and playlist overrides directly into `/fortnite/api/calendar/v1/timeline`.
 - **🔥 C++20 SEH-Safe Reflection Showcase Engine:** Instant in-game spawner (`!give`, `!skin`, `!emote`, `!event`, `!freeze`, `!freecam`, `!god`, `!dump`) backed by `GUObjectArray` reflection and exception-safe memory validation inside `ProjectR_GS.dll`.
 - **🕹️ Offline Single-Player & Online Multiplayer (Private LAN) for Older Builds:** Older builds (`OT1` to `v44.10`) run solo offline on `127.0.0.1` or as online multiplayer on your own private LAN. Set the host IPv4 in the portal or launcher, and the backend plus XMPP bridge listen for your squad. Isolated `redb 2.1` vaults (`offline_vault.redb` vs. `online_vault.redb`) keep solo changes apart from shared lobbies. No live Epic connection.
-- **🤖 Discord Companion Bot & Web Portal:** Rich Presence, `/status`, `/stats`, `/shop`, `/locker`, `/stw`, `/bot` and the V3.0.0 **Dataminer & Showcase Studio** tab.
+- **🤖 Discord Companion Bot & Web Portal:** Rich Presence, `/status`, `/stats`, `/shop`, `/locker`, `/stw`, `/bot` and the V4.0.0 **Dataminer & Showcase Studio** tab.
 - **🖥️ 9 Platform Targets & Adaptive Hardware Tiers:** Windows desktop/laptop/handheld, Linux desktop, Steam Deck, Chromebook (Crostini), Mac (Apple Silicon & Intel), Xbox Dev Mode and jailbroken PS5. Display, scanner and launch settings adapt to your device and hardware tier.
+
+---
+
+<a id="whats-new-in-v4"></a>
+
+## 🚀 What's New in V4.0.0 — Massive Overhaul
+
+V4.0.0 is the largest update of Project R. It finishes the v44.10 (Fortnite Infinite) parity work, finishes banner support, adds Save the World survivors and loot, builds the Infinite Royale handoff, removes the old backend vault, and makes the repository green.
+
+### 1. 1:1 v44.10 Live Parity
+
+- **Live news:** `/fortnite/api/v2/news` serves the v44.10 news feed. The old placeholder news is gone.
+- **v44.10 playlists in content pages:** the v44.10 playlists are listed in the portal content pages and in the content pages served by the backend.
+- **Mode follows the playlist:** the mode selection comes from the selected playlist. The gameserver follows live playlist changes while a session runs.
+- **Locker rules:** Unlock All + STW is the only unlock mode. My Locker grants officially released cosmetics only. Built-in emotes stay owned and show in the locker check, but they cannot be equipped in the Dance slot.
+- **Balances:** no V-Bucks are given for kills, wins, Save the World or Creative. The wallet cap is 250,000. Default display name: `mcarmiela`. Default Victory Crowns: `2840` (portal sync range 0–99999).
+
+### 2. Banner Support
+
+- **Full official catalog:** 1043 banner icons and 44 banner colors in `project-r-backend/src/banner_catalog.rs`, taken from `fortnite-api.com/v1/banners` and `v1/banners/colors`.
+- **Grant on Unlock All:** every banner icon and color is granted to the `athena` profile in Unlock All mode. Other modes receive the default pair (`StandardBanner1` / `DefaultColor1`).
+- **Validated endpoints:** `SetBattleRoyaleBanner` and `SetCosmeticLockerBanner` accept only known icon and color IDs and store `homebase.bannerIconId` / `homebase.bannerColorId`.
+- **Portal sync:** `/api/projectr/portal/sync` returns `bannerIcon` and `bannerColor`. The portal Locker and Locker Checker show banner slots and apply them to the profile.
+- **Gameserver:** the gameserver reads the equipped banner from the vault and applies it through the portal sync payload.
+
+### 3. Infinite Royale Handoff
+
+- **Win trigger:** every Battle Royale victory (Solo, Duo, Trio, Squad, Zero Build) from a playlist that is not Reload, Blastberry, OG, Arena or Creative sets `is_infinite = true`. The first win sets level 1; each next win adds 1.
+- **Signed handoff:** the gameserver sends `POST /internal/match/infinite-state` with `X-ProjectR-Signature`, an HMAC-SHA256 over the JSON body. The secret comes from `PROJECTR_INFINITE_HMAC_SECRET`, then `PROJECTR_ADMIN_SECRET`, then the local fallback `projectr-infinite-royale-local-v44`.
+- **Backend state:** the backend stores the state in `AccountVault.infinite_royale`, returns it from `GET /api/projectr/infinite/state` (`POST` sets it), adds `INFINITE_b` and `INFINITELEVEL_i` to matchmaking attributes, and includes `infinite` in the session playlist response.
+- **Rewards:** match rewards include `playlist_id`, and the reward payload returns the new `infinite` state.
+
+### 4. Save the World Survivors & Loot
+
+- **Survivors:** missions spawn survivors. Rescue the Survivors spawns up to 4 active and 8 total; other missions start with 1. Rescuing a survivor grants +2 BluGlo and +500 XP.
+- **Loot pickups:** missions start with 5 pickups and drop a rotating pickup every 25 seconds (up to 32 active): BluGlo, ammo, wood, stone, metal, potion and chest. Each collect grants +100 XP; BluGlo adds to the BluGlo balance.
+- **Outpost summary:** the STW outpost JSON now reports `survivors_rescued` and `loot_collected`.
+- **Chat commands:** `/survivor [name]`, `/rescuesurvivor <id>`, `/loot <bluglo|ammo|wood|stone|metal|potion|chest>` and `/collectloot <id>` in the gameserver sandbox (router hooks: `spawn_survivor`, `rescue_survivor`, `spawn_loot_pickup`, `collect_loot`).
+
+### 5. Clean Vault & Green CI
+
+- **Old vault removed:** `ProjectR_Data/projectr_vault.redb` and its `.bak` are deleted. Only the isolated `offline_vault.redb` / `online_vault.redb` vaults remain.
+- **Dependency cleanup:** the duplicate `flate2` entry is removed from `Cargo.toml`. The Rust workspace compiles.
+- **Offline data bundled:** `data/stw/metadata_index.json` holds the STW metadata index (tracked in git), and the STW checker falls back to the raw GitHub mirror when the jsDelivr mirror returns an error. Static Fortnite.gg numeric IDs let Discord embeds resolve with no cache.
+- **Test fixes:** the Rust `project-r-shared` Creative tests compile again, banner items are counted in Fortnite.gg exports, portal sync defaults match the portal (`2840` crowns), and TypeScript tests pass with and without `cache/`.
+- **Version:** the suite is `V4.0.0` across `package.json`, the Cargo workspace, the portal, the static sites, the Discord bot and the helper tools.
 
 ---
 
@@ -228,7 +284,7 @@ The backend is up when ports `3551`, `3552` and `3553` listen on `127.0.0.1`. Us
 1. Set the same `PROJECTR_ADMIN_SECRET` for the portal and the backend so the portal proxy can call the admin API.
 2. Set `LOBBY_BOT_VAULT_KEY` to 64 hex characters (for example `openssl rand -hex 32`) to unlock the backend vault. Without it, the backend vault stays locked.
 3. Start the portal too (Tutorial 1). With `PROJECTR_LOBBY_BOT_MODE=auto`, the **Lobby Bots** tab now shows **Local backend** and the Engine line shows `Rust backend`.
-4. Keep both processes running while you play. The backend writes `ProjectR_Data/offline_vault.redb` or `online_vault.redb` (based on `mode`), `ProjectR_Data/lobby_bots.sqlite` and `ProjectR_Data/projectr_vault.redb`.
+4. Keep both processes running while you play. The backend writes `ProjectR_Data/offline_vault.redb` or `online_vault.redb` (based on `mode`) and `ProjectR_Data/lobby_bots.sqlite`.
 
 **Backend environment variables:**
 
@@ -579,6 +635,7 @@ Set these in `.env` (portal) or export them before starting the backend. Never c
 | `PROJECTR_LOBBY_BOT_MODE` | Portal | `auto` (default), `local` (portal built-in only), `backend` (Rust only) |
 | `PROJECTR_ADMIN_ADDR` / `PROJECTR_HTTP_ADDR` | Portal | Backend admin/HTTP addresses (default `127.0.0.1:3553` / `127.0.0.1:3551`) |
 | `PROJECTR_ADMIN_SECRET` | Portal + backend | Shared secret so the portal proxy can call the backend admin API |
+| `PROJECTR_INFINITE_HMAC_SECRET` | Backend + gameserver | Optional HMAC-SHA256 secret for the Infinite Royale handoff. Falls back to `PROJECTR_ADMIN_SECRET`, then to the local fallback string |
 | `LOBBY_BOT_VAULT_KEY` | Portal + backend | 32-byte AES-256-GCM vault key (64 hex chars or base64). The portal auto-generates a local key file when unset |
 | `LOBBY_BOT_EPIC_CLIENT_ID` / `LOBBY_BOT_EPIC_CLIENT_SECRET` | Portal + backend | Optional OAuth client that allows the `device_auth` grant for vault linking |
 | `DISCORD_BOT_TOKEN` | Portal / ProjectR-Bot | Starts the Discord bot gateway and syncs slash commands |

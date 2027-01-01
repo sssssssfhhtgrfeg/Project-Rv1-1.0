@@ -279,14 +279,14 @@ export function runCommandAgainstVault(
   const COLOR_GREEN = 0x16a34a;
   const COLOR_RED = 0xdc2626;
   const actor = `Discord (@${invoker})`;
-  const footer = { text: 'Project R V3.0.0 • Official Fortnite PNGs (No AI)' };
+  const footer = { text: 'Project R V4.0.0 • Official Fortnite PNGs (No AI)' };
 
   switch (commandName) {
     case 'status': {
       const v = getVault();
       const thumb = resolveCosmeticPngUrl(v.equipped.character, undefined, FORTNITE_PNGS.theScientist);
       return {
-        title: `Project R V3.0.0 — Cloud & Vault (${formatBuildLabel(v.buildVersion)})`,
+        title: `Project R V4.0.0 — Cloud & Vault (${formatBuildLabel(v.buildVersion)})`,
         description: [
           `**Mode:** \`${v.progressionMode}\` (${formatLockerCountLabel(v)})`,
           `**V-Bucks:** \`${v.vbucks.toLocaleString()}\` | **BP Level:** \`${v.battlePassLevel.toLocaleString()}\` (\`${v.xp.toLocaleString()} XP\`)`,
@@ -426,7 +426,7 @@ export function runCommandAgainstVault(
       if (action === 'status') {
         const v = getVault();
         return {
-          title: 'ProjectR-Launcher V3.0.0 — Queue & Features',
+          title: 'ProjectR-Launcher V4.0.0 — Queue & Features',
           description: [
             `**Version:** \`${formatBuildLabel(v.buildVersion)}\` | **Target Device:** \`${v.targetDevice}\``,
             `**Playlist:** \`${v.playlistId}\` | **Merged BT AI Bots:** \`${v.botCount}\``,
@@ -869,7 +869,7 @@ export function runCommandAgainstVault(
 
     case 'sites': {
       return {
-        title: 'Project R V3.0.0 — Static Sites & Releases',
+        title: 'Project R V4.0.0 — Static Sites & Releases',
         description: [
           '**Multiplayer Site (Online / Private LAN):** https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/multiplayer/',
           '**Offline Site (Single-Player):** https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline/',
@@ -892,7 +892,7 @@ export function runCommandAgainstVault(
       const dynCount = Object.keys(kr.dynamic_keys).length;
       const evCount = Object.keys(tl.events).length;
       return {
-        title: 'V3.0.0 Dataminer & Showcase Studio',
+        title: 'V4.0.0 Dataminer & Showcase Studio (Massive Overhaul)',
         description: [
           `**Hardware Tier:** \`${hw.tier}\` (${hw.platform}, ${hw.cpu_cores} cores)`,
           `**Main AES Key:** \`${mainSet ? 'Configured' : 'Unset'}\` | **Dynamic Pak Keys:** \`${dynCount}\``,
@@ -1381,7 +1381,7 @@ export async function runFnggCommand(
           `**Exported Items:** \`${exported}\` | **Bundles:** \`${bundles}\` | **Custom / Unmapped:** \`${unmapped}\``,
         ].join('\n'),
         color: COLOR_GOLD,
-        footer: { text: 'Project R V3.0.0 • Fortnite.gg Locker Export' },
+        footer: { text: 'Project R V4.0.0 • Fortnite.gg Locker Export' },
       },
       components: [
         {
@@ -2159,7 +2159,7 @@ export function startDiscordBotGateway(token: string) {
                       },
                       image: { url: `attachment://${summary.filename}` },
                       footer: {
-                        text: `Project R V3.0.0 • Official Fortnite PNGs (No AI) • ${summary.elapsedMs}ms (${summary.cacheHits} cached)`,
+                        text: `Project R V4.0.0 • Official Fortnite PNGs (No AI) • ${summary.elapsedMs}ms (${summary.cacheHits} cached)`,
                       },
                     },
                   ],

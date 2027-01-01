@@ -27,6 +27,8 @@ std::atomic<uint32_t> g_bluglo{0};
 std::atomic<double> g_objective_timer{240.0};
 std::atomic<double> g_objective_hp{100.0};
 std::atomic<double> g_wave_spawn_accum{0.0};
+std::atomic<double> g_survivor_spawn_accum{0.0};
+std::atomic<double> g_loot_spawn_accum{0.0};
 
 std::string g_zone_name = "TwinePeaks";
 uint32_t g_structures_built = 0;
@@ -34,6 +36,12 @@ std::vector<CraftedItem> g_placed_traps;
 std::vector<CraftedItem> g_crafted_weapons;
 std::vector<std::string> g_active_pylons;
 std::vector<std::string> g_active_gadgets;
+std::vector<StwSurvivor> g_survivors;
+std::vector<StwLootPickup> g_loot_pickups;
+uint32_t g_next_survivor_id = 1;
+uint32_t g_next_pickup_id = 1;
+uint32_t g_survivors_rescued_total = 0;
+uint32_t g_loot_collected_total = 0;
 
 StwMissionType ClassifyStwMission(const std::string& playlist_id) {
     if (playlist_id.find("StormKing") != std::string::npos || playlist_id.find("MSK") != std::string::npos) {
@@ -86,6 +94,38 @@ std::string InferZoneName(const std::string& playlist_id) {
     if (playlist_id.find("Dungeon") != std::string::npos) return "Dungeons";
     return "TwinePeaks";
 }
+const char* const kSurvivorNames[] = {
+    "Cedar", "Riggs", "Maya", "Taro", "Ned", "Penny", "Kyle", "Jess"
+};
+constexpr uint32_t kSurvivorNameCount =
+    static_cast<uint32_t>(sizeof(kSurvivorNames) / sizeof(kSurvivorNames[0]));
+
+uint32_t AddSurvivorLocked(const std::string& display_name) {
+    if (g_survivors.size() >= 12) return 0;
+    StwSurvivor survivor;
+    survivor.survivor_id = g_next_survivor_id++;
+    survivor.display_name = display_name.empty()
+        ? kSurvivorNames[(survivor.survivor_id - 1) % kSurvivorNameCount]
+        : display_name;
+    g_survivors.push_back(survivor);
+    return survivor.survivor_id;
+}
+
+uint32_t AddLootPickupLocked(const std::string& kind, const std::string& template_id, uint32_t amount) {
+    if (kind.empty() || template_id.empty() || amount == 0) return 0;
+    uint32_t active = 0;
+    for (const auto& existing : g_loot_pickups) {
+        if (!existing.collected) ++active;
+    }
+    if (active >= 32) return 0;
+    StwLootPickup pickup;
+    pickup.pickup_id = g_next_pickup_id++;
+    pickup.kind = kind;
+    pickup.template_id = template_id;
+    pickup.amount = amount;
+    g_loot_pickups.push_back(pickup);
+    return pickup.pickup_id;
+}
 } // namespace
 
 StwManager& StwManager::Instance() {
@@ -114,6 +154,14 @@ bool StwManager::ConfigureMission(const std::string& playlist_id, uint32_t power
         "Gadget_SupplyDrop",
         "Gadget_SlowField"
     };
+    g_survivors.clear();
+    g_loot_pickups.clear();
+    g_next_survivor_id = 1;
+    g_next_pickup_id = 1;
+    g_survivors_rescued_total = 0;
+    g_loot_collected_total = 0;
+    g_survivor_spawn_accum.store(0.0);
+    g_loot_spawn_accum.store(0.0);
 
     switch (type) {
     case StwMissionType::MythicStormKing:
@@ -135,6 +183,20 @@ bool StwManager::ConfigureMission(const std::string& playlist_id, uint32_t power
     }
 
     g_stw_active.store(true);
+
+    // Seed survivors and world loot pickups for this mission.
+    if (type == StwMissionType::RescueTheSurvivors) {
+        for (int i = 0; i < 3; ++i) (void)AddSurvivorLocked("");
+    } else if (type != StwMissionType::StormShieldDefense && type != StwMissionType::Endurance &&
+               type != StwMissionType::MythicStormKing && type != StwMissionType::Dungeons &&
+               type != StwMissionType::Ventures) {
+        (void)AddSurvivorLocked("");
+    }
+    (void)AddLootPickupLocked("bluglo", "WorldItem:Bluglo", 2);
+    (void)AddLootPickupLocked("bluglo", "WorldItem:Bluglo", 2);
+    (void)AddLootPickupLocked("ammo", "WorldItem:AmmoBox", 150);
+    (void)AddLootPickupLocked("material", "WorldItem:Wood", 100);
+    (void)AddLootPickupLocked("chest", "WorldItem:TreasureChest", 1);
 
     // Apply hero loadout & spawn initial Husk wave safely via UE reflection when present.
     auto& ref = ProjectR::UE5::ReflectionResolver::Instance();
@@ -171,6 +233,107 @@ bool StwManager::ActivatePylon(const std::string& pylon_kind) {
     std::lock_guard<std::mutex> lock(g_stw_mtx);
     g_active_pylons.push_back(pylon_kind);
     return true;
+}
+
+uint32_t StwManager::SpawnSurvivor(const std::string& display_name) {
+    if (!g_stw_active.load()) return 0;
+    std::lock_guard<std::mutex> lock(g_stw_mtx);
+    return AddSurvivorLocked(display_name);
+}
+
+uint32_t StwManager::SpawnSurvivorsForMission() {
+    if (!g_stw_active.load()) return 0;
+    std::lock_guard<std::mutex> lock(g_stw_mtx);
+    const uint32_t target = (MissionType() == StwMissionType::RescueTheSurvivors) ? 3u : 1u;
+    uint32_t spawned = 0;
+    for (uint32_t i = 0; i < target; ++i) {
+        if (AddSurvivorLocked("") == 0) break;
+        ++spawned;
+    }
+    return spawned;
+}
+
+bool StwManager::RescueSurvivor(uint32_t survivor_id) {
+    if (!g_stw_active.load() || survivor_id == 0) return false;
+    std::lock_guard<std::mutex> lock(g_stw_mtx);
+    for (auto& survivor : g_survivors) {
+        if (survivor.survivor_id == survivor_id && !survivor.rescued) {
+            survivor.rescued = true;
+            survivor.health = 100.0;
+            ++g_survivors_rescued_total;
+            g_bluglo.fetch_add(2);
+            return true;
+        }
+    }
+    return false;
+}
+
+uint32_t StwManager::ActiveSurvivorCount() const {
+    std::lock_guard<std::mutex> lock(g_stw_mtx);
+    uint32_t count = 0;
+    for (const auto& survivor : g_survivors) {
+        if (!survivor.rescued) ++count;
+    }
+    return count;
+}
+
+uint32_t StwManager::RescuedSurvivorCount() const {
+    std::lock_guard<std::mutex> lock(g_stw_mtx);
+    uint32_t count = 0;
+    for (const auto& survivor : g_survivors) {
+        if (survivor.rescued) ++count;
+    }
+    return count;
+}
+
+std::vector<StwSurvivor> StwManager::SurvivorsSnapshot() const {
+    std::lock_guard<std::mutex> lock(g_stw_mtx);
+    return g_survivors;
+}
+
+uint32_t StwManager::SpawnLootPickup(const std::string& kind, const std::string& template_id, uint32_t amount) {
+    if (!g_stw_active.load()) return 0;
+    std::lock_guard<std::mutex> lock(g_stw_mtx);
+    return AddLootPickupLocked(kind, template_id, amount);
+}
+
+bool StwManager::CollectLoot(uint32_t pickup_id) {
+    if (!g_stw_active.load() || pickup_id == 0) return false;
+    std::lock_guard<std::mutex> lock(g_stw_mtx);
+    for (auto& pickup : g_loot_pickups) {
+        if (pickup.pickup_id == pickup_id && !pickup.collected) {
+            pickup.collected = true;
+            ++g_loot_collected_total;
+            if (pickup.kind == "bluglo") {
+                g_bluglo.fetch_add(pickup.amount);
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+uint32_t StwManager::ActiveLootCount() const {
+    std::lock_guard<std::mutex> lock(g_stw_mtx);
+    uint32_t count = 0;
+    for (const auto& pickup : g_loot_pickups) {
+        if (!pickup.collected) ++count;
+    }
+    return count;
+}
+
+uint32_t StwManager::CollectedLootCount() const {
+    std::lock_guard<std::mutex> lock(g_stw_mtx);
+    uint32_t count = 0;
+    for (const auto& pickup : g_loot_pickups) {
+        if (pickup.collected) ++count;
+    }
+    return count;
+}
+
+std::vector<StwLootPickup> StwManager::LootSnapshot() const {
+    std::lock_guard<std::mutex> lock(g_stw_mtx);
+    return g_loot_pickups;
 }
 
 bool StwManager::ReplicateFounderItemEffects(const std::string& template_id) {
@@ -231,6 +394,45 @@ void StwManager::TickMission(double delta_seconds) {
         g_wave_spawn_accum.store(accum);
     }
 
+    // Periodically drop world loot pickups (BluGlo, ammo, materials, consumables, chests).
+    const double loot_accum = g_loot_spawn_accum.load() + delta_seconds;
+    if (loot_accum >= 25.0) {
+        g_loot_spawn_accum.store(0.0);
+        struct LootDrop {
+            const char* kind;
+            const char* template_id;
+            uint32_t amount;
+        };
+        static const LootDrop kLootDrops[] = {
+            {"bluglo", "WorldItem:Bluglo", 2},
+            {"ammo", "WorldItem:AmmoBox", 150},
+            {"material", "WorldItem:Wood", 100},
+            {"material", "WorldItem:Stone", 100},
+            {"material", "WorldItem:Metal", 100},
+            {"consumable", "WorldItem:ShieldPotion", 1},
+            {"chest", "WorldItem:TreasureChest", 1},
+        };
+        constexpr size_t kLootDropCount = sizeof(kLootDrops) / sizeof(kLootDrops[0]);
+        static size_t loot_rotation = 0;
+        const LootDrop& drop = kLootDrops[loot_rotation++ % kLootDropCount];
+        (void)SpawnLootPickup(drop.kind, drop.template_id, drop.amount);
+    } else {
+        g_loot_spawn_accum.store(loot_accum);
+    }
+
+    // Rescue the Survivors: keep a steady roster until the mission cap is reached.
+    if (type == StwMissionType::RescueTheSurvivors) {
+        const double survivor_accum = g_survivor_spawn_accum.load() + delta_seconds;
+        if (survivor_accum >= 20.0) {
+            g_survivor_spawn_accum.store(0.0);
+            if (ActiveSurvivorCount() < 4 && SurvivorsSnapshot().size() < 8) {
+                (void)SpawnSurvivor();
+            }
+        } else {
+            g_survivor_spawn_accum.store(survivor_accum);
+        }
+    }
+
     // Advance Mythic Storm King (MSK) boss phases automatically across timer windows.
     if (type == StwMissionType::MythicStormKing) {
         const auto msk = CurrentMskPhase();
@@ -256,6 +458,8 @@ bool StwManager::CommitOutpostAndRewards(bool victory, const std::string& accoun
     OutpostSnapshot snap;
     std::string zone;
     std::vector<CraftedSchematicRecord> commit_records;
+    uint32_t rescued_count = 0;
+    uint32_t loot_count = 0;
     {
         std::lock_guard<std::mutex> lock(g_stw_mtx);
         zone = g_zone_name;
@@ -266,6 +470,12 @@ bool StwManager::CommitOutpostAndRewards(bool victory, const std::string& accoun
         double dur_sum = 0.0;
         for (const auto& t : g_placed_traps) dur_sum += static_cast<double>(t.durability);
         snap.avg_trap_durability = g_placed_traps.empty() ? 1.0 : (dur_sum / g_placed_traps.size());
+        for (const auto& survivor : g_survivors) {
+            if (survivor.rescued) ++rescued_count;
+        }
+        for (const auto& pickup : g_loot_pickups) {
+            if (pickup.collected) ++loot_count;
+        }
 
         for (const auto& crafted : g_crafted_weapons) {
             if (IsStwItemCraftBlocked(crafted.template_id)) continue;
@@ -281,7 +491,9 @@ bool StwManager::CommitOutpostAndRewards(bool victory, const std::string& accoun
         std::ostringstream json;
         json << "{\"zone\":\"" << zone << "\",\"structures\":" << g_structures_built
              << ",\"traps\":" << g_placed_traps.size()
-             << ",\"crafted_weapons\":" << commit_records.size() << "}";
+             << ",\"crafted_weapons\":" << commit_records.size()
+             << ",\"survivors_rescued\":" << rescued_count
+             << ",\"loot_collected\":" << loot_count << "}";
         snap.serialized_state_json = json.str();
     }
 
@@ -301,7 +513,10 @@ bool StwManager::CommitOutpostAndRewards(bool victory, const std::string& accoun
     reward.stw_mission_type = StwMissionTypeName(type);
     reward.stw_zone = zone;
     reward.msk_mythic_cache = (victory && type == StwMissionType::MythicStormKing);
-    reward.xp_earned = victory ? (15000ULL + static_cast<uint64_t>(g_power_level.load()) * 100ULL) : 2500ULL;
+    reward.xp_earned = victory ? (15000ULL + static_cast<uint64_t>(g_power_level.load()) * 100ULL +
+                                  static_cast<uint64_t>(rescued_count) * 500ULL +
+                                  static_cast<uint64_t>(loot_count) * 100ULL)
+                               : 2500ULL;
     reward.gold_bars_delta = victory ? 250 : 50;
     const bool reward_ok = RewardReporter::Instance().PostMatchReward(reward);
 
@@ -316,7 +531,15 @@ void StwManager::Reset() {
     g_bluglo.store(0);
     g_objective_timer.store(0.0);
     g_objective_hp.store(100.0);
+    g_survivor_spawn_accum.store(0.0);
+    g_loot_spawn_accum.store(0.0);
     std::lock_guard<std::mutex> lock(g_stw_mtx);
+    g_survivors.clear();
+    g_loot_pickups.clear();
+    g_next_survivor_id = 1;
+    g_next_pickup_id = 1;
+    g_survivors_rescued_total = 0;
+    g_loot_collected_total = 0;
     g_placed_traps.clear();
     g_crafted_weapons.clear();
     g_active_pylons.clear();

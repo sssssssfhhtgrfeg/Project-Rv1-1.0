@@ -148,6 +148,8 @@ pub fn describe(account_id: &str, vault: &AccountVault) -> Value {
             "athenaCrownWins": athena_attrs.and_then(|a| a.get("crown_wins")).cloned().unwrap_or(Value::Null),
             "athenaRankedRank": athena_attrs.and_then(|a| a.get("ranked_rank")).cloned().unwrap_or(Value::Null),
             "commonCoreVictoryCrowns": common_core_attrs.and_then(|a| a.get("victory_crowns")).cloned().unwrap_or(Value::Null),
+            "bannerIcon": athena_attrs.and_then(|a| a.get("banner_icon")).cloned().unwrap_or(Value::Null),
+            "bannerColor": athena_attrs.and_then(|a| a.get("banner_color")).cloned().unwrap_or(Value::Null),
         },
         "vaultUpdatedAt": vault.updated_at,
     })
@@ -173,12 +175,12 @@ mod tests {
         let d = PortalSyncSettings::default();
         assert!(!d.disable_marks);
         assert!(!d.classic_emote_wheel);
-        assert_eq!(d.victory_crowns, 99);
+        assert_eq!(d.victory_crowns, 2840);
         assert_eq!(d.ranked_rank, "Unreal #1");
         let as_json = serde_json::to_value(&d).unwrap();
         assert_eq!(as_json["disableMarks"], json!(false));
         assert_eq!(as_json["classicEmoteWheel"], json!(false));
-        assert_eq!(as_json["victoryCrowns"], json!(99));
+        assert_eq!(as_json["victoryCrowns"], json!(2840));
         assert_eq!(as_json["rankedRank"], json!("Unreal #1"));
     }
 

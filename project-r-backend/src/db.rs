@@ -304,6 +304,13 @@ impl VaultStore {
         Ok(())
     }
 
+    pub fn get_account(&self, account_id: &str) -> Option<AccountVault> {
+        if let Some(cached) = self.cache.get(account_id) {
+            return Some(cached.value().clone());
+        }
+        self.read_account_unlocked(account_id).ok().flatten()
+    }
+
     pub fn get_or_create_account(
         &self,
         account_id: &str,

@@ -48,6 +48,10 @@ struct StwRuntimeHooks {
     std::function<void(uint32_t power_level)> set_power_level;
     std::function<bool(const std::string& account_id, uint32_t max_slots)> max_inventory;
     std::function<bool(const std::string& account_id, const std::vector<std::string>& template_ids)> drop_modded_pack;
+    std::function<uint32_t(const std::string& display_name)> spawn_survivor;
+    std::function<bool(uint32_t survivor_id)> rescue_survivor;
+    std::function<uint32_t(const std::string& kind, const std::string& template_id, uint32_t amount)> spawn_loot_pickup;
+    std::function<bool(uint32_t pickup_id)> collect_loot;
 };
 
 struct ChatCommandResponse {

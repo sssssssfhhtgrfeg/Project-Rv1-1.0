@@ -48,12 +48,14 @@ test('getDisplayHost preserves meaningful static site paths', () => {
   assert.equal(getDisplayHost(OFFLINE_SITE_URL), 'sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/offline');
 });
 
-test('RELEASE_HIGHLIGHTS documents Creative 1.0, asset scanning/vaults, and updater/AI/voice', () => {
-  assert.equal(RELEASE_VERSION, 'V3.0.0');
+test('RELEASE_HIGHLIGHTS documents the V4 massive overhaul (v44.10 parity, banners, Infinite Royale, STW)', () => {
+  assert.equal(RELEASE_VERSION, 'V4.0.0');
   assert.equal(RELEASE_HIGHLIGHTS.length, 3);
   const combined = RELEASE_HIGHLIGHTS.map((h) => `${h.title} ${h.summary}`).join(' ');
+  assert.match(combined, /v44\.10/);
   assert.match(combined, /Creative 1\.0/);
-  assert.match(combined, /25/);
-  assert.match(combined, /XXXX-XXXX-XXXX/);
-  assert.match(combined, /SHA256SUMS\.txt/);
+  assert.match(combined, /banner catalog/i);
+  assert.match(combined, /Infinite Royale/);
+  assert.match(combined, /survivors/i);
+  assert.match(combined, /Unlock All \+ STW/);
 });

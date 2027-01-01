@@ -306,43 +306,142 @@ pub fn apply_slot_to_vault(
     Ok(normalized_template)
 }
 
+/// Grant every official banner icon and color to the athena profile.
+/// Returns the number of newly added items.
+pub fn grant_all_banners(vault: &mut AccountVault) -> usize {
+    let Some(athena) = vault.profiles.get_mut("athena") else {
+        return 0;
+    };
+    let mut added = 0usize;
+    for icon in crate::banner_catalog::BANNER_ICON_IDS {
+        let tid = format!("HomebaseBannerIcon:{icon}");
+        if !athena.items.contains_key(&tid) {
+            athena.items.insert(
+                tid.clone(),
+                McpItem {
+                    template_id: tid,
+                    attributes: json!({ "item_seen": true }),
+                    quantity: 1,
+                },
+            );
+            added += 1;
+        }
+    }
+    for color in crate::banner_catalog::BANNER_COLOR_IDS {
+        let tid = format!("HomebaseBannerColor:{color}");
+        if !athena.items.contains_key(&tid) {
+            athena.items.insert(
+                tid.clone(),
+                McpItem {
+                    template_id: tid,
+                    attributes: json!({ "item_seen": true }),
+                    quantity: 1,
+                },
+            );
+            added += 1;
+        }
+    }
+    if added > 0 {
+        athena.rvn += 1;
+        athena.command_revision += 1;
+        athena.updated = Utc::now();
+    }
+    added
+}
+
 pub fn set_cosmetic_locker_banner(
     vault: &mut AccountVault,
     locker_id: &str,
     banner_icon: &str,
     banner_color: &str,
 ) -> Result<(), String> {
+    let icon = if banner_icon.trim().is_empty() {
+        None
+    } else {
+        Some(
+            crate::banner_catalog::canonical_banner_icon(banner_icon)
+                .ok_or_else(|| format!("Unknown banner icon: {}", banner_icon.trim()))?,
+        )
+    };
+    let color = if banner_color.trim().is_empty() {
+        None
+    } else {
+        Some(
+            crate::banner_catalog::canonical_banner_color(banner_color)
+                .ok_or_else(|| format!("Unknown banner color: {}", banner_color.trim()))?,
+        )
+    };
+    if icon.is_none() && color.is_none() {
+        return Err("Banner icon or color is required".to_string());
+    }
+
+    let now = Utc::now();
     let athena = vault
         .profiles
         .get_mut("athena")
         .ok_or_else(|| "athena profile missing".to_string())?;
+    if let Some(icon_id) = icon {
+        let tid = format!("HomebaseBannerIcon:{icon_id}");
+        athena.items.entry(tid.clone()).or_insert(McpItem {
+            template_id: tid,
+            attributes: json!({ "item_seen": true }),
+            quantity: 1,
+        });
+    }
+    if let Some(color_id) = color {
+        let tid = format!("HomebaseBannerColor:{color_id}");
+        athena.items.entry(tid.clone()).or_insert(McpItem {
+            template_id: tid,
+            attributes: json!({ "item_seen": true }),
+            quantity: 1,
+        });
+    }
     if let Some(locker) = athena.items.get_mut(locker_id) {
         if let Some(obj) = locker.attributes.as_object_mut() {
-            if !banner_icon.trim().is_empty() {
-                obj.insert(
-                    "banner_icon_template".to_string(),
-                    json!(banner_icon.trim()),
-                );
+            if let Some(icon_id) = icon {
+                obj.insert("banner_icon_template".to_string(), json!(icon_id));
             }
-            if !banner_color.trim().is_empty() {
-                obj.insert(
-                    "banner_color_template".to_string(),
-                    json!(banner_color.trim()),
-                );
+            if let Some(color_id) = color {
+                obj.insert("banner_color_template".to_string(), json!(color_id));
             }
         }
     }
     if let Some(attrs) = athena.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
-        if !banner_icon.trim().is_empty() {
-            attrs.insert("banner_icon".to_string(), json!(banner_icon.trim()));
+        if let Some(icon_id) = icon {
+            attrs.insert("banner_icon".to_string(), json!(icon_id));
         }
-        if !banner_color.trim().is_empty() {
-            attrs.insert("banner_color".to_string(), json!(banner_color.trim()));
+        if let Some(color_id) = color {
+            attrs.insert("banner_color".to_string(), json!(color_id));
         }
     }
     athena.rvn += 1;
     athena.command_revision += 1;
-    athena.updated = Utc::now();
+    athena.updated = now;
+
+    // The homebase banner in common_core follows the Battle Royale banner.
+    if let Some(common_core) = vault.profiles.get_mut("common_core") {
+        let mut changed = false;
+        if let Some(attrs) = common_core.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
+            if !attrs.get("homebase").is_some_and(|v| v.is_object()) {
+                attrs.insert("homebase".to_string(), json!({}));
+            }
+            if let Some(homebase) = attrs.get_mut("homebase").and_then(|v| v.as_object_mut()) {
+                if let Some(icon_id) = icon {
+                    homebase.insert("bannerIconId".to_string(), json!(icon_id));
+                    changed = true;
+                }
+                if let Some(color_id) = color {
+                    homebase.insert("bannerColorId".to_string(), json!(color_id));
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            common_core.rvn += 1;
+            common_core.command_revision += 1;
+            common_core.updated = now;
+        }
+    }
     Ok(())
 }
 
@@ -547,6 +646,7 @@ pub fn grant_all_clean_cosmetics(
     vault: &mut AccountVault,
     entries: &[AssetManifestEntry],
 ) -> Result<(usize, usize), String> {
+    let _ = grant_all_banners(vault);
     let athena = vault
         .profiles
         .get_mut("athena")

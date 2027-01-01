@@ -13,3 +13,4 @@ uuid.workspace = true
 zstd.workspace = true
 rmp-serde.workspace = true
 zip.workspace = true
+sha2.workspace = true

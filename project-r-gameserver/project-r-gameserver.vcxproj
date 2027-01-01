@@ -88,6 +88,7 @@
     <ClInclude Include="ue5_reflection.hpp" />
     <ClInclude Include="gameplay_data.hpp" />
     <ClInclude Include="boss_vendor_ai.hpp" />
+    <ClInclude Include="infinite_royale.hpp" />
     <ClInclude Include="src\creative\CreativeReflection.hpp" />
     <ClInclude Include="src\creative\CreativeVolumeManager.hpp" />
     <ClInclude Include="src\creative\CreativePhoneHandler.hpp" />
@@ -106,6 +107,7 @@
     <ClCompile Include="stw_runtime.cpp" />
     <ClCompile Include="anticheat.cpp" />
     <ClCompile Include="rewards.cpp" />
+    <ClCompile Include="infinite_royale.cpp" />
     <ClCompile Include="src\creative\CreativeReflection.cpp" />
     <ClCompile Include="src\creative\CreativeVolumeManager.cpp" />
     <ClCompile Include="src\creative\CreativePhoneHandler.cpp" />

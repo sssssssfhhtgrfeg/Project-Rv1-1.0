@@ -1,5 +1,5 @@
-export const RELEASE_VERSION = 'V3.0.0';
-export const RELEASE_BUILD_DATE = '2026.03.00';
+export const RELEASE_VERSION = 'V4.0.0';
+export const RELEASE_BUILD_DATE = '2027.01.00';
 
 export const ONLINE_SITE_URL = 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/';
 export const MULTIPLAYER_SITE_URL = 'https://sssssssfhhtgrfeg.github.io/Project-Rv1-1.0/multiplayer/';
@@ -54,25 +54,25 @@ export const PROJECT_SITES: ProjectSiteLink[] = [
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
   {
-    id: 'creative-v1',
-    kicker: 'v7.00 – v44.10+ · Self-Hosted',
-    title: 'Creative 1.0 Hub, Phone & 25 Devices',
+    id: 'v44-parity',
+    kicker: 'v44.10 · Live News · Playlists · Mode Follow',
+    title: '1:1 v44.10 Live Parity',
     summary:
-      'Hub activation with 16 player portals, Creative Phone (WID_CreativeTool), Flight & Phase, Prefab/Gallery spawning, AFortMinigame Start/End/Reset loop, and dual Channels (1–300) + Direct Event Binding.',
+      'Live v44.10 news feed and playlists in content pages, the in-game mode follows the selected playlist, and the gameserver follows live playlist changes. The Creative 1.0 stack stays intact.',
   },
   {
-    id: 'scanner-persistence',
-    kicker: 'Launcher · Backporter · redb 2.1',
-    title: 'Pak/Utoc Scanner & 12-Digit Island Codes',
+    id: 'banners-infinite',
+    kicker: 'Locker · Banner Catalog · Infinite Royale',
+    title: 'Banner Support & Infinite Royale Handoff',
     summary:
-      'Build-aware .pak/.utoc Creative asset scanner across Launcher and Backporter, XXXX-XXXX-XXXX island publishing, and isolated offline_vault.redb / online_vault.redb schema v3 saves.',
+      'Official banner catalog (1043 icons, 44 colors) with validation in the locker, portal sync and gameserver. Every Battle Royale win levels up Infinite Royale through an HMAC-signed backend handoff.',
   },
   {
-    id: 'updater-ai-voice',
-    kicker: 'Updater · Merged C++20 AI · Voice Relay',
-    title: 'Verified Updates, Merged BT AI & Squad Voice',
+    id: 'stw-survivors-cleanup',
+    kicker: 'Save the World · Backend Sweep · Green CI',
+    title: 'STW Survivors & Loot, Clean Vault, Green CI',
     summary:
-      'Opt-in Check for Updates with SHA256SUMS.txt verification; launching Fortnite merges our C++20 BT AI with Epic native .uasset controllers and NavMesh; and zero-dependency /ws/voice squad audio.',
+      'Rescue survivors and collect loot in Save the World missions with BluGlo and XP rewards. Unlock All + STW stays the only unlock mode, the legacy projectr_vault.redb is removed, and offline data is bundled for CI.',
   },
 ];
 

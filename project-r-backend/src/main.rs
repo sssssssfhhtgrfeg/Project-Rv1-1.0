@@ -1,3 +1,4 @@
+mod banner_catalog;
 mod catalog;
 #[path = "catalog/unreleased_sync.rs"]
 #[allow(dead_code)]
@@ -41,7 +42,6 @@ use serde::Deserialize;
 use serde_json::json;
 use sha2::Digest;
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
 use std::io::Read;
 use std::path::Path as StdPath;
 use std::sync::{Arc, RwLock};
@@ -1660,6 +1660,197 @@ async fn locker_v4_put(
     }
 }
 
+const INFINITE_HMAC_FALLBACK_SECRET: &str = "projectr-infinite-royale-local-v44";
+
+fn infinite_hmac_secret() -> String {
+    std::env::var("PROJECTR_INFINITE_HMAC_SECRET")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            std::env::var("PROJECTR_ADMIN_SECRET")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+        })
+        .unwrap_or_else(|| INFINITE_HMAC_FALLBACK_SECRET.to_string())
+}
+
+fn infinite_state_json(account_id: &str, state: &project_r_shared::InfiniteRoyaleState) -> serde_json::Value {
+    json!({
+        "accountId": account_id,
+        "isInfinite": state.is_infinite,
+        "infiniteLevel": state.infinite_level,
+        "lastWinMatchId": state.last_win_match_id,
+        "playlistId": state.playlist_id,
+        "loadout": state.loadout,
+        "updatedAt": state.updated_at,
+    })
+}
+
+/// Apply an Infinite Royale state payload (win handoff or manual set) to the vault.
+fn apply_infinite_state_from_payload(
+    vault: &mut AccountVault,
+    payload: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let is_infinite = payload
+        .get("isInfinite")
+        .or_else(|| payload.get("is_infinite"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let now = Utc::now();
+    if is_infinite {
+        let had_state = vault.infinite_royale.is_infinite;
+        let requested_level = payload
+            .get("infiniteLevel")
+            .or_else(|| payload.get("infinite_level"))
+            .and_then(|v| v.as_u64())
+            .map(|v| v.min(9999) as u32)
+            .filter(|v| *v > 0);
+        let auto_level = if had_state {
+            vault.infinite_royale.infinite_level.max(1)
+        } else {
+            1
+        };
+        vault.infinite_royale.infinite_level = requested_level
+            .map(|lvl| vault.infinite_royale.infinite_level.max(lvl))
+            .unwrap_or_else(|| vault.infinite_royale.infinite_level.max(auto_level).max(1));
+        vault.infinite_royale.is_infinite = true;
+        if let Some(mid) = payload
+            .get("match_id")
+            .or_else(|| payload.get("matchId"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            vault.infinite_royale.last_win_match_id = mid.to_string();
+        }
+        if let Some(pid) = payload
+            .get("playlist_id")
+            .or_else(|| payload.get("playlistId"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            vault.infinite_royale.playlist_id = pid.to_string();
+        }
+        if let Some(inv) = payload.get("inventory").or_else(|| payload.get("loadout")) {
+            if !inv.is_null() {
+                vault.infinite_royale.loadout = inv.clone();
+            }
+        }
+        vault.infinite_royale.updated_at = Some(now);
+    } else {
+        vault.infinite_royale.is_infinite = false;
+        vault.infinite_royale.updated_at = Some(now);
+    }
+
+    let snapshot = vault.infinite_royale.clone();
+    if let Some(athena) = vault.profiles.get_mut("athena") {
+        if let Some(attrs) = athena.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
+            attrs.insert(
+                "infinite".to_string(),
+                json!({
+                    "isInfinite": snapshot.is_infinite,
+                    "infiniteLevel": snapshot.infinite_level,
+                    "lastWinMatchId": snapshot.last_win_match_id,
+                }),
+            );
+        }
+        athena.rvn += 1;
+        athena.command_revision += 1;
+        athena.updated = now;
+    }
+    Ok(infinite_state_json(&vault.account_id, &snapshot))
+}
+
+/// HMAC-signed win handoff from the gameserver. Sets is_infinite = true and stores
+/// the winning WorldInventory snapshot for the next Barrier Bay drop.
+async fn post_internal_infinite_state(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    body: String,
+) -> impl IntoResponse {
+    let secret = infinite_hmac_secret();
+    let provided_sig = headers
+        .get("x-projectr-signature")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let expected_sig = project_r_shared::hmac_sha256_hex(secret.as_bytes(), body.as_bytes());
+    let signature_ok = !provided_sig.is_empty()
+        && constant_time_eq(provided_sig.as_bytes(), expected_sig.as_bytes());
+    let admin_ok = verify_admin_header(&headers).is_ok();
+    if !signature_ok && !admin_ok {
+        return api_error(StatusCode::UNAUTHORIZED, "Invalid Infinite Royale signature");
+    }
+    let payload: serde_json::Value = match serde_json::from_str(&body) {
+        Ok(v) => v,
+        Err(e) => return api_error(StatusCode::BAD_REQUEST, format!("Invalid Infinite payload: {e}")),
+    };
+    let account_id = payload
+        .get("account_id")
+        .or_else(|| payload.get("accountId"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .to_string();
+    let mut result = serde_json::Value::Null;
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        result = apply_infinite_state_from_payload(vault, &payload)?;
+        Ok(())
+    });
+    match updated {
+        Ok(_) => {
+            let _ = state.xmpp_tx.send(xmpp::build_profile_refresh_stanza(
+                &account_id,
+                "InfiniteRoyale",
+            ));
+            (StatusCode::OK, Json(result))
+        }
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn infinite_state_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = query
+        .get("account_id")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .to_string();
+    match state.store.get_or_create_account(&account_id, "mcarmiela") {
+        Ok(vault) => (StatusCode::OK, Json(infinite_state_json(&account_id, &vault.infinite_royale))),
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn infinite_state_set(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = payload
+        .get("account_id")
+        .or_else(|| payload.get("accountId"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .to_string();
+    let mut result = serde_json::Value::Null;
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        result = apply_infinite_state_from_payload(vault, &payload)?;
+        Ok(())
+    });
+    match updated {
+        Ok(_) => (StatusCode::OK, Json(result)),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
 async fn match_reward(
     State(state): State<Arc<AppState>>,
     Json(raw): Json<serde_json::Value>,
@@ -1676,6 +1867,13 @@ async fn match_reward(
     let crown_win = raw.get("crown_win").and_then(|v| v.as_bool()).unwrap_or(false);
     let msk_mythic_cache = raw.get("msk_mythic_cache").and_then(|v| v.as_bool()).unwrap_or(false);
     let match_id = raw.get("match_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let playlist_id_raw = raw
+        .get("playlist_id")
+        .or_else(|| raw.get("playlistId"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
 
     if let Ok(existing) = state.store.get_or_create_account(&account_id, "mcarmiela") {
         if is_public_online_mode(&state) {
@@ -1691,6 +1889,47 @@ async fn match_reward(
             security::isolation::ensure_online_progression_allowed(vault)?;
         }
         reward_res = Some(shop_ai::apply_match_reward(&state.config, vault, &req));
+        // Winning a Battle Royale (Infinite Royale) makes the player an Infinite.
+        let playlist_lower = playlist_id_raw.to_ascii_lowercase();
+        let infinite_eligibility = req.victory_royale
+            && !req.stw_mission_completed
+            && req.mode == project_r_shared::MatchRewardMode::BattleRoyale
+            && !playlist_lower.contains("reload")
+            && !playlist_lower.contains("blastberry")
+            && !playlist_lower.contains("og_")
+            && !playlist_lower.contains("arena")
+            && !playlist_lower.contains("creative");
+        if infinite_eligibility {
+            let inf = &mut vault.infinite_royale;
+            inf.infinite_level = if inf.is_infinite {
+                inf.infinite_level.saturating_add(1).max(1)
+            } else {
+                1
+            };
+            inf.is_infinite = true;
+            if !match_id.is_empty() {
+                inf.last_win_match_id = match_id.clone();
+            }
+            inf.playlist_id = if playlist_id_raw.is_empty() {
+                "Playlist_DefaultSolo".to_string()
+            } else {
+                playlist_id_raw.clone()
+            };
+            inf.updated_at = Some(Utc::now());
+            let snapshot = inf.clone();
+            if let Some(athena) = vault.profiles.get_mut("athena") {
+                if let Some(attrs) = athena.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
+                    attrs.insert(
+                        "infinite".to_string(),
+                        json!({
+                            "isInfinite": snapshot.is_infinite,
+                            "infiniteLevel": snapshot.infinite_level,
+                            "lastWinMatchId": snapshot.last_win_match_id,
+                        }),
+                    );
+                }
+            }
+        }
         if let Some(athena) = vault.profiles.get_mut("athena") {
             if let Some(attrs) = athena.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
                 if gold_bars_delta != 0 {
@@ -1727,7 +1966,7 @@ async fn match_reward(
     }
 
     match updated {
-        Ok(_) => {
+        Ok(vault) => {
             let _ = state.xmpp_tx.send(xmpp::build_profile_refresh_stanza(
                 &account_id,
                 "MatchReward",
@@ -1737,6 +1976,13 @@ async fn match_reward(
                 obj.insert("gold_bars_delta".to_string(), json!(gold_bars_delta));
                 obj.insert("crown_win_awarded".to_string(), json!(crown_win && req.victory_royale));
                 obj.insert("msk_mythic_cache".to_string(), json!(msk_mythic_cache));
+                obj.insert(
+                    "infinite".to_string(),
+                    json!({
+                        "isInfinite": vault.infinite_royale.is_infinite,
+                        "infiniteLevel": vault.infinite_royale.infinite_level,
+                    }),
+                );
                 if !match_id.is_empty() {
                     obj.insert("reclaimed_match_id".to_string(), json!(match_id));
                 }
@@ -2164,6 +2410,19 @@ async fn post_portal_sync(
         }
         profiles_updated = identity_changed || profiles_updated;
         profiles_updated = portal_sync::apply_to_profiles(vault) || profiles_updated;
+        let banner_icon = payload.get("bannerIcon").and_then(|v| v.as_str()).unwrap_or("");
+        let banner_color = payload.get("bannerColor").and_then(|v| v.as_str()).unwrap_or("");
+        if (!banner_icon.trim().is_empty() || !banner_color.trim().is_empty())
+            && mcp::athena::set_cosmetic_locker_banner(
+                vault,
+                "CosmeticLocker:cosmeticlocker_athena",
+                banner_icon,
+                banner_color,
+            )
+            .is_ok()
+        {
+            profiles_updated = true;
+        }
         Ok(())
     });
     match updated {
@@ -4189,6 +4448,11 @@ fn build_matchmaking_session(state: &AppState, session_id: &str, playlist_id: &s
     let host = effective_advertised_host(state);
     let build_unique_id = state.config.project.build_version.replace('.', "");
     let game_mode = playlist_modes::game_mode_for_playlist(playlist_id);
+    let infinite = state
+        .store
+        .get_account(portal_sync::DEFAULT_ACCOUNT_ID)
+        .map(|vault| vault.infinite_royale)
+        .unwrap_or_default();
     json!({
         "id": session_id,
         "ownerId": "ProjectR_OfflineUser",
@@ -4219,7 +4483,9 @@ fn build_matchmaking_session(state: &AppState, session_id: &str, playlist_id: &s
             "TENANT_s": "Fortnite",
             "tenant_s": "Fortnite",
             "buildUniqueId_s": build_unique_id,
-            "SESSIONKEY_s": session_id
+            "SESSIONKEY_s": session_id,
+            "INFINITE_b": infinite.is_infinite,
+            "INFINITELEVEL_i": infinite.infinite_level
         },
         "serverKey": Uuid::new_v4().simple().to_string(),
         "publicPlayers": [],
@@ -4333,14 +4599,15 @@ async fn session_playlist_get(
             let playlist = if vault.selected_playlist.trim().is_empty() {
                 playlist_modes::DEFAULT_PLAYLIST.to_string()
             } else {
-                vault.selected_playlist
+                vault.selected_playlist.clone()
             };
             (
                 StatusCode::OK,
                 Json(json!({
                     "accountId": account_id,
                     "playlistId": playlist,
-                    "gameMode": playlist_modes::game_mode_for_playlist(&playlist)
+                    "gameMode": playlist_modes::game_mode_for_playlist(&playlist),
+                    "infinite": infinite_state_json(&account_id, &vault.infinite_royale)
                 })),
             )
         }
@@ -5453,6 +5720,8 @@ fn build_http_router(state: Arc<AppState>) -> Router {
             get(creative_links_favorites),
         )
         .route("/api/projectr/match/reward", post(match_reward))
+        .route("/internal/match/infinite-state", post(post_internal_infinite_state))
+        .route("/api/projectr/infinite/state", get(infinite_state_get).post(infinite_state_set))
         .route("/api/projectr/gameplay/progress", post(gameplay_progress))
         .route("/api/projectr/voice/token", post(voice_token_simple))
         .route("/api/projectr/stw/missions", get(stw_missions))
@@ -5556,6 +5825,8 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
         )
         .route("/api/projectr/shop/rotate", post(rotate_shop_now))
         .route("/api/projectr/match/reward", post(match_reward))
+        .route("/internal/match/infinite-state", post(post_internal_infinite_state))
+        .route("/api/projectr/infinite/state", get(infinite_state_get).post(infinite_state_set))
         .route("/api/projectr/gameplay/progress", post(gameplay_progress))
         .route("/api/projectr/stw/outpost", post(stw_outpost_save))
         .route("/api/projectr/stw/grant", post(projectr_stw_grant_post))

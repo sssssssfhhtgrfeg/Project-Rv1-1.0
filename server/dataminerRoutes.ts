@@ -180,7 +180,7 @@ function loadCurrentDiff(hw: ReturnType<typeof getHardwareProfile>): NewSeasonDi
       const parsed = JSON.parse(fs.readFileSync(DIFF_PATH, 'utf8')) as Partial<NewSeasonDiffSummary>;
       if (parsed && Array.isArray(parsed.added_cosmetics) && Array.isArray(parsed.added_weapons)) {
         return {
-          version: typeof parsed.version === 'string' ? parsed.version : '3.0.0',
+          version: typeof parsed.version === 'string' ? parsed.version : '4.0.0',
           generated_at: typeof parsed.generated_at === 'string' ? parsed.generated_at : new Date().toISOString(),
           hardware_profile:
             typeof parsed.hardware_profile === 'string'
@@ -222,7 +222,7 @@ function loadCurrentDiff(hw: ReturnType<typeof getHardwareProfile>): NewSeasonDi
     }
   }
   return {
-    version: '3.0.0',
+    version: '4.0.0',
     generated_at: new Date().toISOString(),
     hardware_profile: `${hw.tier} (${hw.platform}, ${hw.cpu_cores} cores, ${hw.scan_strategy})`,
     scan_duration_ms: 0,
@@ -235,7 +235,7 @@ function loadCurrentDiff(hw: ReturnType<typeof getHardwareProfile>): NewSeasonDi
 }
 
 function formatDiffAsMarkdown(diff: NewSeasonDiffSummary): string {
-  let md = `# 🔍 Project R V3.0.0 — Datamined Season Diff\n\n`;
+  let md = `# 🔍 Project R V4.0.0 — Datamined Season Diff\n\n`;
   md += `**Generated:** ${diff.generated_at}\n`;
   md += `**Hardware Profile:** ${diff.hardware_profile}\n`;
   md += `**Scan Duration:** ${diff.scan_duration_ms} ms\n`;
@@ -445,7 +445,7 @@ export function setupDataminerRoutes(app: express.Express): void {
 
     const merged = Array.from(new Set([...existingIds, ...scannedIds]));
     const baseline = {
-      version: '3.0.0',
+      version: '4.0.0',
       updated_at: new Date().toISOString(),
       known_asset_ids: merged,
     };

@@ -2336,6 +2336,41 @@ export function buildVaultAthenaProfile(
     insertCosmetic(meta);
   }
 
+  // Battle Royale banner + CosmeticLocker item (equipped banner templates, locker slots).
+  const equippedBannerIcon = String((vault as { bannerIcon?: string }).bannerIcon || '').split(':').pop()?.trim() || 'StandardBanner1';
+  const equippedBannerColor = String((vault as { bannerColor?: string }).bannerColor || '').split(':').pop()?.trim() || 'DefaultColor1';
+  for (const tid of [`HomebaseBannerIcon:${equippedBannerIcon}`, `HomebaseBannerColor:${equippedBannerColor}`]) {
+    if (!items[tid]) {
+      items[tid] = { templateId: tid, attributes: { item_seen: true }, quantity: 1 };
+    }
+  }
+  if (!items['CosmeticLocker:cosmeticlocker_athena']) {
+    const equippedDance = isBuiltInEmoteId(vault.equipped.emote) ? '' : vault.equipped.emote || '';
+    items['CosmeticLocker:cosmeticlocker_athena'] = {
+      templateId: 'CosmeticLocker:cosmeticlocker_athena',
+      attributes: {
+        locker_name: 'Loadout 1',
+        locker_slots_data: {
+          slots: {
+            Character: { items: [vault.equipped.character || ''], activeVariants: [] },
+            Backpack: { items: [vault.equipped.backpack || ''], activeVariants: [] },
+            Pickaxe: { items: [vault.equipped.pickaxe || ''], activeVariants: [] },
+            Glider: { items: [vault.equipped.glider || ''], activeVariants: [] },
+            SkyDiveContrail: { items: [''], activeVariants: [] },
+            Dance: { items: [equippedDance, '', '', '', '', ''], activeVariants: [] },
+            ItemWrap: { items: [vault.equipped.wrap || '', '', '', '', '', '', ''], activeVariants: [] },
+            MusicPack: { items: [''], activeVariants: [] },
+            LoadingScreen: { items: [''], activeVariants: [] },
+          },
+        },
+        use_count: 1,
+        banner_icon_template: equippedBannerIcon,
+        banner_color_template: equippedBannerColor,
+      },
+      quantity: 1,
+    };
+  }
+
   const now = new Date().toISOString();
   const effectiveLevel = isUnlockAll ? Math.max(1000, vault.battlePassLevel) : vault.battlePassLevel;
   const effectiveXp = isUnlockAll ? Math.max(80_000_000, vault.xp) : vault.xp;
@@ -2385,6 +2420,8 @@ export function buildVaultAthenaProfile(
               crown_wins: vault.victoryCrowns ?? 2840,
               ranked_rank: vault.rankedRank || 'Unreal #1',
               ranked_tier: vault.rankedRank || 'Unreal #1',
+              banner_icon: equippedBannerIcon,
+              banner_color: equippedBannerColor,
               progression_mode: vault.progressionMode,
               favorite_character: vault.equipped.character,
               favorite_backpack: vault.equipped.backpack,

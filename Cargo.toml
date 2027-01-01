@@ -9,7 +9,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.31.40"
+version = "4.0.0"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["Project R"]
@@ -39,7 +39,6 @@ aes-gcm = "0.10"
 base64 = "0.22"
 flate2 = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
-flate2 = "1.0"
 
 [profile.release]
 opt-level = 3

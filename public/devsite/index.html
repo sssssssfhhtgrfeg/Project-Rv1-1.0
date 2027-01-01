@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Project R — Every era. One suite.</title>
-    <meta name="description" content="Project R V3.0.0: jump back through every era of Fortnite (OT1 to v44.10+) solo offline or with friends on your private LAN. Rust backend, C++20 gameserver, Dataminer Studio, Lobby Bots, and a Discord companion bot." />
+    <meta name="description" content="Project R V4.0.0 massive overhaul: jump back through every era of Fortnite (OT1 to v44.10+) solo offline or with friends on your private LAN. 1:1 v44.10 parity, live news and playlists, banner support, Infinite Royale handoff, STW survivors and loot, Rust backend, C++20 gameserver, Dataminer Studio, Lobby Bots, and a Discord companion bot." />
     <meta name="theme-color" content="#000000" />
     <meta property="og:title" content="Project R — Every era. One suite." />
     <meta property="og:description" content="Offline single-player and online private-LAN multiplayer for older builds, Dataminer Studio, local Lobby Bots, Portal Sync, and the Project R Discord bot." />
@@ -40,12 +40,13 @@
           <source src="../site-media/intro.mp4" type="video/mp4" />
         </video>
         <div class="hero-inner">
-          <div class="eyebrow">Project R · V3.0.0 · Dataminer &amp; Showcase Suite</div>
+          <div class="eyebrow">Project R · V4.0.0 · Massive Overhaul</div>
           <h1>Project R</h1>
           <p class="tagline">Every era. One suite.</p>
           <p class="sub">
             Jump back through OT1 to v44.10+. Play solo offline on 127.0.0.1, or squad up with friends on your own private LAN.
-            Powered by a Rust backend, a C++20 gameserver, and a companion Discord bot.
+            V4 is a massive overhaul: 1:1 v44.10 live parity, full banner support, Infinite Royale progression, Save the World survivors and loot,
+            a clean vault, plus the Rust backend, C++20 gameserver and companion Discord bot.
           </p>
           <div class="hero-actions">
             <button type="button" id="replayIntro" class="btn">&#9654;&nbsp; Replay intro</button>
@@ -363,6 +364,10 @@
           <div class="kicker">Everything Project R can do</div>
           <h2 class="headline">One suite.<br /><span class="soft">No loose ends.</span></h2>
           <div class="grid three section-pad-top">
+            <div class="card"><div class="glyph">V4</div><h3>Banner Support</h3><p>Full official banner catalog with 1043 icons and 44 colors. Banners are granted to Unlock All, validated on every locker and banner request, and synced through the portal, backend and gameserver.</p></div>
+            <div class="card"><div class="glyph">V4</div><h3>Infinite Royale Handoff</h3><p>Every Battle Royale win levels up Infinite Royale. The gameserver sends an HMAC-SHA256 signed result to the backend, and the backend mirrors the level into profile attributes and matchmaking.</p></div>
+            <div class="card"><div class="glyph">V4</div><h3>STW Survivors &amp; Loot</h3><p>Rescue survivors and collect loot during Save the World missions. Rescues and pickups grant BluGlo and XP, and the outpost summary reports both counts.</p></div>
+            <div class="card"><div class="glyph">V4</div><h3>1:1 v44.10 Live Parity</h3><p>Live v44.10 news, playlists in content pages, and in-game mode follows the selected playlist. The gameserver follows live playlist changes and built-in emotes stay out of the Dance slot.</p></div>
             <div class="card"><div class="glyph">D</div><h3>Dataminer Studio</h3><p>Indexes <code>.pak</code> and <code>.utoc</code> containers, diffs assets against a baseline, exports Markdown and CSV reports, and hot-reloads AES keys without a restart.</p></div>
             <div class="card"><div class="glyph">E</div><h3>Event &amp; Timeline Control</h3><p>Trigger live events like <code>Event_TheEnd_BlackHole</code>, <code>Event_Galactus_NexusWar</code>, or <code>Event_Winterfest_Blizzard</code> and override playlists in the calendar timeline.</p></div>
             <div class="card"><div class="glyph">L</div><h3>Showcase Locker</h3><p>Unlock any cosmetic from OT1 to v44.10+, build loadouts, and view real PNG renders. Works from the portal or Discord without opening the game.</p></div>
@@ -460,7 +465,7 @@
 
     <footer>
       <div class="foot-inner">
-        <div>Project R V3.0.0 · Dataminer &amp; Showcase Suite. Local and private-LAN use only.</div>
+        <div>Project R V4.0.0 · Massive Overhaul. Local and private-LAN use only.</div>
         <div>
           <a href="https://github.com/sssssssfhhtgrfeg/Project-Rv1-1.0" target="_blank" rel="noopener noreferrer">GitHub</a> ·
           <a href="../offline/index.html">Offline site</a> ·
@@ -526,8 +531,8 @@
       </div>
 
       <div class="menu-group" data-portal-only>
-        <div class="menu-title">Dataminer Studio (V3)</div>
-        <a class="menu-item" href="http://127.0.0.1:3000/?view=dataminer" target="_blank" rel="noopener noreferrer"><span class="mi-ico">V3</span><span>Dataminer Studio (V3)<span class="mi-sub">AES keyring, asset diffs, event calendars, catalog &amp; locker grants, hardware tiers</span></span></a>
+        <div class="menu-title">Dataminer Studio (V4)</div>
+        <a class="menu-item" href="http://127.0.0.1:3000/?view=dataminer" target="_blank" rel="noopener noreferrer"><span class="mi-ico">V4</span><span>Dataminer Studio (V4)<span class="mi-sub">AES keyring, asset diffs, event calendars, catalog &amp; locker grants, hardware tiers</span></span></a>
         <a class="menu-item" href="http://127.0.0.1:3000/?view=dataminer&amp;tab=diff" target="_blank" rel="noopener noreferrer"><span class="mi-ico">&#8599;</span><span>Asset Diffs &amp; Exports<span class="mi-sub">Compare .pak / .utoc containers and export reports</span></span></a>
         <a class="menu-item" href="http://127.0.0.1:3000/?view=dataminer&amp;tab=keys" target="_blank" rel="noopener noreferrer"><span class="mi-ico">&#8599;</span><span>AES Keyring<span class="mi-sub">Hot-reload encryption keys without a restart</span></span></a>
         <a class="menu-item" href="http://127.0.0.1:3000/?view=dataminer&amp;tab=events" target="_blank" rel="noopener noreferrer"><span class="mi-ico">&#8599;</span><span>Event Calendars<span class="mi-sub">Browse events, playlists and timeline overrides</span></span></a>

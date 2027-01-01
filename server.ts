@@ -565,7 +565,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'shield',
-    description: 'Inspect V3.0.0 Shield, redb 2.1 vault isolation, and /ws/voice status',
+    description: 'Inspect V4.0.0 Shield, redb 2.1 vault isolation, and /ws/voice status',
     type: 1,
     category: 'Diagnostics',
     example: '/shield',
@@ -683,7 +683,7 @@ const DISCORD_SLASH_COMMANDS: SlashCommandSpec[] = [
   },
   {
     name: 'dataminer',
-    description: 'Check V3.0.0 dataminer keyring, timeline overrides, and hardware profile',
+    description: 'Check V4.0.0 dataminer keyring, timeline overrides, banner catalog, and hardware profile',
     type: 1,
     category: 'Diagnostics',
     example: '/dataminer',
@@ -2005,6 +2005,8 @@ function forwardPortalSyncToBackend(v: {
   classicEmoteWheel?: boolean;
   victoryCrowns?: number;
   rankedRank?: string;
+  bannerIcon?: string;
+  bannerColor?: string;
   stats?: { wins?: number; eliminations?: number; matchesPlayed?: number; stwMissionsCompleted?: number; creativeMinutes?: number };
   syncScope?: string;
   favoriteTemplateIds?: string[];
@@ -2025,6 +2027,8 @@ function forwardPortalSyncToBackend(v: {
     classicEmoteWheel: v.classicEmoteWheel === true,
     victoryCrowns: typeof v.victoryCrowns === 'number' ? Math.max(0, Math.min(99999, Math.trunc(v.victoryCrowns))) : 2840,
     rankedRank: typeof v.rankedRank === 'string' && v.rankedRank.trim() ? v.rankedRank.trim().slice(0, 32) : 'Unreal #1',
+    bannerIcon: typeof v.bannerIcon === 'string' ? v.bannerIcon.trim().slice(0, 96) : undefined,
+    bannerColor: typeof v.bannerColor === 'string' ? v.bannerColor.trim().slice(0, 96) : undefined,
     stats: v.stats,
     syncScope: v.syncScope || 'both',
     favoriteTemplateIds: v.favoriteTemplateIds,
@@ -2367,7 +2371,7 @@ app.post('/api/vault/equip', (req, res) => {
   }
   const slot = String(req.body.slot || '') as keyof EquippedLoadout;
   const templateId = String(req.body.templateId || '').trim();
-  const validSlots: Array<keyof EquippedLoadout> = [
+  const validSlots: string[] = [
     'character',
     'backpack',
     'pickaxe',
@@ -2380,6 +2384,8 @@ app.post('/api/vault/equip', (req, res) => {
     'instrument',
     'jamTrack',
     'sprite',
+    'bannerIcon',
+    'bannerColor',
   ];
   if (!validSlots.includes(slot) || !templateId) {
     res.status(400).json({ error: 'Invalid loadout slot or templateId.' });
@@ -2389,7 +2395,7 @@ app.post('/api/vault/equip', (req, res) => {
     res.status(400).json({ error: 'Built-in emotes stay bound to their outfit and cannot be equipped as a separate emote.' });
     return;
   }
-  const vault = equipVaultItem(slot, templateId, 'Web Portal');
+  const vault = equipVaultItem(slot as keyof EquippedLoadout, templateId, 'Web Portal');
   res.json({ ok: true, vault });
 });
 

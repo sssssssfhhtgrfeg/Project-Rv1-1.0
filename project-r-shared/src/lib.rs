@@ -1133,7 +1133,7 @@ impl Default for ProjectRConfig {
             },
             storage: StorageSection {
                 database_dir: "./ProjectR_Data".to_string(),
-                database_file: "./ProjectR_Data/projectr_vault.redb".to_string(),
+                database_file: "./ProjectR_Data/offline_vault.redb".to_string(),
                 pak_data_dir: "./ProjectR_Data".to_string(),
             },
             launcher: LauncherSection {
@@ -1591,6 +1591,38 @@ pub fn sanitize_portal_ranked_rank(raw: &str) -> String {
     }
 }
 
+/// Infinite Royale progression (Fortnite Infinite v44.10+).
+/// A Battle Royale win turns the player into an Infinite. The winning loadout is
+/// carried into the next Barrier Bay drop with an Infinite aura and Infinite-rarity loot.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InfiniteRoyaleState {
+    #[serde(default)]
+    pub is_infinite: bool,
+    #[serde(default)]
+    pub infinite_level: u32,
+    #[serde(default)]
+    pub last_win_match_id: String,
+    #[serde(default)]
+    pub playlist_id: String,
+    #[serde(default)]
+    pub loadout: serde_json::Value,
+    #[serde(default)]
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+impl Default for InfiniteRoyaleState {
+    fn default() -> Self {
+        Self {
+            is_infinite: false,
+            infinite_level: 0,
+            last_win_match_id: String::new(),
+            playlist_id: String::new(),
+            loadout: serde_json::Value::Null,
+            updated_at: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountVault {
     pub account_id: String,
@@ -1623,6 +1655,8 @@ pub struct AccountVault {
     pub portal_sync: PortalSyncSettings,
     #[serde(default = "default_selected_playlist")]
     pub selected_playlist: String,
+    #[serde(default)]
+    pub infinite_royale: InfiniteRoyaleState,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -1909,6 +1943,34 @@ impl StwFounderTier {
             Self::Ultimate => "Ultimate Edition Founder's Pack",
         }
     }
+}
+
+/// HMAC-SHA256 as lowercase hex. Used to sign Infinite Royale handoff payloads.
+pub fn hmac_sha256_hex(secret: &[u8], message: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    const BLOCK_SIZE: usize = 64;
+    let mut key = if secret.len() > BLOCK_SIZE {
+        Sha256::digest(secret).to_vec()
+    } else {
+        secret.to_vec()
+    };
+    key.resize(BLOCK_SIZE, 0);
+    let mut inner = Vec::with_capacity(BLOCK_SIZE + message.len());
+    let mut outer = Vec::with_capacity(BLOCK_SIZE + 32);
+    for byte in &key {
+        inner.push(byte ^ 0x36);
+        outer.push(byte ^ 0x5c);
+    }
+    inner.extend_from_slice(message);
+    let inner_hash = Sha256::digest(&inner);
+    outer.extend_from_slice(&inner_hash);
+    let outer_hash = Sha256::digest(&outer);
+    let mut hex = String::with_capacity(64);
+    for byte in outer_hash {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
 }
 
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {

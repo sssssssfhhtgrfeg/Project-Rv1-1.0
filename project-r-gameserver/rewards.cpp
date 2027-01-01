@@ -109,6 +109,7 @@ bool RewardReporter::PostMatchReward(const MatchRewardPayload& payload) {
          << "\"account_id\":\"" << EscapeJson(payload.account_id) << "\","
          << "\"match_id\":\"" << EscapeJson(payload.match_id) << "\","
          << "\"mode\":\"" << EscapeJson(payload.mode) << "\","
+         << "\"playlist_id\":\"" << EscapeJson(payload.playlist_id) << "\","
          << "\"eliminations\":" << payload.eliminations << ","
          << "\"victory_royale\":" << (payload.victory_royale ? "true" : "false") << ","
          << "\"crown_win\":" << (payload.crown_win ? "true" : "false") << ","

@@ -1,6 +1,6 @@
 use chrono::{Duration, Utc};
 use project_r_shared::{
-    AccountVault, MatchRewardBreakdown, MatchRewardMode, MatchRewardRequest, MatchRewardResponse,
+    AccountVault, MatchRewardBreakdown, MatchRewardRequest, MatchRewardResponse,
     McpItem, ProgressionMode, ProjectRConfig, PurchaseCatalogRequest, PurchaseHistoryEntry,
     RefundMtxRequest, ShopAiCatalog, ShopAiEntry,
 };

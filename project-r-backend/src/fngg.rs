@@ -1282,7 +1282,7 @@ mod tests {
             "ProjectR_OfflineUser",
             "Tester",
             ProgressionMode::UnlockAll,
-            0,
+            500_000,
             0,
         );
 
@@ -1296,9 +1296,10 @@ mod tests {
         assert_eq!(common_core["created"], json!("2017-07-25T00:00:00.000Z"));
         assert_eq!(common_core["stats"]["attributes"]["accountLevel"], json!(1000));
         assert_eq!(common_core["stats"]["attributes"]["book_level"], json!(1000));
+        // Unlock All clamps the V-Bucks wallet to the 250,000 cap.
         assert_eq!(
             common_core["items"]["Currency:MtxPurchased"]["quantity"],
-            json!(1_000_000)
+            json!(250_000)
         );
         assert_eq!(
             common_core["items"]["Currency:MtxGiveaway"]["quantity"],
@@ -1371,7 +1372,8 @@ mod tests {
         assert_eq!(export.exported_count, 3);
         assert_eq!(export.unmapped_count, 1);
         assert_eq!(export.custom_count, 1);
-        assert_eq!(export.total_owned, 4);
+        // Includes the 2 default banner items (icon + color) in the default vault.
+        assert_eq!(export.total_owned, 6);
 
         let encoded = export
             .url
@@ -1437,7 +1439,8 @@ mod tests {
         .unwrap();
         assert_eq!(export.exported_count, 3);
         assert_eq!(export.unmapped_count, 0);
-        assert_eq!(export.total_owned, 3);
+        // Includes the 2 default banner items (icon + color) in the default vault.
+        assert_eq!(export.total_owned, 5);
         let decoded = decode_fngg_payload(
             export
                 .url
@@ -1482,7 +1485,8 @@ mod tests {
         let export = build_fngg_link(&vault, &map, &allow, &FnggUnreleased::default()).unwrap();
         assert_eq!(export.exported_count, 5);
         assert_eq!(export.unmapped_count, 2);
-        assert_eq!(export.total_owned, 7);
+        // Includes the 2 default banner items (icon + color) in the default vault.
+        assert_eq!(export.total_owned, 9);
         let decoded = decode_fngg_payload(
             export
                 .url
@@ -1526,7 +1530,8 @@ mod tests {
         let export = build_fngg_link(&vault, &map, &allow, &FnggUnreleased::default()).unwrap();
         assert_eq!(export.exported_count, 2);
         assert_eq!(export.unmapped_count, 0);
-        assert_eq!(export.total_owned, 2);
+        // Includes the 2 default banner items (icon + color) in the default vault.
+        assert_eq!(export.total_owned, 4);
         let decoded = decode_fngg_payload(
             export
                 .url
@@ -1566,7 +1571,8 @@ mod tests {
         let export = build_fngg_link(&vault, &map, &allow, &FnggUnreleased::default()).unwrap();
         assert_eq!(export.exported_count, 2);
         assert_eq!(export.bundle_count, 5);
-        assert_eq!(export.total_owned, 2);
+        // Includes the 2 default banner items (icon + color) in the default vault.
+        assert_eq!(export.total_owned, 4);
         let decoded = decode_fngg_payload(
             export
                 .url
@@ -1670,7 +1676,8 @@ mod tests {
         let export = build_fngg_link(&vault, &map, &allow, &unreleased).unwrap();
         assert_eq!(export.exported_count, 1);
         assert_eq!(export.bundle_count, 1);
-        assert_eq!(export.total_owned, 2);
+        // Includes the 2 default banner items (icon + color) in the default vault.
+        assert_eq!(export.total_owned, 4);
         let decoded = decode_fngg_payload(
             export
                 .url

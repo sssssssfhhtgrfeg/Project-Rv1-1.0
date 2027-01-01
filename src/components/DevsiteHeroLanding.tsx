@@ -137,7 +137,7 @@ export function DevsiteHeroLanding({
 
         <div className="relative z-10 w-full max-w-[1180px] mx-auto px-6 pt-28 pb-16">
           <div className="text-xs font-semibold tracking-[0.14em] uppercase text-[#64d2ff] mb-4">
-            Project R · V3.0.0 · Active build v{buildVersion.replace(/^v/i, '')}
+            Project R · V4.0.0 · Massive Overhaul · Active build v{buildVersion.replace(/^v/i, '')}
           </div>
           <h1 className="pr-hero-title text-[clamp(3.75rem,11vw,9.5rem)] font-bold leading-[0.9] tracking-[-0.055em] text-balance">
             Project R
@@ -460,7 +460,7 @@ export function DevsiteHeroLanding({
           <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {[
               { id: 'download' as const, title: 'Download & Install', desc: 'Get installers, pick Offline or Private LAN mode, and check setup status.' },
-              { id: 'dataminer' as const, title: 'Dataminer Studio (V3)', desc: 'AES keyring hot-reloading, .pak/.utoc diffs, calendar events & asset browser.' },
+              { id: 'dataminer' as const, title: 'Dataminer Studio (V4)', desc: 'AES keyring hot-reloading, .pak/.utoc diffs, calendar events, banner catalog & asset browser.' },
               { id: 'bot-linking' as const, title: 'Discord Bot & Servers', desc: 'Sign in with Discord, link your server, and sync slash commands.' },
               { id: 'slash-commands' as const, title: 'Slash Commands', desc: 'Browse and filter every command including /stw-exclusives and /bot.' },
               { id: 'suite-map' as const, title: 'Suite Architecture', desc: 'View binaries, modules, and loopback ports (:3000, :3551, :3552, :3553).' },

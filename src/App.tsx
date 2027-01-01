@@ -1445,7 +1445,7 @@ export default function App() {
     { id: 'lobby-bots', label: 'Lobby Bots (Local)', sub: 'Virtual bots, presets & party chat', accent: 'text-[#30d158]', Icon: Bot },
     { id: 'locker-stats', label: 'Locker & Stats', sub: 'BR collage checker, shop & loadout', Icon: Trophy },
     { id: 'stw', label: 'Save the World', sub: 'PL 145 max, exclusives & armory', accent: 'text-[#f5c451]', Icon: ShieldCheck },
-    { id: 'dataminer', label: 'Dataminer Studio (V3)', sub: 'AES keyring, .pak/.utoc diffs & events', accent: 'text-[#64d2ff]', Icon: Sparkles },
+    { id: 'dataminer', label: 'Dataminer Studio (V4)', sub: 'AES keyring, .pak/.utoc diffs & events', accent: 'text-[#64d2ff]', Icon: Sparkles },
     { id: 'bot-linking', label: 'Discord Bot & Servers', sub: 'OAuth link, guild invite & sync', Icon: Link2 },
     { id: 'slash-commands', label: 'Slash Commands', sub: `${slashCommands.length || 19} Discord commands`, Icon: Terminal },
     { id: 'devices', label: 'Hardware & Tutorials', sub: 'Win, Linux, Mac, Xbox & PS5', Icon: Gamepad2 },
@@ -1751,7 +1751,7 @@ export default function App() {
                   <div className="flex flex-col lg:flex-row lg:items-baseline justify-between gap-2">
                     <div className="space-y-1">
                       <div className="text-xs font-mono text-[#8E8E93]">
-                        {RELEASE_VERSION} · Build {RELEASE_BUILD_DATE} · Creative 1.0 &amp; Preservation Update
+                        {RELEASE_VERSION} · Build {RELEASE_BUILD_DATE} · V4 Massive Overhaul
                       </div>
                       <h1 className="text-xl font-semibold text-white text-balance">
                         Project R Sites &amp; What&apos;s New in This Update

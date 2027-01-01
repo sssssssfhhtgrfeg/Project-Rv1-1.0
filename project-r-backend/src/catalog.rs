@@ -361,6 +361,39 @@ pub fn build_default_vault(
                         );
                     }
                 }
+                // Official banner icons and colors (all for Unlock All, default pair otherwise).
+                let banner_icons: &[&str] = if mode == ProgressionMode::UnlockAll {
+                    crate::banner_catalog::BANNER_ICON_IDS
+                } else {
+                    &[crate::banner_catalog::DEFAULT_BANNER_ICON]
+                };
+                for icon in banner_icons {
+                    let template_id = format!("HomebaseBannerIcon:{icon}");
+                    items.insert(
+                        template_id.clone(),
+                        McpItem {
+                            template_id,
+                            attributes: json!({ "item_seen": true }),
+                            quantity: 1,
+                        },
+                    );
+                }
+                let banner_colors: &[&str] = if mode == ProgressionMode::UnlockAll {
+                    crate::banner_catalog::BANNER_COLOR_IDS
+                } else {
+                    &[crate::banner_catalog::DEFAULT_BANNER_COLOR]
+                };
+                for color in banner_colors {
+                    let template_id = format!("HomebaseBannerColor:{color}");
+                    items.insert(
+                        template_id.clone(),
+                        McpItem {
+                            template_id,
+                            attributes: json!({ "item_seen": true }),
+                            quantity: 1,
+                        },
+                    );
+                }
                 let default_char = if mode == ProgressionMode::UnlockAll {
                     "AthenaCharacter:CID_694_Athena_Commando_M_BananaAgent_Gold"
                 } else {
@@ -404,6 +437,8 @@ pub fn build_default_vault(
                         "solid_gold_peely_level": if mode == ProgressionMode::UnlockAll { 350 } else { 0 },
                         "scratched_8ball_percent": if mode == ProgressionMode::UnlockAll { 100 } else { 0 },
                         "progression_mode": mode,
+                        "banner_icon": crate::banner_catalog::DEFAULT_BANNER_ICON,
+                        "banner_color": crate::banner_catalog::DEFAULT_BANNER_COLOR,
                         "crown_wins": 0,
                         "ranked_rank": "Unreal #1",
                         "ranked_tier": "Unreal #1",
@@ -435,6 +470,10 @@ pub fn build_default_vault(
                         "allowed_to_receive_gifts": false,
                         "refund_credits": effective_tickets,
                         "undo_timeout": "2026-12-31T23:59:59Z",
+                        "homebase": {
+                            "bannerIconId": crate::banner_catalog::DEFAULT_BANNER_ICON,
+                            "bannerColorId": crate::banner_catalog::DEFAULT_BANNER_COLOR
+                        },
                     }
                 })
             }
@@ -645,6 +684,7 @@ pub fn build_default_vault(
         stw_missions: preseeded_stw_missions(),
         portal_sync: project_r_shared::PortalSyncSettings::default(),
         selected_playlist: project_r_shared::default_selected_playlist(),
+        infinite_royale: project_r_shared::InfiniteRoyaleState::default(),
         created_at: now,
         updated_at: now,
     }

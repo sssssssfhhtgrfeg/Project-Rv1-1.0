@@ -54,7 +54,7 @@ struct FRotator {
 
 namespace ProjectR::Dataminer {
 
-constexpr const char* DATAMINER_ENGINE_VERSION = "3.0.0";
+constexpr const char* DATAMINER_ENGINE_VERSION = "4.0.0";
 
 struct ShowcaseCommandResult {
     bool success = false;

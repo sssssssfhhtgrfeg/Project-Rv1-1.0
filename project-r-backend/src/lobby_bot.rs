@@ -422,6 +422,7 @@ fn aad_for(vault_id: &str, label: &str, account_id: &str) -> String {
     format!("{vault_id}:{label}:{account_id}")
 }
 
+#[allow(deprecated)]
 fn encrypt_field(key: &[u8; 32], plaintext: &str, aad: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "Invalid vault key length.".to_string())?;
     let mut nonce_bytes = [0u8; 12];
@@ -439,6 +440,7 @@ fn encrypt_field(key: &[u8; 32], plaintext: &str, aad: &str) -> Result<(Vec<u8>,
     Ok((nonce_bytes.to_vec(), ciphertext))
 }
 
+#[allow(deprecated)]
 fn decrypt_field(
     key: &[u8; 32],
     nonce_bytes: &[u8],
@@ -1396,7 +1398,7 @@ impl LobbyBotManager {
             .get(bot_id)
             .ok_or_else(|| "Unknown bot id.".to_string())?;
         let party_id = bot.party_id.clone();
-        if let Some(pid) = party_id {
+        if party_id.is_some() {
             let _ = self.party_action(bot_id, "leave", None, None);
         }
         self.set_state(bot_id, BotState::Offline, None);

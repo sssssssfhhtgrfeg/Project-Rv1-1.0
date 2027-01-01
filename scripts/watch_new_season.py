@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Project R V3.0.0 — Cross-Platform Patch & Container Watcher
+Project R V4.0.0 — Cross-Platform Patch & Container Watcher
 Watches Fortnite Content/Paks directories for new season updates, container diffs,
 and dynamic AES key drops (config/aes_drop.json / aes_drop.txt).
 
@@ -23,7 +23,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-SCRIPT_VERSION = "3.0.0"
+SCRIPT_VERSION = "4.0.0"
 PAK_FOOTER_MAGIC = 0x5A6F12E1
 UTOC_CONTAINER_MAGIC = 0x636F7475  # 'toc\0'
 

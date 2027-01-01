@@ -135,6 +135,7 @@ interface StwIndexFile {
 }
 
 const STW_CDN_BASE = 'https://cdn.jsdelivr.net/gh/PegLegFN/PegLegResources@major/GameAssets/';
+const STW_RAW_GITHUB_BASE = 'https://raw.githubusercontent.com/PegLegFN/PegLegResources/major/GameAssets/';
 const CACHE_DIR = path.resolve('cache', 'stw');
 const ICONS_DIR = path.join(CACHE_DIR, 'icons');
 const META_CACHE_FILE = path.join(CACHE_DIR, 'metadata_index.json');
@@ -398,12 +399,21 @@ export async function getStwIndex(forceRefresh = false): Promise<StwIndexFile> {
 
   loadPromise = (async () => {
     const fetchNamedJson = async (filename: string): Promise<Record<string, RawStwItem>> => {
-      const resp = await fetch(`${STW_CDN_BASE}NamedItems/${filename}`, {
-        headers: { 'User-Agent': 'ProjectR-STW-Armory/1.0' },
-        signal: AbortSignal.timeout(20000),
-      });
-      if (!resp.ok) throw new Error(`Failed to fetch STW ${filename} (HTTP ${resp.status})`);
-      return (await resp.json()) as Record<string, RawStwItem>;
+      const rel = `NamedItems/${filename}`;
+      let lastStatus = 0;
+      for (const base of [STW_CDN_BASE, STW_RAW_GITHUB_BASE]) {
+        try {
+          const resp = await fetch(`${base}${rel}`, {
+            headers: { 'User-Agent': 'ProjectR-STW-Armory/1.0' },
+            signal: AbortSignal.timeout(20000),
+          });
+          if (resp.ok) return (await resp.json()) as Record<string, RawStwItem>;
+          lastStatus = resp.status;
+        } catch {
+          // Try the next mirror.
+        }
+      }
+      throw new Error(`Failed to fetch STW ${filename} (HTTP ${lastStatus})`);
     };
 
     const [
@@ -884,9 +894,9 @@ async function fetchStwIcon(item: StwItemMetadata): Promise<{ buffer: Buffer | n
       // Re-fetch
     }
   }
-  const urls = [item.iconUrl, item.fallbackIconUrl].filter(
-    (u): u is string => Boolean(u && !failedIconUrls.has(u) && !isPlaceholderIconUrl(u)),
-  );
+  const urls = [item.iconUrl, item.fallbackIconUrl]
+    .filter((u): u is string => Boolean(u && !failedIconUrls.has(u) && !isPlaceholderIconUrl(u)))
+    .flatMap((u) => (u.startsWith(STW_CDN_BASE) ? [u, `${STW_RAW_GITHUB_BASE}${u.slice(STW_CDN_BASE.length)}`] : [u]));
   if (urls.length === 0) return { buffer: null, hit: true, isPh: false };
 
   let sawPh = false;
