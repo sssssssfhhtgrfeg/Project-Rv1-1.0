@@ -16,6 +16,74 @@ pub struct RaikaSyncRequest {
     /// Populate `attributes.variants` from the local master cosmetic catalog.
     #[serde(default = "default_grant_variants")]
     pub grant_variants: bool,
+    /// Optional Raika image-generation options used when starting a new check.
+    #[serde(default)]
+    pub images: Option<RaikaImageOptions>,
+}
+
+/// Raika Checker API image generation options (`POST /v1/checks` -> `images`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RaikaImageOptions {
+    #[serde(default = "default_image_categories")]
+    pub categories: Vec<String>,
+    #[serde(default = "default_image_style")]
+    pub style: u32,
+    #[serde(default = "default_image_format")]
+    pub format: String,
+    #[serde(default = "default_image_ratio")]
+    pub ratio: String,
+}
+
+fn default_image_categories() -> Vec<String> {
+    vec!["outfit".to_string(), "all_items".to_string()]
+}
+fn default_image_style() -> u32 { 11 }
+fn default_image_format() -> String { "png".to_string() }
+fn default_image_ratio() -> String { "1:1".to_string() }
+
+impl Default for RaikaImageOptions {
+    fn default() -> Self {
+        Self {
+            categories: default_image_categories(),
+            style: default_image_style(),
+            format: default_image_format(),
+            ratio: default_image_ratio(),
+        }
+    }
+}
+
+impl RaikaImageOptions {
+    /// Clamp user input to the values accepted by the Raika image options schema.
+    pub fn sanitized(&self) -> Self {
+        const ALLOWED_CATEGORIES: &[&str] = &[
+            "outfit", "mythic", "all_items", "pickaxe", "backpack", "glider", "emote",
+            "wrap", "old_skins", "shoes", "emoji", "spray", "bannertoken", "vehicle_body",
+        ];
+        const ALLOWED_STYLES: &[u32] = &[1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 15];
+        let mut categories: Vec<String> = Vec::new();
+        for raw in &self.categories {
+            let clean = raw.trim().to_ascii_lowercase();
+            if ALLOWED_CATEGORIES.contains(&clean.as_str())
+                && !categories.contains(&clean)
+                && categories.len() < 5
+            {
+                categories.push(clean);
+            }
+        }
+        if categories.is_empty() {
+            categories = default_image_categories();
+        }
+        let format = match self.format.trim().to_ascii_lowercase().as_str() {
+            "jpg" | "jpeg" => "jpeg".to_string(),
+            _ => "png".to_string(),
+        };
+        let ratio = match self.ratio.trim() {
+            "4:3" | "3:4" | "16:9" | "9:16" => self.ratio.trim().to_string(),
+            _ => "1:1".to_string(),
+        };
+        let style = if ALLOWED_STYLES.contains(&self.style) { self.style } else { 11 };
+        Self { categories, style, format, ratio }
+    }
 }
 
 fn default_grant_variants() -> bool {
@@ -31,6 +99,7 @@ impl Default for RaikaSyncRequest {
             overwrite: false,
             target_build: None,
             grant_variants: true,
+            images: None,
         }
     }
 }

@@ -232,10 +232,21 @@ impl RaikaApiClient {
     ///
     /// Pass a `chk_...` check ID in `query` (or `authorization_code`) to resume
     /// polling. Leave both empty to start a new check.
+    #[allow(dead_code)]
     pub async fn lookup(
         &self,
         query: &str,
         authorization_code: Option<&str>,
+    ) -> Result<RaikaLookupOutcome, RaikaClientError> {
+        self.lookup_with_images(query, authorization_code, None).await
+    }
+
+    /// Start or resume a Raika check with explicit image-generation options.
+    pub async fn lookup_with_images(
+        &self,
+        query: &str,
+        authorization_code: Option<&str>,
+        image_options: Option<&project_r_shared::RaikaImageOptions>,
     ) -> Result<RaikaLookupOutcome, RaikaClientError> {
         let key = self.api_key().ok_or_else(|| {
             RaikaClientError::new(
@@ -273,13 +284,14 @@ impl RaikaApiClient {
             ));
         }
 
+        let images = image_options.cloned().unwrap_or_default().sanitized();
         let body = json!({
             "sections": ["account", "locker", "styles", "vbucks", "title"],
             "images": {
-                "categories": ["outfit", "all_items"],
-                "style": 11,
-                "format": "png",
-                "ratio": "1:1"
+                "categories": images.categories,
+                "style": images.style,
+                "format": images.format,
+                "ratio": images.ratio
             }
         });
         let mut builder = self.http.post(self.checks_url()).json(&body);
@@ -555,6 +567,9 @@ where
         if tid.is_empty() || !seen.insert(tid.to_string()) {
             continue;
         }
+        if crate::exclusivity::is_removed(tid) {
+            continue;
+        }
         if !is_template_compatible_with_build(tid, req.target_build.as_deref()) {
             skipped_incompatible_count += 1;
             continue;
@@ -784,6 +799,40 @@ mod client_tests {
         handle2.abort();
     }
 
+    #[tokio::test]
+    async fn passes_custom_raika_image_options_to_check_creation() {
+        let mock = MockState {
+            post_status: 202,
+            post_body: json!({
+                "id": "chk_mock_img",
+                "status": "waiting_auth",
+                "auth_url": "https://example.test/auth/chk_mock_img"
+            }),
+            ..Default::default()
+        };
+        let (base, handle) = start_mock(mock.clone()).await;
+        let client = RaikaApiClient::new(test_config(&base, Some("test-key")), build_raika_http_client());
+        let opts = project_r_shared::RaikaImageOptions {
+            categories: vec!["wrap".into(), "pickaxe".into(), "outfit".into()],
+            style: 9,
+            format: "jpeg".into(),
+            ratio: "16:9".into(),
+        };
+        let out = client.lookup_with_images("", None, Some(&opts)).await.unwrap();
+        assert!(matches!(out, RaikaLookupOutcome::PendingAuth { .. }));
+        let posts = mock.posts.lock().unwrap();
+        let body = &posts[0].0;
+        let images = body["images"].as_object().expect("images options");
+        let categories = images["categories"].as_array().expect("categories");
+        assert_eq!(categories.len(), 3);
+        assert_eq!(categories[0], "wrap");
+        assert_eq!(images["style"], 9);
+        assert_eq!(images["format"], "jpeg");
+        assert_eq!(images["ratio"], "16:9");
+        drop(posts);
+        handle.abort();
+    }
+
     #[test]
     fn extracts_raika_image_urls_from_result_and_nested_data() {
         let payload = json!({
@@ -914,6 +963,7 @@ mod import_tests {
             overwrite,
             target_build: target_build.map(str::to_string),
             grant_variants,
+            images: None,
         }
     }
 

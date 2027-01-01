@@ -21,6 +21,7 @@ mod stw;
 mod stw_catalog_filter;
 mod xmpp;
 mod dataminer;
+mod exclusivity;
 
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
@@ -298,6 +299,12 @@ impl VariantResolver {
     }
 
     fn resolve(&self, template_id: &str) -> Vec<VariantSelection> {
+        if crate::exclusivity::is_removed(template_id) {
+            return Vec::new();
+        }
+        if let Some(locked) = crate::exclusivity::locked_variants(template_id) {
+            return locked;
+        }
         let key = template_id.trim().to_ascii_lowercase();
         if let Some(found) = self.seeded.get(&key) {
             return found.clone();
@@ -377,7 +384,7 @@ async fn import_raika_impl(
             // Official Raika flow: blank query creates a one-time OAuth check;
             // a `chk_...` query resumes polling that check. The API does not
             // accept usernames or raw Epic authorization codes.
-            match state.raika.lookup(query, auth_code).await {
+            match state.raika.lookup_with_images(query, auth_code, req.images.as_ref()).await {
                 Ok(connectors::raika::RaikaLookupOutcome::Import(payload)) => (
                     extract_cosmetic_ids(&payload),
                     "raika_api",
@@ -1528,6 +1535,11 @@ fn mcp_profile_response(
         );
     };
     if profile_id == McpProfileId::Athena {
+        let mut value = serde_json::to_value(&profile).unwrap_or_default();
+        crate::exclusivity::sanitize_profile_value(&mut value);
+        if let Ok(clean) = serde_json::from_value(value) {
+            profile = clean;
+        }
         profile.created = chrono::DateTime::parse_from_rfc3339("2017-09-12T00:00:00.000Z")
             .unwrap()
             .with_timezone(&Utc);
@@ -2409,6 +2421,13 @@ async fn mcp_client_command(
             }) else {
                 return api_error(StatusCode::NOT_FOUND, "Profile not found");
             };
+            if parsed_profile == McpProfileId::Athena {
+                let mut value = serde_json::to_value(&profile).unwrap_or_default();
+                crate::exclusivity::sanitize_profile_value(&mut value);
+                if let Ok(clean) = serde_json::from_value(value) {
+                    profile = clean;
+                }
+            }
             portal_sync::fill_missing_profile_attributes(
                 &mut profile,
                 parsed_profile,

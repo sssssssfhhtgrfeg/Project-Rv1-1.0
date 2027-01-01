@@ -1733,6 +1733,9 @@ where
         if tid.is_empty() || !seen.insert(tid.to_string()) {
             continue;
         }
+        if crate::exclusivity::is_removed(tid) {
+            continue;
+        }
         if !is_template_compatible_with_build(tid, req.target_build.as_deref()) {
             skipped_incompatible_count += 1;
             continue;

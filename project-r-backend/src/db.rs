@@ -205,7 +205,7 @@ impl VaultStore {
                         if let Ok((k, v)) = item {
                             let account_id = k.value().to_string();
                             if let Ok(mut vault) = serde_json::from_str::<AccountVault>(v.value()) {
-                                let mut changed = false;
+                                let mut changed = crate::exclusivity::sanitize_vault(&mut vault);
                                 if let Some(athena) = vault.profiles.get_mut("athena") {
                                     if athena.created > athena_milestone {
                                         athena.created = athena_milestone;
@@ -341,8 +341,9 @@ impl VaultStore {
             .get(account_id)
             .map_err(|e| format!("redb get failed: {e}"))?
         {
-            let vault: AccountVault = serde_json::from_str(raw.value())
+            let mut vault: AccountVault = serde_json::from_str(raw.value())
                 .map_err(|e| format!("Corrupt vault JSON for {account_id}: {e}"))?;
+            let _ = crate::exclusivity::sanitize_vault(&mut vault);
             self.cache.insert(account_id.to_string(), vault.clone());
             return Ok(Some(vault));
         }
@@ -412,13 +413,14 @@ impl VaultStore {
             return Ok(existing);
         }
 
-        let vault = crate::catalog::build_default_vault(
+        let mut vault = crate::catalog::build_default_vault(
             account_id,
             safe_display_name,
             self.config.project.progression_mode,
             self.config.economy.starting_vbucks,
             self.config.economy.starting_return_tickets,
         );
+        let _ = crate::exclusivity::sanitize_vault(&mut vault);
         self.write_account_unlocked(&vault)?;
         Ok(vault)
     }
@@ -429,7 +431,9 @@ impl VaultStore {
             .write_lock
             .lock()
             .map_err(|_| "VaultStore write lock poisoned".to_string())?;
-        self.write_account_unlocked(vault)
+        let mut clean = vault.clone();
+        let _ = crate::exclusivity::sanitize_vault(&mut clean);
+        self.write_account_unlocked(&clean)
     }
 
     pub fn mutate_account<F>(
@@ -455,6 +459,7 @@ impl VaultStore {
             ),
         };
         mutator(&mut vault)?;
+        let _ = crate::exclusivity::sanitize_vault(&mut vault);
         vault.updated_at = chrono::Utc::now();
         self.write_account_unlocked(&vault)?;
         Ok(vault)

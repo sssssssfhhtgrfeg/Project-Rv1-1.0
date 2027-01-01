@@ -84,10 +84,10 @@ const EXCLUDED_FNGG_BARE_IDS = new Set([
 /**
  * Save the World "Search for Survivors" creator banners (2017).
  * A player chose one commander and got only that commander's banner.
- * Drop the creator banners and keep only the Unreal Engine banner
- * (`InfluencerBanner38`).
+ * Drop the other creator banners and keep only Unreal Engine
+ * (`InfluencerBanner38`) and Robo Ready (`OtherBanner59`).
  */
-const KEPT_STW_COMMANDER_BANNERS = new Set(['influencerbanner38']);
+const KEPT_STW_COMMANDER_BANNERS = new Set(['influencerbanner38', 'otherbanner59']);
 
 export function isExcludedFnggTemplate(templateId: string): boolean {
   const bare = (templateId.split(':').pop() || '').trim().toLowerCase();

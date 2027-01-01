@@ -30,6 +30,10 @@ import {
   sanitizeCosmeticVariants,
   type CosmeticVariantChannelLike,
 } from './releasePurge.ts';
+import {
+  getExclusivityLockedVariants,
+  isExclusivityRemovedTemplate,
+} from './exclusivityRules.ts';
 
 export type LockerSource = 'account' | 'equipped' | 'fortnite_gg' | 'athena_json';
 export type LockerTheme = 'ak47' | 'ak47_square' | 'fortnite_gg';
@@ -2295,6 +2299,7 @@ export function buildVaultAthenaProfile(
       unreleasedExcluded += 1;
       return;
     }
+    if (isExclusivityRemovedTemplate(meta.templateId)) return;
     if (seen.has(key)) return;
     seen.add(key);
 
@@ -2354,6 +2359,10 @@ export function buildVaultAthenaProfile(
         `Stage${meta.styleCount}`,
         Array.from({ length: meta.styleCount }, (_, i) => `Stage${i + 1}`),
       );
+    }
+    const lockedVariants = getExclusivityLockedVariants(meta.templateId);
+    if (lockedVariants) {
+      variants.splice(0, variants.length, ...lockedVariants);
     }
 
     const tidLower = meta.templateId.toLowerCase();

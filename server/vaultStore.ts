@@ -6,6 +6,7 @@ import { evaluatePurgeCandidate, getSafeFallbackForSlot } from './releasePurge.t
 import { isPhPlaceholderEntry } from './phIconDetector.ts';
 import { getMyLockerItemKeys, isInMyLocker } from './myLockerAllowlist.ts';
 import { isBuiltInEmoteId } from './builtInEmotes.ts';
+import { isExclusivityRemovedTemplate } from './exclusivityRules.ts';
 import { findVaultPack, VAULT_PACK_XP_PER_LEVEL, type VaultPackDef } from '../src/lib/vaultPacks.ts';
 
 export type SpriteMasteryStatus = 'uncollected' | 'collected' | 'fully_mastered';
@@ -1055,6 +1056,7 @@ export function getVault(): PortalVaultState {
       const sanitizeItemList = (list: LockerItem[]) =>
         deduplicateLockerItems(list).filter(
           (it) =>
+            !isExclusivityRemovedTemplate(it.templateId) &&
             !evaluatePurgeCandidate({
               id: it.templateId,
               templateId: it.templateId,
@@ -1083,6 +1085,10 @@ export function getVault(): PortalVaultState {
         if (slot === 'sprite') continue;
         if (slot === 'emote' && isBuiltInEmoteId(val)) {
           rawEquipped[slot] = getSafeFallbackForSlot('emote');
+          continue;
+        }
+        if (isExclusivityRemovedTemplate(val)) {
+          rawEquipped[slot] = getSafeFallbackForSlot(slot);
           continue;
         }
         if (
@@ -1205,6 +1211,22 @@ export function grantVaultItem(
     categoryHint: 'br',
   });
   const unreleasedLike = looksUnreleasedTemplate(cleanId, candidateName);
+  if (isExclusivityRemovedTemplate(cleanId)) {
+    const removedItem: LockerItem = {
+      templateId: cleanId,
+      name: candidateName,
+      category: options?.category || inferCategoryFromTemplateId(cleanId),
+      rarity: options?.rarity || 'Epic',
+      seasonAdded: getVault().buildVersion,
+      grantedAt: new Date().toISOString(),
+    };
+    return {
+      ok: false,
+      error: `Blocked ${cleanId}: this item or style is removed by your exclusivity rules.`,
+      vault: getVault(),
+      item: removedItem,
+    };
+  }
   if (purgeCheck.purged || unreleasedLike) {
     const fallbackItem: LockerItem = {
       templateId: cleanId,
@@ -1311,7 +1333,8 @@ export function equipVaultItem(
   const isBuiltInDance = slot === 'emote' && isBuiltInEmoteId(clean);
   const isUnreleasedLike =
     slot !== 'sprite' && Boolean(clean) && looksUnreleasedTemplate(clean, prettifyTemplateName(clean));
-  const finalId = isPurged || isUnreleasedLike || isBuiltInDance ? getSafeFallbackForSlot(slot) : clean;
+  const isRemoved = slot !== 'sprite' && Boolean(clean) && isExclusivityRemovedTemplate(clean);
+  const finalId = isPurged || isUnreleasedLike || isBuiltInDance || isRemoved ? getSafeFallbackForSlot(slot) : clean;
   return updateVault((v) => {
     v.equipped[slot] = finalId;
   }, actor);

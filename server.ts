@@ -1883,6 +1883,61 @@ app.post('/api/vault/raika/import', async (req, res) => {
     return;
   }
   const grantVariants = raw.grant_variants !== false;
+  let raikaImages: Record<string, unknown> | undefined;
+  if (raw.images !== undefined && raw.images !== null) {
+    if (typeof raw.images !== 'object' || Array.isArray(raw.images)) {
+      res.status(400).json({ ok: false, error: 'images must be an object.' });
+      return;
+    }
+    const img = raw.images as Record<string, unknown>;
+    const allowedCategories = new Set([
+      'outfit', 'mythic', 'all_items', 'pickaxe', 'backpack', 'glider', 'emote',
+      'wrap', 'old_skins', 'shoes', 'emoji', 'spray', 'bannertoken', 'vehicle_body',
+    ]);
+    let categories = ['outfit', 'all_items'];
+    if (img.categories !== undefined) {
+      if (!Array.isArray(img.categories) || img.categories.some((c) => typeof c !== 'string')) {
+        res.status(400).json({ ok: false, error: 'images.categories must be an array of strings.' });
+        return;
+      }
+      const clean: string[] = [];
+      for (const c of img.categories as string[]) {
+        const low = c.trim().toLowerCase();
+        if (!allowedCategories.has(low)) {
+          res.status(400).json({ ok: false, error: `Unsupported Raika image category: ${low}` });
+          return;
+        }
+        if (!clean.includes(low)) clean.push(low);
+      }
+      if (clean.length > 5) {
+        res.status(400).json({ ok: false, error: 'Raika image generation supports at most 5 categories.' });
+        return;
+      }
+      if (clean.length) categories = clean;
+    }
+    const allowedStyles = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 15]);
+    const styleRaw = img.style === undefined ? 11 : Number(img.style);
+    if (!Number.isInteger(styleRaw) || !allowedStyles.has(styleRaw)) {
+      res.status(400).json({ ok: false, error: 'Unsupported Raika image style.' });
+      return;
+    }
+    const formatRaw = img.format === undefined ? 'png' : String(img.format).trim().toLowerCase();
+    if (!['png', 'jpeg'].includes(formatRaw)) {
+      res.status(400).json({ ok: false, error: 'Raika image format must be png or jpeg.' });
+      return;
+    }
+    const ratioRaw = img.ratio === undefined ? '1:1' : String(img.ratio).trim();
+    if (!['1:1', '4:3', '3:4', '16:9', '9:16'].includes(ratioRaw)) {
+      res.status(400).json({ ok: false, error: 'Unsupported Raika image ratio.' });
+      return;
+    }
+    raikaImages = {
+      categories,
+      style: styleRaw,
+      format: formatRaw,
+      ratio: ratioRaw,
+    };
+  }
   const upstream = await callAdminBackend(
     `/api/project/accounts/${encodeURIComponent(accountId)}/connectors/raika`,
     'POST',
@@ -1891,6 +1946,7 @@ app.post('/api/vault/raika/import', async (req, res) => {
       overwrite,
       target_build: targetBuild,
       grant_variants: grantVariants,
+      ...(raikaImages ? { images: raikaImages } : {}),
     },
     undefined,
     20000,

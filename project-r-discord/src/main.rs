@@ -2902,6 +2902,7 @@ async fn build_raika_import_embed(
         overwrite,
         target_build: Some(build),
         grant_variants: true,
+        images: None,
     };
     let payload = match serde_json::to_value(&request) {
         Ok(v) => v,

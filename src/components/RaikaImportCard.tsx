@@ -50,6 +50,13 @@ interface RaikaImportCardProps {
 
 const RAIKA_MAX_JSON_BYTES = 10 * 1024 * 1024;
 const BUILD_OPTIONS = ['14.60', '17.50', '20.40', '24.40', '27.00', '31.40', '33.00', '40.00', '44.10'];
+const RAIKA_IMAGE_CATEGORIES = [
+  'outfit', 'mythic', 'all_items', 'pickaxe', 'backpack', 'glider', 'emote',
+  'wrap', 'old_skins', 'shoes', 'emoji', 'spray', 'bannertoken', 'vehicle_body',
+];
+const RAIKA_IMAGE_STYLES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 15];
+const RAIKA_IMAGE_FORMATS = ['png', 'jpeg'];
+const RAIKA_IMAGE_RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16'];
 
 export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, className }) => {
   const [tab, setTab] = useState<'api' | 'json'>('api');
@@ -57,6 +64,10 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
   const [statusLoading, setStatusLoading] = useState(true);
 
   const [query, setQuery] = useState('');
+  const [imageCategories, setImageCategories] = useState<string[]>(['outfit', 'all_items']);
+  const [imageStyle, setImageStyle] = useState(11);
+  const [imageFormat, setImageFormat] = useState('png');
+  const [imageRatio, setImageRatio] = useState('1:1');
 
   const [jsonPayload, setJsonPayload] = useState<unknown | null>(null);
   const [jsonName, setJsonName] = useState('');
@@ -198,6 +209,12 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
           overwrite,
           target_build: build,
           grant_variants: true,
+          images: {
+            categories: imageCategories.length ? imageCategories : ['outfit', 'all_items'],
+            style: imageStyle,
+            format: imageFormat,
+            ratio: imageRatio,
+          },
         }),
       });
       const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
@@ -393,6 +410,86 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
               className="w-full rounded-lg border border-white/[0.08] bg-[#2C2C2E] px-3 py-2 text-xs text-white placeholder-[#636366] focus:outline-none focus:border-[#0A84FF] disabled:opacity-50"
             />
           </label>
+          <div className="rounded-lg border border-[#0A84FF]/30 bg-[#0A84FF]/10 p-3 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#F5F5F7]">
+              <ImageIcon className="w-4 h-4 text-[#0A84FF]" />
+              Raika Image Gen
+            </div>
+            <p className="text-[11px] text-[#AEAEB2]">
+              Choose the locker images Raika generates for a new check. Results appear below with
+              the import. Existing check IDs cannot add new images; leave Check ID blank to start
+              a new image check. Up to 5 categories.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {RAIKA_IMAGE_CATEGORIES.map((category) => {
+                const active = imageCategories.includes(category);
+                return (
+                  <button
+                    key={category}
+                    type="button"
+                    disabled={busy || (!active && imageCategories.length >= 5)}
+                    onClick={() =>
+                      setImageCategories((current) =>
+                        current.includes(category)
+                          ? current.filter((c) => c !== category)
+                          : current.length < 5
+                            ? [...current, category]
+                            : current,
+                      )
+                    }
+                    className={`px-2 py-1 rounded-full text-[10px] font-medium border transition-colors disabled:opacity-40 ${
+                      active
+                        ? 'bg-[#0A84FF] border-[#0A84FF] text-white'
+                        : 'bg-[#2C2C2E] border-white/[0.08] text-[#AEAEB2] hover:text-white'
+                    }`}
+                  >
+                    {category}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <label className="space-y-1 block">
+                <span className="text-[10px] font-medium text-[#AEAEB2]">Style</span>
+                <select
+                  value={imageStyle}
+                  onChange={(e) => setImageStyle(Number(e.target.value))}
+                  disabled={busy}
+                  className="w-full rounded-md border border-white/[0.08] bg-[#2C2C2E] px-2 py-1.5 text-[11px] text-white"
+                >
+                  {RAIKA_IMAGE_STYLES.map((style) => (
+                    <option key={style} value={style}>{style}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 block">
+                <span className="text-[10px] font-medium text-[#AEAEB2]">Format</span>
+                <select
+                  value={imageFormat}
+                  onChange={(e) => setImageFormat(e.target.value)}
+                  disabled={busy}
+                  className="w-full rounded-md border border-white/[0.08] bg-[#2C2C2E] px-2 py-1.5 text-[11px] text-white"
+                >
+                  {RAIKA_IMAGE_FORMATS.map((format) => (
+                    <option key={format} value={format}>{format.toUpperCase()}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 block">
+                <span className="text-[10px] font-medium text-[#AEAEB2]">Ratio</span>
+                <select
+                  value={imageRatio}
+                  onChange={(e) => setImageRatio(e.target.value)}
+                  disabled={busy}
+                  className="w-full rounded-md border border-white/[0.08] bg-[#2C2C2E] px-2 py-1.5 text-[11px] text-white"
+                >
+                  {RAIKA_IMAGE_RATIOS.map((ratio) => (
+                    <option key={ratio} value={ratio}>{ratio}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
           <p className="text-[11px] text-[#8E8E93]">
             Click <strong className="text-[#E5E5EA]">Start Raika Check</strong>, open the Epic
             authorization link in the returned card, and approve the check. Then click{' '}

@@ -904,6 +904,7 @@ impl ProjectRLauncherApp {
             overwrite: self.raika_overwrite,
             target_build: Some(build),
             grant_variants: true,
+            images: None,
         };
         let body = match serde_json::to_value(&request) {
             Ok(v) => v,
