@@ -23,6 +23,8 @@ interface LauncherVault {
   displayName?: string;
   sessionMode?: string;
   buildVersion?: string;
+  buildFolder?: string;
+  pakSourcePath?: string;
   progressionMode?: string;
   vbucks?: number;
   returnTickets?: number;
@@ -95,6 +97,9 @@ export const LauncherPanel: React.FC<LauncherPanelProps> = ({ vault, onRefreshVa
   const [shieldReport, setShieldReport] = useState<string>('');
 
   const [buildVersion, setBuildVersion] = useState('44.10');
+  const [buildFolderInput, setBuildFolderInput] = useState('');
+  const [pakSourcePathInput, setPakSourcePathInput] = useState('');
+  const [adminSecret, setAdminSecret] = useState('');
   const [targetDevice, setTargetDevice] = useState('windows_desktop');
   const [lanHostIp, setLanHostIp] = useState('127.0.0.1');
   const [playlistId, setPlaylistId] = useState('Playlist_DefaultSolo');
@@ -114,6 +119,8 @@ export const LauncherPanel: React.FC<LauncherPanelProps> = ({ vault, onRefreshVa
   useEffect(() => {
     if (!vault) return;
     if (vault.buildVersion) setBuildVersion(vault.buildVersion);
+    if (typeof vault.buildFolder === 'string') setBuildFolderInput(vault.buildFolder);
+    if (typeof vault.pakSourcePath === 'string') setPakSourcePathInput(vault.pakSourcePath);
     if (vault.targetDevice) setTargetDevice(vault.targetDevice);
     if (vault.lanHostIp) setLanHostIp(vault.lanHostIp);
     if (vault.playlistId) setPlaylistId(vault.playlistId);
@@ -125,6 +132,8 @@ export const LauncherPanel: React.FC<LauncherPanelProps> = ({ vault, onRefreshVa
   }, [
     vault?.accountId,
     vault?.buildVersion,
+    vault?.buildFolder,
+    vault?.pakSourcePath,
     vault?.targetDevice,
     vault?.lanHostIp,
     vault?.playlistId,
@@ -161,19 +170,21 @@ export const LauncherPanel: React.FC<LauncherPanelProps> = ({ vault, onRefreshVa
 
   const saveSettings = () => {
     void run('save', async () => {
-      await postJson('/api/launcher/settings', {
+      const data = await postJson('/api/launcher/settings', {
         buildVersion,
+        buildFolder: buildFolderInput,
+        pakSourcePath: pakSourcePathInput,
         targetDevice,
         lanHostIp,
         playlistId,
         botCount,
         injectGameserver,
       });
-      return 'Launcher settings saved to the active workspace and synced with the portal.';
+      return `${String(data.message || 'Launcher settings saved.')}${backendSuffix(data)}`;
     });
   };
 
-  const queueAction = (action: 'prepare' | 'launch' | 'stop' | 'backport' | 'scan_creative', label: string) => {
+  const queueAction = (action: 'prepare' | 'launch' | 'stop' | 'backport' | 'scan_creative' | 'detect_version' | 'export_device', label: string) => {
     void run(action, async () => {
       const data = await postJson('/api/launcher/action', { action });
       return `${label}: ${String(data.message || 'Queued.')}${backendSuffix(data)}`;
@@ -196,17 +207,31 @@ export const LauncherPanel: React.FC<LauncherPanelProps> = ({ vault, onRefreshVa
 
   const checkShield = () => {
     void run('shield', async () => {
-      const resp = await fetch('/api/launcher/shield/status', { credentials: 'include' });
-      const data = (await resp.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-        shield?: Record<string, unknown>;
-      };
-      if (!resp.ok || !data.ok) {
-        throw new Error(data.error || 'Shield status is unavailable.');
-      }
+      const data = await postJson('/api/launcher/shield/status', { secret: adminSecret.trim() });
       setShieldReport(JSON.stringify(data.shield || {}, null, 2));
       return 'Shield integrity report loaded from the local backend.';
+    });
+  };
+
+  const applyShieldSecret = () => {
+    void run('shield-apply', async () => {
+      const data = await postJson('/api/launcher/shield/apply', { secret: adminSecret.trim() });
+      return `${String(data.message || 'Admin secret accepted.')}`;
+    });
+  };
+
+  const checkDiscordBot = () => {
+    void run('discord', async () => {
+      const resp = await fetch('/api/launcher/discord/check', { credentials: 'include' });
+      const data = (await resp.json().catch(() => ({}))) as {
+        online?: boolean;
+        reply?: string;
+        error?: string;
+      };
+      if (!data.online) {
+        throw new Error(data.error || 'Discord bot IPC is offline.');
+      }
+      return `Discord bot online: ${data.reply || 'IPC answered.'}`;
     });
   };
 
@@ -303,6 +328,15 @@ export const LauncherPanel: React.FC<LauncherPanelProps> = ({ vault, onRefreshVa
               {BUILD_VERSIONS.map((v) => <option key={v} value={v} />)}
             </datalist>
           </div>
+          <div className="sm:col-span-2">
+            <label className={label}>Build Folder</label>
+            <input
+              className={input}
+              value={buildFolderInput}
+              onChange={(e) => setBuildFolderInput(e.target.value)}
+              placeholder="C:\\Games\\Fortnite_44.10 (launcher default if empty)"
+            />
+          </div>
           <div>
             <label className={label}>Target Device</label>
             <select className={input} value={targetDevice} onChange={(e) => setTargetDevice(e.target.value)}>
@@ -352,8 +386,17 @@ export const LauncherPanel: React.FC<LauncherPanelProps> = ({ vault, onRefreshVa
           <button type="button" className={btn} disabled={Boolean(busy)} onClick={saveSettings}>
             <RefreshCw className={`w-3.5 h-3.5 ${busy === 'save' ? 'animate-spin' : ''}`} /> Save Settings
           </button>
+          <button type="button" className={btn} disabled={Boolean(busy)} onClick={() => queueAction('detect_version', 'Auto-Detect Version')}>
+            <Terminal className="w-3.5 h-3.5" /> Auto-Detect Version
+          </button>
           <button type="button" className={btn} disabled={Boolean(busy)} onClick={() => queueAction('prepare', 'Prepare & Clone Client')}>
             <Hammer className="w-3.5 h-3.5" /> Prepare &amp; Clone Client
+          </button>
+          <button type="button" className={btn} disabled={Boolean(busy)} onClick={() => queueAction('export_device', 'Export Device Config')}>
+            Export Device Config
+          </button>
+          <button type="button" className={btn} disabled={Boolean(busy)} onClick={checkDiscordBot}>
+            <RefreshCw className={`w-3.5 h-3.5 ${busy === 'discord' ? 'animate-spin' : ''}`} /> Check Discord Bot
           </button>
           <button type="button" className={btnPrimary} disabled={Boolean(busy)} onClick={() => queueAction('launch', 'Launch Session')}>
             <Play className="w-3.5 h-3.5" /> Launch Session
@@ -366,6 +409,15 @@ export const LauncherPanel: React.FC<LauncherPanelProps> = ({ vault, onRefreshVa
           <div className="rounded-xl border border-white/[0.06] bg-[#141416] p-3 space-y-1">
             <div className="text-xs font-semibold text-white">Backport Studio</div>
             <p className="text-[11px] text-[#8E8E93]">Run the backporter or scan Creative assets with the launcher&apos;s configured Paks folder.</p>
+            <div className="pt-2">
+              <label className={label}>Retail Paks Folder</label>
+              <input
+                className={input}
+                value={pakSourcePathInput}
+                onChange={(e) => setPakSourcePathInput(e.target.value)}
+                placeholder="C:\\Program Files\\Epic Games\\Fortnite\\FortniteGame\\Content\\Paks"
+              />
+            </div>
             <div className="flex flex-wrap gap-2 pt-2">
               <button type="button" className={btn} disabled={Boolean(busy)} onClick={() => queueAction('backport', 'Backport Studio')}>
                 <Terminal className="w-3.5 h-3.5" /> Run project-r-backporter
@@ -521,9 +573,25 @@ export const LauncherPanel: React.FC<LauncherPanelProps> = ({ vault, onRefreshVa
           <p className="text-[11px] text-[#8E8E93]">
             Query ProjectR-Shield integrity, bound endpoints, telemetry count, and loopback isolation.
           </p>
-          <button type="button" className={btn} disabled={Boolean(busy)} onClick={checkShield}>
-            <ShieldCheck className="w-3.5 h-3.5" /> Query Shield Integrity
-          </button>
+          <div>
+            <label className={label}>Admin Secret (used for this session only, not stored)</label>
+            <input
+              type="password"
+              className={input}
+              value={adminSecret}
+              onChange={(e) => setAdminSecret(e.target.value)}
+              placeholder="PROJECTR_ADMIN_SECRET (optional if backend has none)"
+              autoComplete="off"
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={btn} disabled={Boolean(busy) || !adminSecret.trim()} onClick={applyShieldSecret}>
+              <ShieldCheck className="w-3.5 h-3.5" /> Apply Secret
+            </button>
+            <button type="button" className={btn} disabled={Boolean(busy)} onClick={checkShield}>
+              <ShieldCheck className="w-3.5 h-3.5" /> Query Shield Integrity
+            </button>
+          </div>
           {shieldReport && (
             <pre className="max-h-52 overflow-auto rounded-xl border border-white/[0.06] bg-[#141416] p-3 text-[11px] text-[#a1a1a6]">
               {shieldReport}

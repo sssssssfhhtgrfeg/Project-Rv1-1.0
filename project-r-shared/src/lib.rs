@@ -2060,6 +2060,10 @@ pub struct LauncherRemoteState {
     pub bot_count: u32,
     pub inject_gameserver: bool,
     pub session_active: bool,
+    #[serde(default)]
+    pub build_folder: Option<String>,
+    #[serde(default)]
+    pub pak_source_path: Option<String>,
     pub last_requested_by: Option<String>,
     pub updated_at: DateTime<Utc>,
 }
@@ -2074,6 +2078,8 @@ pub struct LauncherRemoteRequest {
     pub session_active: Option<bool>,
     pub target_device: Option<TargetDevicePlatform>,
     pub lan_host_ip: Option<String>,
+    pub build_folder: Option<String>,
+    pub pak_source_path: Option<String>,
     pub requested_by: Option<String>,
 }
 

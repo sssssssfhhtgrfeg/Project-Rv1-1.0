@@ -416,6 +416,16 @@ impl ProjectRLauncherApp {
             if let Some(gs) = val["inject_gameserver"].as_bool() {
                 self.inject_gameserver = gs;
             }
+            if let Some(folder) = val["build_folder"].as_str() {
+                if !folder.trim().is_empty() {
+                    self.build_folder = folder.trim().to_string();
+                }
+            }
+            if let Some(paks) = val["pak_source_path"].as_str() {
+                if !paks.trim().is_empty() {
+                    self.pak_source_input = paks.trim().to_string();
+                }
+            }
             match action {
                 "prepare" => {
                     let res = prepare_build_folder_for_device(
@@ -442,6 +452,32 @@ impl ProjectRLauncherApp {
                 "scan_creative" => {
                     let paks = self.pak_source_input.clone();
                     self.trigger_creative_asset_scan(&paks);
+                    let _ = http_request(&addr, "POST", "/api/projectr/launcher/remote", Some("{\"action\":\"clear\"}"));
+                }
+                "apply_settings" => {
+                    self.status_log = "[Web Portal] Applied launcher settings.".to_string();
+                    let _ = http_request(&addr, "POST", "/api/projectr/launcher/remote", Some("{\"action\":\"clear\"}"));
+                }
+                "detect_version" => {
+                    if let Some(ver) = detect_version_from_folder(Path::new(&self.build_folder)) {
+                        self.target_version = ver.clone();
+                        self.status_log = format!("Detected v{ver} from folder path.");
+                        self.push_portal_now();
+                    } else {
+                        self.status_log = "Could not detect version from folder name; choose from preset dropdown or type Custom.".to_string();
+                    }
+                    let _ = http_request(&addr, "POST", "/api/projectr/launcher/remote", Some("{\"action\":\"clear\"}"));
+                }
+                "export_device" => {
+                    match export_device_bridge_bundle(
+                        self.target_device,
+                        &self.lan_host_ip,
+                        &self.target_version,
+                        &self.config,
+                    ) {
+                        Ok(m) => self.status_log = m,
+                        Err(e) => self.status_log = format!("Export device config failed: {e}"),
+                    }
                     let _ = http_request(&addr, "POST", "/api/projectr/launcher/remote", Some("{\"action\":\"clear\"}"));
                 }
                 _ => {}
@@ -515,6 +551,12 @@ impl ProjectRLauncherApp {
             "offline_single_player".to_string()
         };
         self.inject_gameserver = snap.inject_gameserver;
+        if !snap.build_folder.trim().is_empty() {
+            self.build_folder = snap.build_folder.trim().to_string();
+        }
+        if !snap.pak_source_path.trim().is_empty() {
+            self.pak_source_input = snap.pak_source_path.trim().to_string();
+        }
         self.portal_sync_status = format!(
             "Synced via {} ({}) | v{} | {} | {} Crowns | {}",
             snap.source_label,
@@ -660,6 +702,28 @@ impl ProjectRLauncherApp {
                     "scan_creative" => {
                         let paks = self.pak_source_input.clone();
                         self.trigger_creative_asset_scan(&paks);
+                        let _ = post_portal_hybrid_action(&self.portal_url, "status");
+                    }
+                    "detect_version" => {
+                        if let Some(ver) = detect_version_from_folder(Path::new(&self.build_folder)) {
+                            self.target_version = ver.clone();
+                            self.status_log = format!("Detected v{ver} from folder path.");
+                            self.push_portal_now();
+                        } else {
+                            self.status_log = "Could not detect version from folder name; choose from preset dropdown or type Custom.".to_string();
+                        }
+                        let _ = post_portal_hybrid_action(&self.portal_url, "status");
+                    }
+                    "export_device" => {
+                        match export_device_bridge_bundle(
+                            self.target_device,
+                            &self.lan_host_ip,
+                            &self.target_version,
+                            &self.config,
+                        ) {
+                            Ok(m) => self.status_log = m,
+                            Err(e) => self.status_log = format!("Export device config failed: {e}"),
+                        }
                         let _ = post_portal_hybrid_action(&self.portal_url, "status");
                     }
                     _ => {}

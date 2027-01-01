@@ -16,6 +16,8 @@ pub struct PortalVaultSnapshot {
     pub vbucks: i64,
     pub target_device: String,
     pub lan_host_ip: String,
+    pub build_folder: String,
+    pub pak_source_path: String,
     pub playlist_id: String,
     pub bot_count: u32,
     pub launcher_pending_action: Option<String>,
@@ -47,6 +49,8 @@ impl Default for PortalVaultSnapshot {
             vbucks: 13500,
             target_device: "windows_desktop".to_string(),
             lan_host_ip: "192.168.1.50".to_string(),
+            build_folder: String::new(),
+            pak_source_path: String::new(),
             playlist_id: "Playlist_DefaultSolo".to_string(),
             bot_count: 99,
             launcher_pending_action: None,
@@ -139,6 +143,12 @@ fn parse_vault_value(v: &Value, source_label: &str) -> PortalVaultSnapshot {
     }
     if let Some(s) = v.get("lanHostIp").and_then(Value::as_str) {
         snap.lan_host_ip = s.to_string();
+    }
+    if let Some(s) = v.get("buildFolder").and_then(Value::as_str) {
+        snap.build_folder = s.trim().to_string();
+    }
+    if let Some(s) = v.get("pakSourcePath").and_then(Value::as_str) {
+        snap.pak_source_path = s.trim().to_string();
     }
     if let Some(s) = v.get("playlistId").and_then(Value::as_str) {
         snap.playlist_id = s.to_string();

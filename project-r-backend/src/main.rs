@@ -3975,7 +3975,7 @@ async fn post_launcher_remote(
             let trimmed = action.trim().to_ascii_lowercase();
             guard.pending_action = match trimmed.as_str() {
                 "clear" | "ack" | "" => None,
-                "launch" | "stop" | "prepare" | "backport" | "scan_creative" => Some(trimmed),
+                "launch" | "stop" | "prepare" | "backport" | "scan_creative" | "apply_settings" | "detect_version" | "export_device" => Some(trimmed),
                 other => {
                     return api_error(
                         StatusCode::BAD_REQUEST,
@@ -3998,6 +3998,18 @@ async fn post_launcher_remote(
         }
         if let Some(active) = req.session_active {
             guard.session_active = active;
+        }
+        if let Some(folder) = req.build_folder {
+            let clean = folder.trim().to_string();
+            if !clean.is_empty() {
+                guard.build_folder = Some(clean);
+            }
+        }
+        if let Some(paks) = req.pak_source_path {
+            let clean = paks.trim().to_string();
+            if !clean.is_empty() {
+                guard.pak_source_path = Some(clean);
+            }
         }
         if let Some(who) = req.requested_by {
             guard.last_requested_by = Some(who);
@@ -7660,6 +7672,8 @@ async fn main() {
         bot_count: 99,
         inject_gameserver: true,
         session_active: false,
+        build_folder: None,
+        pak_source_path: None,
         last_requested_by: None,
         updated_at: Utc::now(),
     };

@@ -130,6 +130,8 @@ export interface PortalVaultState {
   displayName: string;
   sessionMode: PortalSessionMode;
   injectGameserver?: boolean;
+  buildFolder?: string;
+  pakSourcePath?: string;
   buildVersion: string;
   progressionMode: 'unlock_all' | 'progression';
   vbucks: number;
@@ -912,6 +914,8 @@ function createDefaultVault(mode: PortalSessionMode = 'offline_single_player'): 
     displayName: identity.displayName,
     sessionMode: mode,
     injectGameserver: true,
+    buildFolder: '',
+    pakSourcePath: '',
     buildVersion: '44.10',
     progressionMode: 'unlock_all',
     vbucks: 250_000,

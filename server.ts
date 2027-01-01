@@ -2386,12 +2386,14 @@ async function callAdminBackend(
   path: string,
   method: 'GET' | 'POST' = 'POST',
   body?: Record<string, unknown>,
+  secretOverride?: string,
 ): Promise<{ ok: boolean; status: number; body: Record<string, unknown>; error?: string }> {
   const adminAddr = (process.env.PROJECTR_ADMIN_ADDR || '127.0.0.1:3553')
     .trim()
     .replace(/^https?:\/\//, '')
     .replace(/\/$/, '');
-  const secret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
+  const override = typeof secretOverride === 'string' ? secretOverride.trim() : '';
+  const secret = (override || process.env.PROJECTR_ADMIN_SECRET || '').trim();
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (secret) headers['X-ProjectR-Admin-Secret'] = secret;
   try {
@@ -2453,7 +2455,17 @@ const ALLOWED_LAUNCHER_DEVICES = new Set([
   'switch2_party_bridge',
 ]);
 
-app.post('/api/launcher/settings', (req, res) => {
+function validateLocalFolderInput(raw: unknown): { ok: true; value?: string } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true };
+  if (typeof raw !== 'string') return { ok: false, error: 'Path must be text.' };
+  const clean = raw.trim();
+  if (clean.length > 512 || clean.includes('\0')) {
+    return { ok: false, error: 'Path is too long or invalid (max 512 characters).' };
+  }
+  return { ok: true, value: clean };
+}
+
+app.post('/api/launcher/settings', async (req, res) => {
   if (!isAllowedRequestOrigin(req.headers.origin)) {
     res.status(403).json({ error: 'Forbidden origin' });
     return;
@@ -2472,10 +2484,22 @@ app.post('/api/launcher/settings', (req, res) => {
     res.status(400).json({ error: 'Invalid private LAN IPv4 address.' });
     return;
   }
+  const buildFolderCheck = validateLocalFolderInput(body.buildFolder);
+  if (!buildFolderCheck.ok) {
+    res.status(400).json({ error: `Build folder: ${buildFolderCheck.error}` });
+    return;
+  }
+  const pakSourceCheck = validateLocalFolderInput(body.pakSourcePath);
+  if (!pakSourceCheck.ok) {
+    res.status(400).json({ error: `Paks folder: ${pakSourceCheck.error}` });
+    return;
+  }
   const updated = updateVault((v) => {
     if (typeof body.buildVersion === 'string') v.buildVersion = body.buildVersion.trim();
     if (typeof body.targetDevice === 'string') v.targetDevice = body.targetDevice.trim();
     if (ip !== undefined) v.lanHostIp = ip;
+    if (buildFolderCheck.value !== undefined) v.buildFolder = buildFolderCheck.value;
+    if (pakSourceCheck.value !== undefined) v.pakSourcePath = pakSourceCheck.value;
     if (typeof body.playlistId === 'string' && body.playlistId.trim()) v.playlistId = body.playlistId.trim().slice(0, 64);
     if (typeof body.botCount === 'number' && Number.isFinite(body.botCount)) {
       v.botCount = Math.max(0, Math.min(99, Math.trunc(body.botCount)));
@@ -2483,7 +2507,25 @@ app.post('/api/launcher/settings', (req, res) => {
     if (typeof body.injectGameserver === 'boolean') v.injectGameserver = body.injectGameserver;
   }, 'Web Portal');
   void syncVaultAthenaFile().catch(() => {});
-  res.json({ ok: true, vault: enrichVaultWithIcons(updated) });
+  const backendRes = await callAdminBackend('/api/projectr/launcher/remote', 'POST', {
+    action: 'apply_settings',
+    build_version: updated.buildVersion,
+    playlist_id: updated.playlistId,
+    bot_count: updated.botCount,
+    inject_gameserver: updated.injectGameserver !== false,
+    build_folder: updated.buildFolder || '',
+    pak_source_path: updated.pakSourcePath || '',
+    requested_by: 'Web Portal',
+  });
+  const backend = adminBackendSummary(backendRes);
+  res.json({
+    ok: true,
+    vault: enrichVaultWithIcons(updated),
+    backend,
+    message: backend.forwarded
+      ? 'Launcher settings saved and sent to the Launcher.'
+      : `Launcher settings saved to the portal workspace. ${backend.error || 'Launcher/backend is offline.'}`,
+  });
 });
 
 app.post('/api/launcher/action', async (req, res) => {
@@ -2492,8 +2534,8 @@ app.post('/api/launcher/action', async (req, res) => {
     return;
   }
   const action = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : '';
-  if (!['prepare', 'launch', 'stop', 'backport', 'scan_creative'].includes(action)) {
-    res.status(400).json({ error: 'Action must be prepare, launch, stop, backport, or scan_creative.' });
+  if (!['prepare', 'launch', 'stop', 'backport', 'scan_creative', 'detect_version', 'export_device'].includes(action)) {
+    res.status(400).json({ error: 'Action must be prepare, launch, stop, backport, scan_creative, detect_version, or export_device.' });
     return;
   }
   const updated = updateVault((v) => {
@@ -2514,6 +2556,8 @@ app.post('/api/launcher/action', async (req, res) => {
     playlist_id: updated.playlistId,
     bot_count: updated.botCount,
     inject_gameserver: updated.injectGameserver !== false,
+    build_folder: updated.buildFolder || '',
+    pak_source_path: updated.pakSourcePath || '',
     session_active: action === 'launch' ? true : action === 'stop' ? false : undefined,
     requested_by: 'Web Portal',
   });
@@ -2662,14 +2706,82 @@ app.post('/api/launcher/shop/rotate', async (req, res) => {
   });
 });
 
-app.get('/api/launcher/shield/status', async (_req, res) => {
-  const upstream = await callAdminBackend('/api/projectr/shield/status', 'GET');
+async function respondShieldStatus(res: express.Response, secretOverride?: string): Promise<void> {
+  const upstream = await callAdminBackend('/api/projectr/shield/status', 'GET', undefined, secretOverride);
   const backend = adminBackendSummary(upstream);
   if (!upstream.ok) {
     res.status(upstream.status === 0 ? 503 : upstream.status).json({ ok: false, error: backend.error || 'Shield status unavailable.', backend });
     return;
   }
   res.json({ ok: true, shield: upstream.body, backend });
+}
+
+app.get('/api/launcher/shield/status', async (_req, res) => {
+  await respondShieldStatus(res);
+});
+
+app.post('/api/launcher/shield/status', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const secret = typeof req.body?.secret === 'string' ? req.body.secret.trim() : '';
+  if (secret.length > 256) {
+    res.status(400).json({ error: 'Admin secret is too long.' });
+    return;
+  }
+  await respondShieldStatus(res, secret || undefined);
+});
+
+app.post('/api/launcher/shield/apply', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const secret = typeof req.body?.secret === 'string' ? req.body.secret.trim() : '';
+  if (!secret || secret.length > 256) {
+    res.status(400).json({ error: 'Enter a valid PROJECTR_ADMIN_SECRET (1 - 256 chars).' });
+    return;
+  }
+  const upstream = await callAdminBackend(
+    '/api/projectr/shield/telemetry',
+    'POST',
+    {
+      event_id: 'portal_secret_check',
+      timestamp: new Date().toISOString(),
+      process_name: 'Web Portal',
+      loopback_verified: true,
+      hook_integrity_ok: true,
+      gameserver_tick_rate: 60,
+      status: 'nominal',
+      message: 'Admin secret submitted via Web Portal',
+    },
+    secret,
+  );
+  const backend = adminBackendSummary(upstream);
+  if (!upstream.ok) {
+    res.status(upstream.status === 0 ? 503 : upstream.status).json({ ok: false, error: backend.error || 'Admin secret was rejected.', backend });
+    return;
+  }
+  res.json({ ok: true, applied: true, backend, message: 'Admin secret accepted. It is used for this session only and is not stored.' });
+});
+
+app.get('/api/launcher/discord/check', async (_req, res) => {
+  const botAddr = (process.env.PROJECTR_BOT_IPC_ADDR || '127.0.0.1:3554')
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/$/, '');
+  try {
+    const upstream = await fetch(`http://${botAddr}/`, { signal: AbortSignal.timeout(1500) });
+    const reply = (await upstream.text()).slice(0, 2000);
+    res.json({ ok: true, online: upstream.ok, reply });
+  } catch (err) {
+    res.json({
+      ok: true,
+      online: false,
+      error: `Discord bot IPC is offline on ${botAddr}: ${err instanceof Error ? err.message : String(err)}`,
+    });
+  }
 });
 
 app.post('/api/vault/grant', (req, res) => {
