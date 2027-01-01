@@ -9,6 +9,7 @@ import {
   getVaultFavoriteSet,
   type LockerItem,
 } from './vaultStore.ts';
+import { isBuiltInEmoteId } from './builtInEmotes.ts';
 import {
   clearFortniteAssetCache,
   fortniteGgPngUrl,
@@ -2173,7 +2174,7 @@ function readActiveLinkedAccountFromDisk(): {
     if (!active.accountId) return null;
     return {
       accountId: active.accountId,
-      displayName: active.displayName || '',
+      displayName: (active.displayName || '').replace(/^\s*\[EPIC\]\s*/i, '').trim(),
       epicSyncedTemplateIds: Array.isArray(active.epicSyncedTemplateIds) ? active.epicSyncedTemplateIds : [],
     };
   } catch {
@@ -2217,6 +2218,10 @@ export function buildVaultAthenaProfile(
     const key = meta.id.toLowerCase();
     if (isPhPlaceholderEntry(meta) || unreleasedIds.has(key)) {
       unreleasedExcluded += 1;
+      return;
+    }
+    // Built-in emotes stay bound to their outfit. Never unlock them as separate emote items.
+    if (meta.backendType.toLowerCase() === 'athenadance' && isBuiltInEmoteId(meta.id)) {
       return;
     }
     if (seen.has(key)) return;
@@ -2339,9 +2344,11 @@ export function buildVaultAthenaProfile(
   const effectiveLevel = isUnlockAll ? Math.max(1000, vault.battlePassLevel) : vault.battlePassLevel;
   const effectiveXp = isUnlockAll ? Math.max(80_000_000, vault.xp) : vault.xp;
   const seasonNum = Number.parseInt(vault.buildVersion.replace(/^v/i, ''), 10) || 44;
+  const profileDisplayName = targetDisplayName.replace(/^\s*\[EPIC\]\s*/i, '').trim() || 'mcarmiela';
+  const equippedEmote = isBuiltInEmoteId(vault.equipped.emote) ? '' : vault.equipped.emote;
 
   const profile = {
-    displayName: targetDisplayName,
+    displayName: profileDisplayName,
     accountLevel: effectiveLevel,
     unreleasedExcluded,
     profileRevision: 1,
@@ -2361,7 +2368,7 @@ export function buildVaultAthenaProfile(
           items,
           stats: {
             attributes: {
-              displayName: targetDisplayName,
+              displayName: profileDisplayName,
               season_num: seasonNum,
               accountLevel: effectiveLevel,
               level: effectiveLevel,
@@ -2370,7 +2377,7 @@ export function buildVaultAthenaProfile(
               book_purchased: true,
               xp: effectiveXp,
               battlestars: isUnlockAll ? Math.max(9999, effectiveLevel * 5) : effectiveLevel * 5,
-              mtx_vbucks: vault.vbucks,
+              mtx_vbucks: Math.min(vault.vbucks, 250_000),
               refund_credits: vault.returnTickets,
               solid_gold_peely_level: Math.trunc((vault.solidGoldPeelyPercent * 350) / 100),
               scratched_8ball_percent: vault.scratched8BallPercent,
@@ -2387,7 +2394,7 @@ export function buildVaultAthenaProfile(
               favorite_backpack: vault.equipped.backpack,
               favorite_pickaxe: vault.equipped.pickaxe,
               favorite_glider: vault.equipped.glider,
-              favorite_dance: [vault.equipped.emote, '', '', '', '', ''],
+              favorite_dance: [equippedEmote, '', '', '', '', ''],
               favorite_itemwraps: [vault.equipped.wrap, '', '', '', '', '', ''],
               favorite_shoes: vault.equipped.shoes || '',
               favorite_companion: vault.equipped.companion || '',

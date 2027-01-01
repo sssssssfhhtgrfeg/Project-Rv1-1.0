@@ -95,20 +95,49 @@ pub fn is_valid_png_bytes(bytes: &[u8]) -> bool {
     bytes.len() >= 24 && &bytes[0..8] == PNG_MAGIC
 }
 
-/// Returns true for `ParentAttached` built-in emotes that must NOT inflate the Emotes count.
+/// Returns true for `ParentAttached` built-in emotes that are tied to a specific outfit.
+/// These must never be counted, granted or equipped as separate emote items.
+/// Source: fortnite-api.com /v2/cosmetics/br builtInEmoteIds (2027-01-01).
 pub fn is_parent_attached_built_in_emote(emote_id: &str) -> bool {
+    let bare = emote_id.trim().rsplit(':').next().unwrap_or(emote_id).trim().to_ascii_lowercase();
     matches!(
-        emote_id.trim().to_ascii_lowercase().as_str(),
-        "eid_ironman_suitup"
-            | "eid_wolverine_claws"
-            | "eid_snikt"
-            | "eid_doom_throne"
-            | "eid_thor_bifrost"
-            | "eid_shehulk_transform"
-            | "eid_mystique_shapeshift"
-            | "eid_storm_gale"
-            | "eid_venom_transform"
-            | "eid_beastboy_gorilla"
+        bare.as_str(),
+            "eid_aptlygoose" | "eid_arcticiceblue" | "eid_arcticicetalus" | "eid_armadillo" |
+            "eid_armadillorobot" | "eid_armyflour" | "eid_badbear" | "eid_beastboy_gorilla" | "eid_bentbaton" |
+            "eid_bicyclestyle" | "eid_biomehose" | "eid_birchpalace" | "eid_bistrostyle_p0xfd" | "eid_bites" |
+            "eid_boomshot" | "eid_broccoli_pziiw" | "eid_buffcat" | "eid_buffcatcomic_ev4hk" | "eid_cadet" |
+            "eid_canary" | "eid_candor" | "eid_cattusroar" | "eid_cerealbox" | "eid_citadel" |
+            "eid_clash_jlk96" | "eid_cloudfloat" | "eid_collectable" | "eid_contortedscowl" |
+            "eid_cosmictrellis" | "eid_cosmospet" | "eid_crumbviolin" | "eid_cyberarmor" | "eid_darkstance" |
+            "eid_davinci" | "eid_desertshadow" | "eid_doom_throne" | "eid_dualparadox" | "eid_eggnogfaucet" |
+            "eid_elastic" | "eid_emeraldglassgreen" | "eid_emeraldglasstransform" | "eid_emperor" |
+            "eid_fangs" | "eid_faux" | "eid_feathermudlounge" | "eid_firecracker" | "eid_flickledge" |
+            "eid_flourish" | "eid_foundkelphelm" | "eid_frozenreality" | "eid_fuchsia" | "eid_futuresamurai" |
+            "eid_gardentidyfur" | "eid_ghosthunter" | "eid_guineapig_squeal" | "eid_gumball" |
+            "eid_gunspinnerteacup" | "eid_heatshinetorn" | "eid_heavyroar" | "eid_highmotion" |
+            "eid_hightowerdate" | "eid_hightowergrape" | "eid_hightowerhoneydew" | "eid_hightowermango" |
+            "eid_hightowersquash" | "eid_hightowertapas" | "eid_hightowertomato" | "eid_hightowerwasabi" |
+            "eid_historian_2tef8" | "eid_inkhoop" | "eid_ironman_suitup" | "eid_joey_transform" |
+            "eid_journey" | "eid_journeymentor_x2d9n" | "eid_joygrid" | "eid_keplermale_oqs83" |
+            "eid_kneelreedy" | "eid_kondor_transform" | "eid_lasagnaflex" | "eid_lasso_adp0o" |
+            "eid_lassopolo_g5ai0" | "eid_lateral_7qjd6" | "eid_lattestir" | "eid_lazaruslens" |
+            "eid_lemoncart_granite" | "eid_lexa" | "eid_llamarider_glitter" | "eid_loudphoenix" |
+            "eid_madamemoth" | "eid_majorspeech" | "eid_manandmonster" | "eid_maxenergize" | "eid_mechpeely" |
+            "eid_megatoof" | "eid_meowskulls_built" | "eid_mercurialstorm" | "eid_mimicglean" | "eid_monarch" |
+            "eid_mouse" | "eid_muffinladle_gas" | "eid_mystique_shapeshift" | "eid_neoncatspy" |
+            "eid_nightmare_ms3aq" | "eid_oceanbreeze" | "eid_olivestomp" | "eid_orbitteal_1xlao" |
+            "eid_originprisoner" | "eid_outergarment" | "eid_parallelcomic" | "eid_peelybones" |
+            "eid_photographer" | "eid_professorpup" | "eid_quarrelfemale_4abl0" | "eid_quarrelmale_sgvne" |
+            "eid_rumble_female" | "eid_rumble_male" | "eid_saltybrim" | "eid_scholar" | "eid_scraptunnel" |
+            "eid_scribespider" | "eid_sheerwill" | "eid_shehulk_transform" | "eid_sienna" | "eid_silenttempo" |
+            "eid_sirwolf" | "eid_skirmishfemale_i5otj" | "eid_skirmishmale_fgpj3" | "eid_snapfreeze" |
+            "eid_snikt" | "eid_spacechimp" | "eid_speeddial_mask" | "eid_spongehollow" | "eid_spymale" |
+            "eid_storm_gale" | "eid_stylusfluff" | "eid_suckerpunch" | "eid_sulfurdean_hear" |
+            "eid_suspenders" | "eid_switchthewitch" | "eid_swordsplit" | "eid_thor_bifrost" | "eid_tireswing" |
+            "eid_tntina" | "eid_towersentinel" | "eid_treelightpose" | "eid_trifle" | "eid_triplescoop" |
+            "eid_troutwrist_spine" | "eid_turtleneck" | "eid_twyn_transform" | "eid_ultraenergize" |
+            "eid_veiled" | "eid_venom_transform" | "eid_vertigo" | "eid_wolverine_claws" | "eid_wordunity" |
+            "eid_yogapatio" | "eid_zombieelastic"
     )
 }
 
@@ -202,8 +231,8 @@ mod tests {
     fn excludes_parent_attached_built_ins_from_emote_count() {
         let emotes = vec![
             "AthenaDance:EID_Floss".to_string(),
-            "AthenaDance:EID_IronMan_SuitUp".to_string(),
-            "AthenaDance:EID_Snikt".to_string(),
+            "AthenaDance:EID_HightowerTomato".to_string(),
+            "AthenaDance:EID_HightowerWasabi".to_string(),
             "AthenaDance:EID_Griddy".to_string(),
         ];
         let (sep, excl) = count_separate_emotes(&emotes);

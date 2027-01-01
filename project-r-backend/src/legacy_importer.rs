@@ -40,6 +40,10 @@ fn extract_items_from_athena_json(root: &Value) -> Vec<(String, Value, i64)> {
             if normalized.is_empty() {
                 continue;
             }
+            // Built-in emotes stay bound to their outfit; never import them as items.
+            if crate::locker_checker::is_parent_attached_built_in_emote(&normalized) {
+                continue;
+            }
             let attrs = item.get("attributes").cloned().unwrap_or_else(|| json!({}));
             let qty = item.get("quantity").and_then(|v| v.as_i64()).unwrap_or(1).max(1);
             out.push((normalized, attrs, qty));

@@ -204,12 +204,6 @@ pub fn preseeded_cosmetic_catalog() -> Vec<CatalogEntrySeed> {
             variants: vec![],
             extra_attributes: json!({}),
         },
-        CatalogEntrySeed {
-            template_id: "SparksSong:JamTrack_ProjectR_Anthem_v31_40",
-            era: "Chapter5_Season4_v31_40",
-            variants: vec![],
-            extra_attributes: json!({ "bpm": 128, "key": "Am" }),
-        },
     ]
 }
 
@@ -326,7 +320,7 @@ pub fn build_default_vault(
 ) -> AccountVault {
     let now = Utc::now();
     let effective_vbucks = if mode == ProgressionMode::UnlockAll {
-        starting_vbucks.max(1_000_000)
+        starting_vbucks.clamp(0, 250_000)
     } else {
         starting_vbucks
     };
@@ -377,7 +371,7 @@ pub fn build_default_vault(
                     McpItem {
                         template_id: "CosmeticLocker:cosmeticlocker_athena".to_string(),
                         attributes: json!({
-                            "locker_name": "Project R Legacy Loadout",
+                            "locker_name": "Loadout 1",
                             "locker_slots_data": {
                                 "slots": {
                                     "Character": { "items": [default_char], "activeVariants": [] },
@@ -410,7 +404,7 @@ pub fn build_default_vault(
                         "solid_gold_peely_level": if mode == ProgressionMode::UnlockAll { 350 } else { 0 },
                         "scratched_8ball_percent": if mode == ProgressionMode::UnlockAll { 100 } else { 0 },
                         "progression_mode": mode,
-                        "crown_wins": 99,
+                        "crown_wins": 0,
                         "ranked_rank": "Unreal #1",
                         "ranked_tier": "Unreal #1",
                         "favorite_character": default_char,
@@ -436,7 +430,7 @@ pub fn build_default_vault(
                 );
                 json!({
                     "attributes": {
-                        "mtx_affiliate": "PROJECT_R",
+                        "mtx_affiliate": "epicgames",
                         "current_mtx_platform": "EpicPC",
                         "allowed_to_receive_gifts": false,
                         "refund_credits": effective_tickets,
@@ -474,7 +468,7 @@ pub fn build_default_vault(
                 json!({
                     "attributes": {
                         "node_costs": {},
-                        "homebase_name": "Project R Command",
+                        "homebase_name": "Homebase",
                         "power_level": 145,
                         "twine_peaks_unlocked": true,
                         "all_missions_playable": true,
@@ -543,7 +537,7 @@ pub fn build_default_vault(
                 json!({
                     "attributes": {
                         "schema_version": 1,
-                        "preservation_edition": "Project Rv1",
+                        "preservation_edition": "Fortnite",
                         "outpost_saves": {}
                     }
                 })
@@ -564,7 +558,7 @@ pub fn build_default_vault(
                 wipe_number: 1,
                 account_id: account_id.to_string(),
                 profile_id: profile_id.as_str().to_string(),
-                version: "31.40".to_string(),
+                version: "44.10".to_string(),
                 items,
                 stats,
                 command_revision: 1,
@@ -599,7 +593,7 @@ pub fn build_default_vault(
             loadout_id: default_loadout_id.clone(),
             deployment_id: "projectr_v31_40".to_string(),
             account_id: account_id.to_string(),
-            name: "Project R Primary".to_string(),
+            name: "Primary".to_string(),
             active: true,
             slots,
             updated_at: now,

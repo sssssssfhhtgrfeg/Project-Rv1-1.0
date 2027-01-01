@@ -245,7 +245,7 @@ async fn lightswitch_status() -> impl IntoResponse {
     Json(json!([{
         "serviceInstanceId": "fortnite",
         "status": "UP",
-        "message": "Project R Offline Preservation (OT1 - v44.10 Current Season)",
+        "message": "Fortnite",
         "maintenanceUri": null,
         "overrideCatalogIds": ["a7f138b2e51945ffbfdacc1af7ef4121"],
         "allowedActions": ["PLAY", "DOWNLOAD"],
@@ -273,7 +273,7 @@ async fn oauth_token(
         })
         .unwrap_or("ProjectR_OfflineUser");
     let display = if requested == "ProjectR_OfflineUser" {
-        "ProjectRUser"
+        "mcarmiela"
     } else {
         requested
     };
@@ -323,7 +323,7 @@ async fn oauth_token(
 }
 
 async fn account_info(Path(account_id): Path<String>, State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    match state.store.get_or_create_account(&account_id, "ProjectRUser") {
+    match state.store.get_or_create_account(&account_id, "mcarmiela") {
         Ok(vault) => (
             StatusCode::OK,
             Json(json!({
@@ -347,16 +347,6 @@ async fn content_pages(State(state): State<Arc<AppState>>) -> impl IntoResponse 
         .unwrap_or_else(|_| state.config.project.build_version.clone());
     let season_num = season_num_from_version(&active_ver);
     let lobby_stage = format!("season{season_num}");
-    let mode_label = if state.config.project.mode.to_ascii_lowercase().contains("online") {
-        "Online Multiplayer Mode"
-    } else {
-        "Offline Single-Player Mode"
-    };
-    let brand = if state.config.project.name.trim().is_empty() {
-        "Project Rv1"
-    } else {
-        state.config.project.name.trim()
-    };
 
     Json(json!({
         "_title": "fortnite-game",
@@ -384,60 +374,48 @@ async fn content_pages(State(state): State<Arc<AppState>>) -> impl IntoResponse 
         },
         "emergencynotice": {
             "news": {
-                "messages": [{
-                    "hidden": false,
-                    "_type": "CommonUI Simple Message Base",
-                    "title": format!("{brand} — v{active_ver}"),
-                    "body": format!("{mode_label} active • Supported builds OT1 – v44.10"),
-                    "spotlight": true
-                }]
+                "messages": []
             }
         },
         "emergencynoticev2": {
             "emergencynotices": {
-                "emergencynotices": [{
-                    "gamemodes": [],
-                    "hidden": false,
-                    "_type": "Emergency Notice Base",
-                    "title": brand,
-                    "body": format!("Running {mode_label} on v{active_ver}.")
-                }]
+                "emergencynotices": []
             }
         },
         "subgameinfo": {
             "battleroyale": {
                 "color": "0b132b",
-                "description": format!("{brand} Battle Royale, Zero Build, Reload & OG"),
+                "description": "Drop in, loot up, and outlast everyone else.",
                 "subgame": "battleroyale",
-                "standardMessageLine1": brand,
+                "standardMessageLine1": "Fortnite",
                 "title": "Battle Royale"
             },
             "savetheworld": {
                 "color": "1c2541",
-                "description": "Twine Peaks PL 145 & 144 Schematics ready.",
+                "description": "Team up to fight the Storm and save the world.",
                 "subgame": "savetheworld",
-                "standardMessageLine1": brand,
+                "standardMessageLine1": "Fortnite",
                 "title": "Save the World"
             },
             "creative": {
                 "color": "3a506b",
-                "description": "Build and explore custom islands locally.",
+                "description": "Build, create, and play with your friends.",
                 "subgame": "creative",
-                "standardMessageLine1": brand,
+                "standardMessageLine1": "Fortnite",
                 "title": "Creative"
             }
         },
         "subgameselectdata": {
-            "saveTheWorldUnowned": { "message": { "title": "Save the World", "body": "Unlocked in Project Rv1." } },
-            "saveTheWorld": { "message": { "title": "Save the World", "body": "Twine Peaks PL 145 Ready." } },
-            "battleRoyale": { "message": { "title": "Battle Royale", "body": format!("{brand} v{active_ver} • {mode_label}") } },
-            "creative": { "message": { "title": "Creative", "body": "Custom islands and training grounds." } }
+            "saveTheWorldUnowned": { "message": { "title": "Save the World", "body": "" } },
+            "saveTheWorld": { "message": { "title": "Save the World", "body": "" } },
+            "battleRoyale": { "message": { "title": "Battle Royale", "body": "" } },
+            "creative": { "message": { "title": "Creative", "body": "" } }
         },
         "battleroyalenews": {
             "news": {
                 "messages": [{
-                    "title": format!("{brand} — v{active_ver}"),
-                    "body": format!("{mode_label} • Preservation Suite (OT1 – v44.10)"),
+                    "title": "Battle Royale",
+                    "body": "Drop in and be the last one standing.",
                     "spotlight": true
                 }]
             }
@@ -445,8 +423,8 @@ async fn content_pages(State(state): State<Arc<AppState>>) -> impl IntoResponse 
         "savetheworldnews": {
             "news": {
                 "messages": [{
-                    "title": "Twine Peaks PL 145 Ready",
-                    "body": "All 144 schematics and Save the World theaters unlocked.",
+                    "title": "Save the World",
+                    "body": "Team up with friends to fight the Storm.",
                     "spotlight": true
                 }]
             }
@@ -588,7 +566,7 @@ fn enrich_shop_catalog_json(
 }
 
 async fn storefront_catalog(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "ProjectRUser") {
+    let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
@@ -602,7 +580,7 @@ async fn storefront_catalog(State(state): State<Arc<AppState>>) -> impl IntoResp
 }
 
 async fn rotate_shop_now(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "ProjectRUser") {
+    let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
@@ -635,7 +613,8 @@ fn mcp_profile_response(
             attrs.insert("accountLevel".to_string(), json!(vault.battle_pass_level));
             attrs.insert("level".to_string(), json!(vault.battle_pass_level));
             attrs.insert("book_level".to_string(), json!(vault.battle_pass_level));
-            attrs.insert("lifetime_wins".to_string(), json!(99));
+            attrs.entry("lifetime_wins".to_string()).or_insert_with(|| json!(0));
+            attrs.entry("displayName".to_string()).or_insert_with(|| json!(vault.display_name.clone()));
         }
     } else if profile_id == McpProfileId::CommonCore {
         profile.created = chrono::DateTime::parse_from_rfc3339("2017-07-25T00:00:00.000Z")
@@ -701,7 +680,7 @@ async fn mcp_client_command(
                 Ok(r) => r,
                 Err(e) => return api_error(StatusCode::BAD_REQUEST, format!("Invalid purchase payload: {e}")),
             };
-            let current_vault = match state.store.get_or_create_account(&account_id, "ProjectRUser") {
+            let current_vault = match state.store.get_or_create_account(&account_id, "mcarmiela") {
                 Ok(v) => v,
                 Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
             };
@@ -944,6 +923,42 @@ async fn mcp_client_command(
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
             }
         }
+        "SetBattleRoyaleBanner" => {
+            // Battle Royale banner picker sends homebaseBannerIconId / homebaseBannerColorId.
+            let banner_icon = payload
+                .get("homebaseBannerIconId")
+                .or_else(|| payload.get("bannerIconTemplateName"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let banner_color = payload
+                .get("homebaseBannerColorId")
+                .or_else(|| payload.get("bannerColorTemplateName"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                mcp::athena::set_cosmetic_locker_banner(
+                    vault,
+                    "CosmeticLocker:cosmeticlocker_athena",
+                    &banner_icon,
+                    &banner_color,
+                )
+            });
+            match updated {
+                Ok(vault) => {
+                    let athena_rvn = vault.profiles.get("athena").map(|p| p.rvn).unwrap_or(1);
+                    let _ = state.xmpp_tx.send(xmpp::build_profile_updated_stanza(
+                        &account_id,
+                        "athena",
+                        athena_rvn,
+                        "SetBattleRoyaleBanner",
+                    ));
+                    mcp_profile_response(&vault, parsed_profile, Vec::new())
+                }
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
         "SetCosmeticLockerBanner" => {
             let locker_id = payload
                 .get("lockerItem")
@@ -992,7 +1007,7 @@ async fn mcp_client_command(
             let name = payload
                 .get("name")
                 .and_then(|v| v.as_str())
-                .unwrap_or("Project R Loadout")
+                .unwrap_or("Loadout 1")
                 .to_string();
             let updated = state.store.mutate_account(&account_id, |vault| {
                 mcp::athena::set_cosmetic_locker_name(vault, &locker_id, &name)
@@ -1071,7 +1086,7 @@ async fn mcp_client_command(
             let affiliate = payload
                 .get("affiliateName")
                 .and_then(|v| v.as_str())
-                .unwrap_or("PROJECT_RV1")
+                .unwrap_or("epicgames")
                 .to_string();
             let updated = state.store.mutate_account(&account_id, |vault| {
                 if let Some(cc) = vault.profiles.get_mut("common_core") {
@@ -1350,7 +1365,7 @@ async fn mcp_client_command(
         }
         // Standard read/quest profile operations (ClaimMfaEnabled, ClientQuestLogin, QueryProfile, UpdateQuestClientObjectives, ClaimQuestReward, etc.)
         _ => {
-            let vault = match state.store.get_or_create_account(&account_id, "ProjectRUser") {
+            let vault = match state.store.get_or_create_account(&account_id, "mcarmiela") {
                 Ok(v) => v,
                 Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
             };
@@ -1387,7 +1402,8 @@ async fn mcp_client_command(
                     attrs.insert("accountLevel".to_string(), json!(vault.battle_pass_level));
                     attrs.insert("level".to_string(), json!(vault.battle_pass_level));
                     attrs.insert("book_level".to_string(), json!(vault.battle_pass_level));
-                    attrs.insert("lifetime_wins".to_string(), json!(99));
+                    attrs.entry("lifetime_wins".to_string()).or_insert_with(|| json!(0));
+                    attrs.entry("displayName".to_string()).or_insert_with(|| json!(vault.display_name.clone()));
                 }
             } else if parsed_profile == McpProfileId::CommonCore {
                 profile.created = chrono::DateTime::parse_from_rfc3339("2017-07-25T00:00:00.000Z")
@@ -1435,7 +1451,7 @@ async fn locker_v4_get(
     Path((deployment_id, account_id)): Path<(String, String)>,
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
-    match state.store.get_or_create_account(&account_id, "ProjectRUser") {
+    match state.store.get_or_create_account(&account_id, "mcarmiela") {
         Ok(vault) => {
             let active = vault
                 .locker_v4_loadouts
@@ -1501,7 +1517,7 @@ async fn match_reward(
     let msk_mythic_cache = raw.get("msk_mythic_cache").and_then(|v| v.as_bool()).unwrap_or(false);
     let match_id = raw.get("match_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
-    if let Ok(existing) = state.store.get_or_create_account(&account_id, "ProjectRUser") {
+    if let Ok(existing) = state.store.get_or_create_account(&account_id, "mcarmiela") {
         if is_public_online_mode(&state) {
             if let Err(msg) = security::isolation::ensure_online_progression_allowed(&existing) {
                 return api_error(StatusCode::FORBIDDEN, msg);
@@ -1572,7 +1588,7 @@ async fn match_reward(
 }
 
 async fn stw_missions(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    match state.store.get_or_create_account("ProjectR_OfflineUser", "ProjectRUser") {
+    match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
         Ok(vault) => (
             StatusCode::OK,
             Json(json!({
@@ -1635,7 +1651,7 @@ async fn admin_locker_command(
                         attributes: json!({
                             "item_seen": true,
                             "variants": variants.clone().unwrap_or_default(),
-                            "granted_by": "ProjectR-Admin"
+                            "granted_by": "System"
                         }),
                         quantity: quantity.unwrap_or(1),
                     },
@@ -1903,7 +1919,7 @@ async fn admin_vault_snapshot(
     if let Err(err) = verify_admin_header(&headers) {
         return err;
     }
-    match state.store.get_or_create_account("ProjectR_OfflineUser", "ProjectRUser") {
+    match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
         Ok(vault) => (StatusCode::OK, Json(serde_json::to_value(vault).unwrap_or_default())),
         Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
@@ -1919,7 +1935,7 @@ async fn get_portal_sync(
         .filter(|s| !s.is_empty())
         .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
         .to_string();
-    match state.store.get_or_create_account(&account_id, "ProjectRUser") {
+    match state.store.get_or_create_account(&account_id, "mcarmiela") {
         Ok(vault) => (StatusCode::OK, Json(portal_sync::describe(&account_id, &vault))),
         Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
@@ -1940,10 +1956,54 @@ async fn post_portal_sync(
         .filter(|s| !s.is_empty())
         .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
         .to_string();
+    let requested_display = payload
+        .get("displayName")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().trim_start_matches("[EPIC]").trim().to_string())
+        .filter(|s| !s.is_empty() && s.len() <= 32);
+    let stats_payload = payload.get("stats").cloned();
     let mut profiles_updated = false;
     let updated = state.store.mutate_account(&account_id, |vault| {
         vault.portal_sync = portal_sync::merge_settings(&vault.portal_sync, &payload);
-        profiles_updated = portal_sync::apply_to_profiles(vault);
+        if let Some(name) = &requested_display {
+            vault.display_name = name.clone();
+        }
+        let mut identity_changed = false;
+        if let Some(athena) = vault.profiles.get_mut("athena") {
+            if let Some(attrs) = athena.stats.get_mut("attributes").and_then(|v| v.as_object_mut()) {
+                if let Some(name) = &requested_display {
+                    if attrs.get("displayName").and_then(|v| v.as_str()) != Some(name.as_str()) {
+                        attrs.insert("displayName".to_string(), json!(name));
+                        identity_changed = true;
+                    }
+                }
+                if let Some(stats) = stats_payload.as_ref() {
+                    let wins = stats.get("wins").and_then(|v| v.as_u64());
+                    let elims = stats.get("eliminations").and_then(|v| v.as_u64());
+                    let matches = stats.get("matchesPlayed").and_then(|v| v.as_u64());
+                    if let Some(w) = wins {
+                        attrs.insert("wins".to_string(), json!(w));
+                        attrs.insert("lifetime_wins".to_string(), json!(w));
+                        identity_changed = true;
+                    }
+                    if let Some(e) = elims {
+                        attrs.insert("eliminations".to_string(), json!(e));
+                        identity_changed = true;
+                    }
+                    if let Some(m) = matches {
+                        attrs.insert("matches_played".to_string(), json!(m));
+                        identity_changed = true;
+                    }
+                }
+            }
+            if identity_changed {
+                athena.rvn = athena.rvn.saturating_add(1);
+                athena.command_revision = athena.command_revision.saturating_add(1);
+                athena.updated = Utc::now();
+            }
+        }
+        profiles_updated = identity_changed || profiles_updated;
+        profiles_updated = portal_sync::apply_to_profiles(vault) || profiles_updated;
         Ok(())
     });
     match updated {
@@ -2419,7 +2479,7 @@ async fn projectr_locker_presets_action(
     }
 
     if action == "save" {
-        let vault = match state.store.get_or_create_account(&account_id, "ProjectRUser") {
+        let vault = match state.store.get_or_create_account(&account_id, "mcarmiela") {
             Ok(v) => v,
             Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
         };
@@ -2933,7 +2993,7 @@ async fn projectr_stw_summary_card_png(
         .trim_end_matches(".png")
         .trim()
         .to_string();
-    let vault = match state.store.get_or_create_account(&account_id, "ProjectRUser") {
+    let vault = match state.store.get_or_create_account(&account_id, "mcarmiela") {
         Ok(v) => v,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, [(header::CONTENT_TYPE, "text/plain")], e.into_bytes()).into_response(),
     };
@@ -3326,11 +3386,11 @@ async fn oauth_verify(
     else {
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, "Token service unavailable");
     };
-    let display = if session.account_id == "ProjectR_OfflineUser" {
-        "ProjectRUser".to_string()
-    } else {
-        session.account_id.clone()
-    };
+    let display = state
+        .store
+        .get_or_create_account(&session.account_id, "mcarmiela")
+        .map(|v| v.display_name)
+        .unwrap_or_else(|_| "mcarmiela".to_string());
     (
         StatusCode::OK,
         Json(json!({
@@ -3358,11 +3418,11 @@ async fn oauth_kill_sessions() -> impl IntoResponse {
 async fn account_query(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let vault = state
         .store
-        .get_or_create_account("ProjectR_OfflineUser", "ProjectRUser")
+        .get_or_create_account("ProjectR_OfflineUser", "mcarmiela")
         .ok();
     let display = vault
         .map(|v| v.display_name)
-        .unwrap_or_else(|| "ProjectRUser".to_string());
+        .unwrap_or_else(|| "mcarmiela".to_string());
     Json(json!([{
         "id": "ProjectR_OfflineUser",
         "displayName": display,
@@ -3737,7 +3797,7 @@ async fn gameplay_progress(
     let quest_id = body.get("quest_id").and_then(|v| v.as_str()).unwrap_or("");
     let increment = body.get("increment").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
     if is_public_online_mode(&state) {
-        if let Ok(existing) = state.store.get_or_create_account(account_id, "ProjectRUser") {
+        if let Ok(existing) = state.store.get_or_create_account(account_id, "mcarmiela") {
             if let Err(msg) = security::isolation::ensure_online_progression_allowed(&existing) {
                 return api_error(StatusCode::FORBIDDEN, msg);
             }
@@ -3916,7 +3976,7 @@ async fn admin_shop_lockout(
         return err;
     }
     let minutes = body.get("minutes").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 1440);
-    let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "ProjectRUser") {
+    let vault = match state.store.get_or_create_account("ProjectR_OfflineUser", "mcarmiela") {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
@@ -3960,8 +4020,8 @@ async fn matchmaking_session_info(
     Json(json!({
         "id": session_id,
         "ownerId": "ProjectR_OfflineUser",
-        "ownerName": "[ProjectR]LocalServer",
-        "serverName": "[ProjectR]LocalServer",
+        "ownerName": "Fortnite",
+        "serverName": "Fortnite",
         "serverAddress": host,
         "serverPort": state.config.network.gameserver_udp_port,
         "maxPublicPlayers": 100,
@@ -3974,13 +4034,13 @@ async fn matchmaking_session_info(
         "usesPresence": false,
         "allowJoinViaPresence": true,
         "allowJoinViaPresenceFriendsOnly": false,
-        "buildUniqueId": format!("projectr_{}", state.config.project.build_version.replace('.', "_")),
+        "buildUniqueId": state.config.project.build_version.replace('.', ""),
         "attributes": {
-            "REGION_s": "LOCAL",
+            "REGION_s": "NAE",
             "GAMEMODE_s": "FORTATHENA",
             "ALLOWBROADCASTING_b": false,
-            "SUBREGION_s": "LOOPBACK",
-            "DCID_s": "PROJECTR-LOCAL"
+            "SUBREGION_s": "NAE",
+            "DCID_s": "NAE"
         },
         "serverKey": Uuid::new_v4().simple().to_string(),
         "publicPlayers": [],

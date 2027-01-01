@@ -171,6 +171,13 @@ pub fn apply_slot_to_vault(
         )
     };
 
+    if slot_name == "Dance" && crate::locker_checker::is_parent_attached_built_in_emote(&normalized_template) {
+        return Err(
+            "Built-in emotes stay bound to their outfit and cannot be equipped separately."
+                .to_string(),
+        );
+    }
+
     let athena = vault
         .profiles
         .get_mut("athena")
@@ -551,6 +558,7 @@ pub fn grant_all_clean_cosmetics(
         if !entry.clean_released
             || is_blocked_cosmetic_name_or_id(&entry.bare_id, &entry.name)
             || entry.source_png_url.is_none()
+            || crate::locker_checker::is_parent_attached_built_in_emote(&entry.template_id)
         {
             skipped += 1;
             continue;

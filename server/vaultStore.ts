@@ -4,6 +4,7 @@ import type { StwCrossEraProfileSnapshot, StwPerkMode, StwTierMode } from './stw
 import { evaluatePurgeCandidate, getSafeFallbackForSlot } from './releasePurge.ts';
 import { isPhPlaceholderEntry } from './phIconDetector.ts';
 import { getMyLockerItemKeys, isInMyLocker } from './myLockerAllowlist.ts';
+import { isBuiltInEmoteId } from './builtInEmotes.ts';
 
 export type SpriteMasteryStatus = 'uncollected' | 'collected' | 'fully_mastered';
 export type SyncProfileScope = 'both' | 'offline' | 'online';
@@ -830,7 +831,7 @@ function createDefaultVault(): PortalVaultState {
   const shop = buildShopRotation(0);
   return {
     accountId: 'ProjectR_Offline_Account',
-    displayName: '[EPIC] mcarmiela',
+    displayName: 'mcarmiela',
     buildVersion: '44.10',
     progressionMode: 'unlock_all',
     vbucks: 250_000,
@@ -968,6 +969,10 @@ export function getVault(): PortalVaultState {
         const val = rawEquipped[slot];
         if (!val) continue;
         if (slot === 'sprite') continue;
+        if (slot === 'emote' && isBuiltInEmoteId(val)) {
+          rawEquipped[slot] = getSafeFallbackForSlot('emote');
+          continue;
+        }
         if (
           evaluatePurgeCandidate({
             id: val,
@@ -1162,7 +1167,8 @@ export function equipVaultItem(
       name: prettifyTemplateName(clean),
       categoryHint: 'br',
     }).purged;
-  const finalId = isPurged ? getSafeFallbackForSlot(slot) : clean;
+  const isBuiltInDance = slot === 'emote' && isBuiltInEmoteId(clean);
+  const finalId = isPurged || isBuiltInDance ? getSafeFallbackForSlot(slot) : clean;
   return updateVault((v) => {
     v.equipped[slot] = finalId;
   }, actor);

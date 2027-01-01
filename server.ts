@@ -20,6 +20,7 @@ import {
   setSessionBinding,
   setSessionIdentity,
 } from './server/oauthHelpers.ts';
+import { isBuiltInEmoteId } from './server/builtInEmotes.ts';
 import {
   CURATED_PRESETS,
   STW_MISSIONS,
@@ -1999,10 +2000,12 @@ app.post('/api/vault/launcher', (req, res) => {
  * profile attributes; the hook and gameserver read the same JSON shape.
  */
 function forwardPortalSyncToBackend(v: {
+  displayName?: string;
   disableMarks?: boolean;
   classicEmoteWheel?: boolean;
   victoryCrowns?: number;
   rankedRank?: string;
+  stats?: { wins?: number; eliminations?: number; matchesPlayed?: number; stwMissionsCompleted?: number; creativeMinutes?: number };
   syncScope?: string;
   favoriteTemplateIds?: string[];
   archivedTemplateIds?: string[];
@@ -2017,10 +2020,12 @@ function forwardPortalSyncToBackend(v: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (secret) headers['X-ProjectR-Admin-Secret'] = secret;
   const payload = {
+    displayName: typeof v.displayName === 'string' ? v.displayName.trim().replace(/^\s*\[EPIC\]\s*/i, '').slice(0, 32) : undefined,
     disableMarks: v.disableMarks === true,
     classicEmoteWheel: v.classicEmoteWheel === true,
-    victoryCrowns: typeof v.victoryCrowns === 'number' ? Math.max(0, Math.min(99999, Math.trunc(v.victoryCrowns))) : 99,
+    victoryCrowns: typeof v.victoryCrowns === 'number' ? Math.max(0, Math.min(99999, Math.trunc(v.victoryCrowns))) : 2840,
     rankedRank: typeof v.rankedRank === 'string' && v.rankedRank.trim() ? v.rankedRank.trim().slice(0, 32) : 'Unreal #1',
+    stats: v.stats,
     syncScope: v.syncScope || 'both',
     favoriteTemplateIds: v.favoriteTemplateIds,
     archivedTemplateIds: v.archivedTemplateIds,
@@ -2378,6 +2383,10 @@ app.post('/api/vault/equip', (req, res) => {
   ];
   if (!validSlots.includes(slot) || !templateId) {
     res.status(400).json({ error: 'Invalid loadout slot or templateId.' });
+    return;
+  }
+  if (slot === 'emote' && isBuiltInEmoteId(templateId)) {
+    res.status(400).json({ error: 'Built-in emotes stay bound to their outfit and cannot be equipped as a separate emote.' });
     return;
   }
   const vault = equipVaultItem(slot, templateId, 'Web Portal');

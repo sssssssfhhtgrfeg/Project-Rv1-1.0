@@ -31,7 +31,7 @@ pub fn generate_shop_rotation(config: &ProjectRConfig, vault: &AccountVault) -> 
             offer_id: format!("shopai_{day_seed}_doom_bundle"),
             dev_name: "ProjectR_ShopAI_DoomBundle".to_string(),
             title: "Latverian Sovereign Bundle".to_string(),
-            description: "AI-curated v31.40 seasonal bundle with LEGO compatibility.".to_string(),
+            description: "Seasonal bundle with LEGO compatibility.".to_string(),
             category: "CuratedBundle".to_string(),
             template_ids: vec![
                 "AthenaCharacter:CID_C5S4_Doom_Armor".to_string(),
@@ -46,8 +46,8 @@ pub fn generate_shop_rotation(config: &ProjectRConfig, vault: &AccountVault) -> 
         ShopAiEntry {
             offer_id: format!("shopai_{day_seed}_gwenpool"),
             dev_name: "ProjectR_ShopAI_Gwenpool".to_string(),
-            title: "Gwenpool Backport Outfit".to_string(),
-            description: "Backported v31.40 outfit with Super Styles & LEGO style.".to_string(),
+            title: "Gwenpool Outfit".to_string(),
+            description: "Outfit with Super Styles & LEGO style.".to_string(),
             category: "Featured".to_string(),
             template_ids: vec!["AthenaCharacter:CID_C5S4_Gwenpool_Backport".to_string()],
             price_vbucks: 1500,
@@ -59,7 +59,7 @@ pub fn generate_shop_rotation(config: &ProjectRConfig, vault: &AccountVault) -> 
             offer_id: format!("shopai_{day_seed}_renegade"),
             dev_name: "ProjectR_ShopAI_Renegade".to_string(),
             title: "Renegade Raider (Vault Archive)".to_string(),
-            description: "Classic Season 1 Beta preservation pick.".to_string(),
+            description: "Classic Season 1 outfit.".to_string(),
             category: "Featured".to_string(),
             template_ids: vec!["AthenaCharacter:CID_028_Athena_Commando_F".to_string()],
             price_vbucks: 1200,
@@ -71,7 +71,7 @@ pub fn generate_shop_rotation(config: &ProjectRConfig, vault: &AccountVault) -> 
             offer_id: format!("shopai_{day_seed}_raiders_revenge"),
             dev_name: "ProjectR_ShopAI_Teslacoil".to_string(),
             title: "Raider's Revenge".to_string(),
-            description: "Classic Beta harvesting tool selected by ProjectR-ShopAI.".to_string(),
+            description: "Classic harvesting tool.".to_string(),
             category: "Daily".to_string(),
             template_ids: vec!["AthenaPickaxe:Pickaxe_Lockjaw".to_string()],
             price_vbucks: 1500,
@@ -83,7 +83,7 @@ pub fn generate_shop_rotation(config: &ProjectRConfig, vault: &AccountVault) -> 
             offer_id: format!("shopai_{day_seed}_floss"),
             dev_name: "ProjectR_ShopAI_Floss".to_string(),
             title: "Floss".to_string(),
-            description: "Classic emote matched to your locker profile.".to_string(),
+            description: "Classic emote.".to_string(),
             category: "Daily".to_string(),
             template_ids: vec!["AthenaDance:EID_Floss".to_string()],
             price_vbucks: 500,
@@ -104,18 +104,6 @@ pub fn generate_shop_rotation(config: &ProjectRConfig, vault: &AccountVault) -> 
             price_vbucks: 1800,
             ai_affinity_score: 0.87,
             bundle: true,
-            lego_compatible: false,
-        },
-        ShopAiEntry {
-            offer_id: format!("shopai_{day_seed}_jam_track"),
-            dev_name: "ProjectR_ShopAI_JamTrack".to_string(),
-            title: "Project R Anthem (Jam Track)".to_string(),
-            description: "Playable Festival Jam Track & Lobby Mix.".to_string(),
-            category: "Daily".to_string(),
-            template_ids: vec!["SparksSong:JamTrack_ProjectR_Anthem_v31_40".to_string()],
-            price_vbucks: 500,
-            ai_affinity_score: 0.86,
-            bundle: false,
             lego_compatible: false,
         },
     ];
@@ -290,7 +278,7 @@ pub fn execute_purchase(
                         template_id: tid.clone(),
                         attributes: json!({
                             "item_seen": false,
-                            "purchased_via": "ProjectR-ShopAI"
+                            "purchased_via": "Item Shop"
                         }),
                         quantity: 1,
                     },
@@ -344,7 +332,7 @@ pub fn execute_refund(
     let revoked_templates = entry.template_ids.clone();
     let result_entry = entry.clone();
 
-    vault.vbucks += refund_amount;
+    vault.vbucks = (vault.vbucks + refund_amount).clamp(0, MAX_VBUCKS);
     if let Some(cc) = vault.profiles.get_mut("common_core") {
         if let Some(mtx) = cc.items.get_mut("Currency:MtxPurchased") {
             mtx.quantity = vault.vbucks;
@@ -369,31 +357,22 @@ pub fn execute_refund(
     Ok(result_entry)
 }
 
+/// Hard cap for the wallet, matching the portal (250,000 V-Bucks).
+pub const MAX_VBUCKS: i64 = 250_000;
+
 pub fn apply_match_reward(
-    config: &ProjectRConfig,
+    _config: &ProjectRConfig,
     vault: &mut AccountVault,
     req: &MatchRewardRequest,
 ) -> MatchRewardResponse {
-    let elimination_vbucks = (req.eliminations as i64) * config.economy.reward_per_elim;
-    let win_vbucks = if req.victory_royale {
-        config.economy.reward_per_win
-    } else {
-        0
-    };
-    let stw_vbucks = if req.mode == MatchRewardMode::SaveTheWorld && req.stw_mission_completed {
-        config.economy.reward_per_stw_mission
-    } else {
-        0
-    };
-    let creative_party_vbucks = match req.mode {
-        MatchRewardMode::Creative | MatchRewardMode::PartyRoyale => {
-            ((req.creative_minutes / 15) as i64) * config.economy.reward_per_creative_15m
-        }
-        _ => 0,
-    };
+    // Fortnite pays no V-Bucks for eliminations, wins, STW missions or Creative time.
+    // V-Bucks only come from challenges/quests (advanced below).
+    let elimination_vbucks = 0i64;
+    let win_vbucks = 0i64;
+    let stw_vbucks = 0i64;
+    let creative_party_vbucks = 0i64;
 
-    let vbucks_awarded = elimination_vbucks + win_vbucks + stw_vbucks + creative_party_vbucks;
-    vault.vbucks += vbucks_awarded;
+    let vbucks_awarded = 0i64;
 
     let xp_gain = req.xp_earned.unwrap_or_else(|| {
         (req.eliminations as u64) * 500
@@ -427,6 +406,7 @@ pub fn apply_match_reward(
             vault.vbucks += quest.vbucks_reward;
         }
     }
+    vault.vbucks = vault.vbucks.clamp(0, MAX_VBUCKS);
 
     if let Some(cc) = vault.profiles.get_mut("common_core") {
         if let Some(mtx) = cc.items.get_mut("Currency:MtxPurchased") {

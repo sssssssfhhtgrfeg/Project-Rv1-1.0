@@ -1146,10 +1146,10 @@ impl Default for ProjectRConfig {
             economy: EconomySection {
                 starting_vbucks: 13500,
                 starting_return_tickets: 3,
-                reward_per_elim: 50,
-                reward_per_win: 500,
-                reward_per_stw_mission: 200,
-                reward_per_creative_15m: 75,
+                reward_per_elim: 0,
+                reward_per_win: 0,
+                reward_per_stw_mission: 0,
+                reward_per_creative_15m: 0,
             },
             shop_ai: ShopAiSection {
                 rotation_hours: 24,
@@ -1550,7 +1550,7 @@ pub struct PortalSyncSettings {
 }
 
 pub fn default_portal_victory_crowns() -> u32 {
-    99
+    2840
 }
 
 pub fn default_portal_ranked_rank() -> String {

@@ -102,7 +102,15 @@ void BotManager::SpawnBotsForMatch(bool late_game, bool is_stw) {
     for (uint32_t i = 0; i < count; ++i) {
         BotActorState bot;
         bot.bot_index = i + 1;
-        bot.display_name = "ProjectR_Bot_" + std::to_string(i + 1);
+        static const char* kBotPrefixes[] = {
+            "Shadow", "Nova", "Rogue", "Frost", "Blaze", "Storm",
+            "Echo", "Lucky", "Turbo", "Mystic", "Solar", "Pixel"
+        };
+        static const char* kBotSuffixes[] = {
+            "Wolf", "Fox", "Hawk", "Fang", "Sniper", "Rider",
+            "King", "Ace", "Bolt", "Viper", "Ghost", "Ninja"
+        };
+        bot.display_name = std::string(kBotPrefixes[i % 12]) + kBotSuffixes[(i / 12) % 12];
         bot.role = AiRole::BattleRoyaleBot;
         bot.state = late_game ? AiState::Combat : AiState::Loot;
         if (late_game) {
@@ -137,7 +145,7 @@ void BotManager::SpawnHireableNpcAndBosses(const ProjectR::UE5::EraCapabilities&
     if (caps.supports_hireable_npcs) {
         BotActorState follower;
         follower.bot_index = 9001;
-        follower.display_name = "ProjectR_Follower_Specialist";
+        follower.display_name = "Specialist";
         follower.role = AiRole::HireableFollowerNpc;
         follower.state = AiState::Patrol;
         follower.location = {npc_sp.position.X, npc_sp.position.Y, npc_sp.position.Z};
@@ -148,7 +156,7 @@ void BotManager::SpawnHireableNpcAndBosses(const ProjectR::UE5::EraCapabilities&
 
     BotActorState boss;
     boss.bot_index = 9100;
-    boss.display_name = "ProjectR_Boss_VaultWarden";
+    boss.display_name = "Vault Warden";
     boss.role = AiRole::Boss;
     boss.state = AiState::Patrol;
     boss.location = {boss_sp.position.X, boss_sp.position.Y, boss_sp.position.Z};
@@ -161,7 +169,7 @@ void BotManager::SpawnHireableNpcAndBosses(const ProjectR::UE5::EraCapabilities&
     for (uint32_t h = 0; h < 2; ++h) {
         BotActorState hench;
         hench.bot_index = 9101 + h;
-        hench.display_name = "ProjectR_Henchman_" + std::to_string(h + 1);
+        hench.display_name = "Henchman " + std::to_string(h + 1);
         hench.role = AiRole::Henchman;
         hench.state = AiState::Patrol;
         hench.location = {boss_sp.position.X + (h == 0 ? 350.0 : -350.0), boss_sp.position.Y + 200.0, boss_sp.position.Z};
@@ -174,7 +182,7 @@ void BotManager::SpawnHireableNpcAndBosses(const ProjectR::UE5::EraCapabilities&
     if (caps.supports_gold_bars) {
         BotActorState vendor;
         vendor.bot_index = 9200;
-        vendor.display_name = "ProjectR_Vendor_Upgrader";
+        vendor.display_name = "Weapon Upgrader";
         vendor.role = AiRole::GoldBarVendor;
         vendor.state = AiState::Patrol;
         vendor.location = {-1800.0, -900.0, 500.0};
@@ -209,7 +217,7 @@ void BotManager::SpawnHuskWave(uint32_t wave_number, StwMissionType mission_type
         husk.health = 100.0f * hp_scale * (husk.role == AiRole::StwSmasher ? 4.0f : 1.0f);
         husk.alive = true;
         husk.controller = husk_cls;
-        husk.display_name = "STW_Husk_W" + std::to_string(wave_number) + "_" + std::to_string(i + 1);
+        husk.display_name = "Husk " + std::to_string(i + 1);
         g_bots.push_back(std::move(husk));
     }
 }

@@ -46,7 +46,7 @@ pub fn get_xray_tickets(vault: &AccountVault) -> i64 {
 }
 
 pub fn add_vbucks_and_xray(vault: &mut AccountVault, vbucks_delta: i64, xray_delta: i64) {
-    vault.vbucks = (vault.vbucks + vbucks_delta).max(0);
+    vault.vbucks = (vault.vbucks + vbucks_delta).clamp(0, crate::shop_ai::MAX_VBUCKS);
     ensure_common_core_currencies(vault);
     if let Some(cc) = vault.profiles.get_mut("common_core") {
         if let Some(mtx) = cc.items.get_mut("Currency:MtxPurchased") {

@@ -5,6 +5,7 @@ import sharp, { type OverlayOptions } from 'sharp';
 import { getVault } from './vaultStore.ts';
 import { getMyLockerItemKeys, isInMyLocker } from './myLockerAllowlist.ts';
 import { evaluatePurgeCandidate } from './releasePurge.ts';
+import { BUILT_IN_EMOTE_OWNERS, isBuiltInEmoteId } from './builtInEmotes.ts';
 import {
   isGreenEmPlaceholderIconBuffer,
   isPhPlaceholderEntry,
@@ -412,22 +413,9 @@ export function updateCheckerPrivacy(patch: Partial<CheckerPrivacySettings>): Ch
 // ---------------------------------------------------------------------------
 
 /** ParentAttached built-in emotes that must NOT inflate the Emotes count. */
-const PARENT_ATTACHED_BUILT_IN_BY_EMOTE_ID = new Map<string, string>([
-  ['eid_ironman_suitup', 'Iron Man'],
-  ['eid_wolverine_claws', 'Wolverine'],
-  ['eid_snikt', 'Wolverine'],
-  ['eid_doom_throne', 'Doctor Doom'],
-  ['eid_thor_bifrost', 'Thor'],
-  ['eid_shehulk_transform', 'She-Hulk'],
-  ['eid_mystique_shapeshift', 'Mystique'],
-  ['eid_storm_gale', 'Storm'],
-  ['eid_venom_transform', 'Venom'],
-  ['eid_beastboy_gorilla', 'Beast Boy'],
-  ['eid_joey_transform', 'Joey'],
-  ['eid_twyn_transform', 'Twyn'],
-  ['eid_kondor_transform', 'Kondor'],
-  ['eid_meowskulls_built', 'Meow Skulls'],
-]);
+const PARENT_ATTACHED_BUILT_IN_BY_EMOTE_ID = new Map<string, string>(
+  Object.entries(BUILT_IN_EMOTE_OWNERS),
+);
 
 const OUTFIT_BUILT_IN_EMOTE_LABELS: Array<{ match: RegExp; emoteName: string }> = [
   { match: /^cid_843_athena_commando_m_hightowerdate$/i, emoteName: 'Suit Up' },
@@ -831,7 +819,7 @@ export function buildFullCheckerReport(options?: {
     if (ownedSet && !ownedSet.has(raw.templateId.toLowerCase())) continue;
 
     const isEmote = raw.backendType.toLowerCase() === 'athenadance';
-    const isBuiltIn = isEmote && PARENT_ATTACHED_BUILT_IN_BY_EMOTE_ID.has(raw.id.toLowerCase());
+    const isBuiltIn = isEmote && isBuiltInEmoteId(raw.id);
     if (isBuiltIn) {
       builtInExcluded += 1;
       continue;

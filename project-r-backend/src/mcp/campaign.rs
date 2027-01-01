@@ -20,7 +20,7 @@ pub fn sync_br_loadout_over_commander(
     let entry = camp.items.entry(loadout_key.clone()).or_insert_with(|| McpItem {
         template_id: loadout_key,
         attributes: json!({
-            "loadout_name": "Project R STW Commander",
+            "loadout_name": "Commander",
             "commander_hero": "Hero:HID_Commando_Mythic_MasterGrenadier",
             "cosmetic_loadout": {
                 "character": "",
@@ -203,7 +203,7 @@ pub fn grant_stw_item(
                 "alterations": alterations,
                 "perk_rarity": if godroll { "legendary" } else { "epic" },
                 "item_seen": true,
-                "granted_by": "ProjectR-STW-Admin"
+                "granted_by": "Save the World"
             }),
             quantity: 1,
         },
@@ -587,7 +587,7 @@ pub fn grant_stw_exclusive_bundle(
                             "bundle": bundle.as_str(),
                             "item_seen": true,
                             "legacy_sandbox_enabled": !is_online_progression,
-                            "granted_by": "ProjectR-GrantStwExclusiveBundle"
+                            "granted_by": "Save the World"
                         }),
                         quantity: 1,
                     },
@@ -609,7 +609,7 @@ pub fn grant_stw_exclusive_bundle(
                             "edition_source": item.edition_or_source,
                             "bundle": bundle.as_str(),
                             "item_seen": true,
-                            "granted_by": "ProjectR-GrantStwExclusiveBundle"
+                            "granted_by": "Save the World"
                         }),
                         quantity: 1,
                     },
