@@ -8,7 +8,6 @@ const CATEGORIES: Array<{ value: string; label: string }> = [
   { value: 'pickaxes', label: 'Pickaxes' },
   { value: 'gliders', label: 'Gliders' },
   { value: 'emotes', label: 'Emotes' },
-  { value: 'builtin_emotes', label: 'Built-in Emotes' },
   { value: 'wraps', label: 'Wraps' },
   { value: 'contrails', label: 'Contrails' },
   { value: 'kicks', label: 'Kicks' },
@@ -254,11 +253,6 @@ export function LockerCardGenerator() {
             />
             Exclude sprays &amp; emojis
           </label>
-        ) : null}
-        {category === 'builtin_emotes' ? (
-          <span className="text-[11px] text-[#8E8E93]">
-            Shown separately from regular Emotes. Each one belongs to its owner cosmetic.
-          </span>
         ) : null}
       </div>
 

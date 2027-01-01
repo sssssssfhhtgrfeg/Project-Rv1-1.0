@@ -520,6 +520,9 @@ fn collect_render_candidates(
         if prefix == "CosmeticLocker" || prefix == "Currency" {
             continue;
         }
+        if crate::locker_checker::is_hidden_locker_cosmetic(template_id) {
+            continue;
+        }
         if !is_template_compatible_with_build(template_id, query.target_build.as_deref()) {
             continue;
         }

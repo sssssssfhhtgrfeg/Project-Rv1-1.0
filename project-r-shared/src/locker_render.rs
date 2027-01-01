@@ -183,7 +183,7 @@ impl LockerRenderCategory {
     pub fn matches(&self, item: &LockerRenderItem) -> bool {
         let category = item.category_key.as_str();
         match self {
-            Self::All => true,
+            Self::All => !item.builtin_emote,
             Self::Skins => category == "AthenaCharacter",
             Self::BackBlings => matches!(category, "AthenaBackpack" | "AthenaPetCarrier"),
             Self::Pickaxes => category == "AthenaPickaxe",
@@ -202,7 +202,8 @@ impl LockerRenderCategory {
                     matches!(category, "AthenaDance" | "AthenaSpray" | "AthenaEmoji")
                 }
             }
-            Self::BuiltInEmotes => item.builtin_emote,
+            // Built-in emotes stay hidden; they belong to their owner outfit.
+            Self::BuiltInEmotes => false,
             Self::Wraps => category == "AthenaItemWrap",
             Self::Contrails => category == "AthenaSkyDiveContrail",
             Self::Kicks => matches!(category, "AthenaShoe" | "CosmeticShoes"),
@@ -442,7 +443,9 @@ pub fn compare_locker_items(
                 a.display_name
                     .to_ascii_lowercase()
                     .cmp(&b.display_name.to_ascii_lowercase())
-            }),
+            })
+            // Stable tie-break so pages never repeat or skip items.
+            .then_with(|| a.template_id.cmp(&b.template_id)),
         LockerRenderSort::SeasonAsc => season_key(a)
             .cmp(&season_key(b))
             .then_with(|| rarity_rank(&b.rarity).cmp(&rarity_rank(&a.rarity)))
@@ -450,7 +453,8 @@ pub fn compare_locker_items(
                 a.display_name
                     .to_ascii_lowercase()
                     .cmp(&b.display_name.to_ascii_lowercase())
-            }),
+            })
+            .then_with(|| a.template_id.cmp(&b.template_id)),
         LockerRenderSort::Alphabetical => a
             .display_name
             .to_ascii_lowercase()
@@ -501,6 +505,22 @@ mod tests {
     }
 
     #[test]
+    fn tied_items_sort_by_template_id_for_stable_pages() {
+        let mut first = item("Same Name", "EFortRarity::Epic", None);
+        first.template_id = "AthenaCharacter:cid_b".to_string();
+        let mut second = item("Same Name", "EFortRarity::Epic", None);
+        second.template_id = "AthenaCharacter:cid_a".to_string();
+        for sort_by in [LockerRenderSort::RarityDesc, LockerRenderSort::SeasonAsc] {
+            let mut one = vec![first.clone(), second.clone()];
+            let mut two = vec![second.clone(), first.clone()];
+            sort_locker_items(&mut one, sort_by);
+            sort_locker_items(&mut two, sort_by);
+            assert_eq!(one[0].template_id, "AthenaCharacter:cid_a");
+            assert_eq!(two[0].template_id, "AthenaCharacter:cid_a");
+        }
+    }
+
+    #[test]
     fn auto_grid_sizes_cover_boundaries() {
         assert_eq!(auto_columns(0), 8);
         assert_eq!(auto_columns(1), 8);
@@ -537,8 +557,8 @@ mod tests {
         assert!(LockerRenderCategory::Exclusives.matches(&emote));
         let builtin = LockerRenderItem { builtin_emote: true, ..emote.clone() };
         assert!(!LockerRenderCategory::Emotes { exclude_sprays_emojis: false }.matches(&builtin));
-        assert!(LockerRenderCategory::BuiltInEmotes.matches(&builtin));
-        assert!(LockerRenderCategory::All.matches(&builtin));
+        assert!(!LockerRenderCategory::BuiltInEmotes.matches(&builtin));
+        assert!(!LockerRenderCategory::All.matches(&builtin));
         let spray = LockerRenderItem {
             template_id: "AthenaSpray:spray_test".to_string(),
             bare_id: "spray_test".to_string(),

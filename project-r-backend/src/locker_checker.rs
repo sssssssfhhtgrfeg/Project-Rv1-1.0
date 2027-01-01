@@ -143,6 +143,30 @@ pub fn is_parent_attached_built_in_emote(emote_id: &str) -> bool {
     )
 }
 
+/// Built-in emotes and duplicate catalog alias IDs stay out of locker items and
+/// locker cards. The kept ID is the canonical Fortnite.gg item.
+pub fn is_hidden_locker_cosmetic(template_id: &str) -> bool {
+    let bare = template_id
+        .trim()
+        .rsplit(':')
+        .next()
+        .unwrap_or(template_id)
+        .trim()
+        .to_ascii_lowercase();
+    is_parent_attached_built_in_emote(&bare)
+        || matches!(
+            bare.as_str(),
+            "backpack_sparrow_01"
+                | "backpack_sparrow_02"
+                | "character_blockstack_ziggy"
+                | "emoji_teamwork"
+                | "loadingscreen_s42_rankedbr"
+                | "jbpid_anp_drdoomlivingspace"
+                | "bannertoken_s31_burntbagel"
+                | "eid_hifive_syncowned"
+        )
+}
+
 /// Masks an Account ID for safe screenshot sharing when privacy mode is enabled.
 pub fn mask_account_id(id: &str, hide: bool) -> String {
     if !hide {
@@ -240,6 +264,15 @@ mod tests {
         let (sep, excl) = count_separate_emotes(&emotes);
         assert_eq!(sep, 2);
         assert_eq!(excl, 2);
+    }
+
+    #[test]
+    fn hides_built_in_emotes_and_duplicate_aliases_from_locker() {
+        assert!(is_hidden_locker_cosmetic("AthenaDance:EID_AptlyGoose"));
+        assert!(is_hidden_locker_cosmetic("AthenaDance:EID_HiFive_SyncOwned"));
+        assert!(is_hidden_locker_cosmetic("AthenaBackpack:Backpack_Sparrow_01"));
+        assert!(!is_hidden_locker_cosmetic("AthenaDance:EID_HiFive"));
+        assert!(!is_hidden_locker_cosmetic("AthenaBackpack:Backpack_HawtChamp"));
     }
 
     #[test]

@@ -1181,6 +1181,30 @@ function isCosmeticReleased(
   return hasAdded || hasIntro || section !== 'lego' ? true : Boolean(raw.cosmeticId);
 }
 
+// Duplicate catalog IDs that resolve to the same Fortnite.gg item as a kept ID.
+// Keep one canonical entry so the locker never shows the same cosmetic twice.
+const HIDDEN_LOCKER_ALIAS_IDS = new Set([
+  'backpack_sparrow_01',
+  'backpack_sparrow_02',
+  'character_blockstack_ziggy',
+  'emoji_teamwork',
+  'loadingscreen_s42_rankedbr',
+  'jbpid_anp_drdoomlivingspace',
+  'bannertoken_s31_burntbagel',
+  'eid_hifive_syncowned',
+]);
+
+/**
+ * Built-in emotes belong to their owner outfit and duplicate alias IDs map to
+ * the same cosmetic. Keep both out of locker items and locker cards.
+ */
+export function isHiddenLockerCosmetic(meta: Pick<CosmeticMetadata, 'id' | 'backendType'>): boolean {
+  const id = String(meta.id || '').trim().toLowerCase();
+  if (!id) return false;
+  if (isBuiltInEmoteId(id)) return true;
+  return HIDDEN_LOCKER_ALIAS_IDS.has(id);
+}
+
 const PLACEHOLDER_SHOP_NAMES = new Set([
   'tbd',
   'placeholder',
@@ -1302,6 +1326,7 @@ export function getOfficialUnlockAllMetas(index: CompactMetaIndex): CosmeticMeta
   for (const meta of Object.values(index.itemsById)) {
     if (!isOfficialReleasedCosmetic(meta, unreleasedIds)) continue;
     if (!isFortniteGgExportableCosmetic(meta)) continue;
+    if (isHiddenLockerCosmetic(meta)) continue;
     if (lockerKeys && !isInMyLocker(lockerKeys, meta.id)) continue;
     out.push(meta);
   }
@@ -2319,6 +2344,7 @@ export function buildVaultAthenaProfile(
       unreleasedExcluded += 1;
       return;
     }
+    if (isHiddenLockerCosmetic(meta)) return;
     if (isExclusivityRemovedTemplate(meta.templateId)) return;
     if (seen.has(key)) return;
     seen.add(key);
@@ -2471,6 +2497,10 @@ export function buildVaultAthenaProfile(
   // Battle Royale banner + CosmeticLocker item (equipped banner templates, locker slots).
   const equippedBannerIcon = String((vault as { bannerIcon?: string }).bannerIcon || '').split(':').pop()?.trim() || 'StandardBanner1';
   const equippedBannerColor = String((vault as { bannerColor?: string }).bannerColor || '').split(':').pop()?.trim() || 'DefaultColor1';
+  const equippedBannerTokenKey = Object.keys(items).find(
+    (key) => key.toLowerCase() === `bannertoken:${equippedBannerIcon.toLowerCase()}`,
+  );
+  if (equippedBannerTokenKey) delete items[equippedBannerTokenKey];
   for (const tid of [`HomebaseBannerIcon:${equippedBannerIcon}`, `HomebaseBannerColor:${equippedBannerColor}`]) {
     if (!items[tid]) {
       items[tid] = { templateId: tid, attributes: { item_seen: true }, quantity: 1 };

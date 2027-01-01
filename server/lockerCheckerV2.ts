@@ -13,7 +13,7 @@ import {
   isPlaceholderIconUrl,
 } from './phIconDetector.ts';
 import { getVerifiedReleasedStwCatalog } from './stwCrossEraMax.ts';
-import { detectExclusive } from './lockerChecker.ts';
+import { detectExclusive, isHiddenLockerCosmetic } from './lockerChecker.ts';
 import { buildCompetitivePayload, buildRankedModeBadges } from './competitive.ts';
 
 export type CheckerViewMode = 'summary' | 'full' | 'exclusives' | 'stw';
@@ -807,6 +807,7 @@ export function buildFullCheckerReport(options?: {
   const mapped: CheckedCosmeticItem[] = [];
 
   for (const raw of released) {
+    if (isHiddenLockerCosmetic(raw)) continue;
     if (ownedSet && !ownedSet.has(raw.templateId.toLowerCase())) continue;
 
     const isEmote = raw.backendType.toLowerCase() === 'athenadance';

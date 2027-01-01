@@ -211,6 +211,10 @@ pub fn replace_athena_from_athena_json(
         if tid.is_empty() {
             continue;
         }
+        // Built-in emotes and duplicate catalog aliases stay hidden.
+        if crate::locker_checker::is_hidden_locker_cosmetic(&tid) {
+            continue;
+        }
         let attributes = item.get("attributes").cloned().unwrap_or_else(|| json!({}));
         let quantity = item.get("quantity").and_then(Value::as_i64).unwrap_or(1).max(1);
         items.insert(
@@ -419,5 +423,39 @@ mod tests {
         assert_eq!(report.imported_items, 1);
         assert_eq!(report.imported_shop_entries, 1);
         assert_eq!(report.skipped_duplicates, 2);
+    }
+
+    #[test]
+    fn replace_athena_skips_built_in_emotes_and_duplicate_aliases() {
+        let mut vault = build_default_vault(
+            "replace_test_account",
+            "ReplaceTest",
+            ProgressionMode::Progression,
+            1000,
+            3,
+        );
+        let athena_json = json!({
+            "profileChanges": [{
+                "profile": {
+                    "displayName": "ReplaceTest",
+                    "items": {
+                        "a1": { "templateId": "AthenaDance:EID_HiFive", "attributes": {}, "quantity": 1 },
+                        "a2": { "templateId": "AthenaDance:EID_HiFive_SyncOwned", "attributes": {}, "quantity": 1 },
+                        "a3": { "templateId": "AthenaDance:EID_AptlyGoose", "attributes": {}, "quantity": 1 },
+                        "a4": { "templateId": "AthenaBackpack:Backpack_HawtChamp", "attributes": {}, "quantity": 1 },
+                        "a5": { "templateId": "AthenaBackpack:Backpack_Sparrow_01", "attributes": {}, "quantity": 1 }
+                    }
+                }
+            }]
+        });
+        let report = replace_athena_from_athena_json(&mut vault, &athena_json)
+            .expect("replace should succeed");
+        assert_eq!(report.total_athena_items, 2);
+        let athena = vault.profiles.get("athena").unwrap();
+        assert!(athena.items.contains_key("AthenaDance:EID_HiFive"));
+        assert!(athena.items.contains_key("AthenaBackpack:Backpack_HawtChamp"));
+        assert!(!athena.items.contains_key("AthenaDance:EID_HiFive_SyncOwned"));
+        assert!(!athena.items.contains_key("AthenaDance:EID_AptlyGoose"));
+        assert!(!athena.items.contains_key("AthenaBackpack:Backpack_Sparrow_01"));
     }
 }
