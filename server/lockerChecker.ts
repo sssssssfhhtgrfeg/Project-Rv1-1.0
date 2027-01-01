@@ -2220,10 +2220,6 @@ export function buildVaultAthenaProfile(
       unreleasedExcluded += 1;
       return;
     }
-    // Built-in emotes stay bound to their outfit. Never unlock them as separate emote items.
-    if (meta.backendType.toLowerCase() === 'athenadance' && isBuiltInEmoteId(meta.id)) {
-      return;
-    }
     if (seen.has(key)) return;
     seen.add(key);
 

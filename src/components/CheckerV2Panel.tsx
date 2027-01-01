@@ -81,6 +81,8 @@ interface CheckedItem {
   exclusiveReason: string | null;
   ogBadges: string[];
   variantTags: string[];
+  isBuiltInEmote?: boolean;
+  builtInEmoteOwner?: string | null;
   hasBuiltInEmote?: boolean;
   builtInEmoteName?: string | null;
 }
@@ -122,7 +124,7 @@ interface CheckerReport {
     tier1Exclusives: number;
     tier2Special: number;
     tier3Standard: number;
-    builtInEmotesExcludedFromCount: number;
+    builtInEmotesShown: number;
     separateEmotesCount: number;
     estimatedValueVbucks: number;
     purgedExcluded: number;
@@ -624,7 +626,7 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
             </span>
             <span>
               <strong className="text-[#64d2ff]">{report.totals.separateEmotesCount.toLocaleString()}</strong> emotes{' '}
-              <span className="text-[#6e6e73]">({report.totals.builtInEmotesExcludedFromCount} built-in excl.)</span>
+              <span className="text-[#6e6e73]">(+{report.totals.builtInEmotesShown} built-in)</span>
             </span>
             <span>
               <strong className="text-[#30d158]">{report.totals.purgedExcluded}</strong> purged
@@ -792,7 +794,7 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
             {itemsToDisplay.map((item) => (
               <div
                 key={item.templateId}
-                title={`${item.name}\nSource: ${item.releaseSource}\n${item.introductionText}${item.variantTags.length ? `\nVariants: ${item.variantTags.join(', ')}` : ''}${item.builtInEmoteName ? `\nBuilt-in Emote: ${item.builtInEmoteName}` : ''}`}
+                title={`${item.name}\nSource: ${item.releaseSource}\n${item.introductionText}${item.variantTags.length ? `\nVariants: ${item.variantTags.join(', ')}` : ''}${item.builtInEmoteName ? `\nBuilt-in Emote: ${item.builtInEmoteName}` : ''}${item.isBuiltInEmote ? `\nBuilt-in emote for: ${item.builtInEmoteOwner || 'its cosmetic'}` : ''}`}
                 className={`pr-show-card relative flex flex-col overflow-hidden p-3 ${RARITY_CLASS[item.rarity.toLowerCase()] || 'pr-rarity-dark'}`}
               >
                 <div className="flex items-start justify-between gap-1">
@@ -809,6 +811,14 @@ export function CheckerV2Panel({ initialView = 'summary' }: { initialView?: View
                     <span
                       title={`Built-in emote: ${item.builtInEmoteName}`}
                       className="rounded-full bg-[#2997ff] px-1.5 py-0.5 text-[9px] font-bold text-white"
+                    >
+                      BI
+                    </span>
+                  )}
+                  {item.isBuiltInEmote && (
+                    <span
+                      title={`Built-in emote for ${item.builtInEmoteOwner || 'its cosmetic'}`}
+                      className="rounded-full bg-[#5e5ce6] px-1.5 py-0.5 text-[9px] font-bold text-white"
                     >
                       BI
                     </span>

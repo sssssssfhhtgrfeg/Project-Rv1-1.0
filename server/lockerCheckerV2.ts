@@ -5,7 +5,7 @@ import sharp, { type OverlayOptions } from 'sharp';
 import { getVault } from './vaultStore.ts';
 import { getMyLockerItemKeys, isInMyLocker } from './myLockerAllowlist.ts';
 import { evaluatePurgeCandidate } from './releasePurge.ts';
-import { BUILT_IN_EMOTE_OWNERS, isBuiltInEmoteId } from './builtInEmotes.ts';
+import { BUILT_IN_EMOTE_OWNERS, getBuiltInEmoteForOwner, getBuiltInEmoteOwner, isBuiltInEmoteId } from './builtInEmotes.ts';
 import {
   isGreenEmPlaceholderIconBuffer,
   isPhPlaceholderEntry,
@@ -78,6 +78,7 @@ export interface CheckedCosmeticItem {
   variantTags: string[];
   isBuiltInEmote?: boolean;
   builtInEmoteName?: string | null;
+  builtInEmoteOwner?: string | null;
   hasBuiltInEmote?: boolean;
   isFounders?: boolean;
 }
@@ -169,7 +170,7 @@ export interface FullCheckerReport {
     tier1Exclusives: number;
     tier2Special: number;
     tier3Standard: number;
-    builtInEmotesExcludedFromCount: number;
+    builtInEmotesShown: number;
     separateEmotesCount: number;
     estimatedValueVbucks: number;
     purgedExcluded: number;
@@ -806,7 +807,7 @@ export function buildFullCheckerReport(options?: {
           ...(activeAcct?.epicSyncedTemplateIds || []).map((t) => t.toLowerCase()),
         ]);
 
-  let builtInExcluded = 0;
+  let builtInShown = 0;
   let separateEmotes = 0;
   let tier1Count = 0;
   let tier2Count = 0;
@@ -821,10 +822,11 @@ export function buildFullCheckerReport(options?: {
     const isEmote = raw.backendType.toLowerCase() === 'athenadance';
     const isBuiltIn = isEmote && isBuiltInEmoteId(raw.id);
     if (isBuiltIn) {
-      builtInExcluded += 1;
-      continue;
+      // Built-in emotes stay owned and visible for their cosmetics, not in the separate emote count.
+      builtInShown += 1;
+    } else if (isEmote) {
+      separateEmotes += 1;
     }
-    if (isEmote) separateEmotes += 1;
 
     const cls = classifyExclusivityAndStyles(
       raw.id,
@@ -843,9 +845,18 @@ export function buildFullCheckerReport(options?: {
     categoryCounts[raw.category] = (categoryCounts[raw.category] || 0) + 1;
 
     let builtInEmoteName: string | null = null;
-    if (raw.backendType.toLowerCase() === 'athenacharacter') {
-      const match = OUTFIT_BUILT_IN_EMOTE_LABELS.find((m) => m.match.test(raw.id));
-      if (match) builtInEmoteName = match.emoteName;
+    let builtInEmoteOwner: string | null = null;
+    if (isBuiltIn) {
+      builtInEmoteOwner = getBuiltInEmoteOwner(raw.id);
+    } else if (raw.backendType.toLowerCase() === 'athenacharacter') {
+      const binding = getBuiltInEmoteForOwner(raw.id);
+      if (binding) {
+        builtInEmoteName = binding.emoteName;
+        builtInEmoteOwner = binding.ownerName;
+      } else {
+        const match = OUTFIT_BUILT_IN_EMOTE_LABELS.find((m) => m.match.test(raw.id));
+        if (match) builtInEmoteName = match.emoteName;
+      }
     }
 
     mapped.push({
@@ -867,6 +878,8 @@ export function buildFullCheckerReport(options?: {
       variantTags: cls.variantTags,
       hasBuiltInEmote: Boolean(builtInEmoteName),
       builtInEmoteName,
+      isBuiltInEmote: isBuiltIn,
+      builtInEmoteOwner,
       isFounders: cls.isFounders,
     });
   }
@@ -994,7 +1007,7 @@ export function buildFullCheckerReport(options?: {
       tier1Exclusives: tier1Count,
       tier2Special: tier2Count,
       tier3Standard: tier3Count,
-      builtInEmotesExcludedFromCount: builtInExcluded,
+      builtInEmotesShown: builtInShown,
       separateEmotesCount: separateEmotes,
       estimatedValueVbucks: estValue,
       purgedExcluded,

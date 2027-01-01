@@ -1621,12 +1621,18 @@ pub struct AccountVault {
     pub stw_missions: Vec<StwMissionNode>,
     #[serde(default)]
     pub portal_sync: PortalSyncSettings,
+    #[serde(default = "default_selected_playlist")]
+    pub selected_playlist: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
 fn default_stw_tier_mode() -> String {
     "auto_era_max".to_string()
+}
+
+pub fn default_selected_playlist() -> String {
+    "Playlist_DefaultSolo".to_string()
 }
 
 fn default_stw_perk_mode() -> String {

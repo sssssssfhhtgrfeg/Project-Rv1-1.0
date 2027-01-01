@@ -644,6 +644,7 @@ pub fn build_default_vault(
         quests: preseeded_quests(),
         stw_missions: preseeded_stw_missions(),
         portal_sync: project_r_shared::PortalSyncSettings::default(),
+        selected_playlist: project_r_shared::default_selected_playlist(),
         created_at: now,
         updated_at: now,
     }

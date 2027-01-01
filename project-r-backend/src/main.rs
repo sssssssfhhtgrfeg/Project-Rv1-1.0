@@ -8,6 +8,7 @@ mod legacy_importer;
 mod lobby_bot;
 mod locker_checker;
 mod mcp;
+mod playlist_modes;
 mod portal_sync;
 mod security;
 mod services;
@@ -367,8 +368,25 @@ async fn content_pages(State(state): State<Arc<AppState>>) -> impl IntoResponse 
                 "playlists": [
                     { "image": "", "playlist_name": "Playlist_DefaultSolo", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
                     { "image": "", "playlist_name": "Playlist_DefaultDuo", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_DefaultTrio", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
                     { "image": "", "playlist_name": "Playlist_DefaultSquad", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
-                    { "image": "", "playlist_name": "Playlist_PlaygroundV2", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" }
+                    { "image": "", "playlist_name": "Playlist_NoBuildBR_Solo", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_NoBuildBR_Duo", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_NoBuildBR_Squad", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_BlastBerry_Solo", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_BlastBerry_Squads", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_OG_Solo", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_ShowdownAlt_Solo", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_Campaign_TwinePeaks", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_LEGO_Odyssey", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_LEGO_BrickLife", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_FestivalMainStage", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_FestivalJamStage", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_PlaygroundV2", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_Papaya", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_Ballistic", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_DelMar", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" },
+                    { "image": "", "playlist_name": "Playlist_PilgrimBattle", "hidden": false, "violator": "", "_type": "FortPlaylistInfo" }
                 ]
             }
         },
@@ -412,22 +430,151 @@ async fn content_pages(State(state): State<Arc<AppState>>) -> impl IntoResponse 
             "creative": { "message": { "title": "Creative", "body": "" } }
         },
         "battleroyalenews": {
+            "_title": "battleroyalenews",
+            "_templateName": "FortniteGameMOTD",
+            "_locale": "en-US",
+            "_noIndex": false,
+            "alwaysShow": false,
             "news": {
+                "_type": "Battle Royale News",
+                "motds": [
+                    {
+                        "id": "c7fe09441558b6eea60f3cd6eb3a0de8",
+                        "entryType": "Website",
+                        "title": "A New Era Begins Now",
+                        "tabTitle": "A New Era Begins Now",
+                        "body": "Explore an uncharted Continent, win a match to become an Infinite and carry the winning loadout into an active match! Wield powerful new loot, try the limited-time Battle Royale First-Person game mode, and more.",
+                        "image": "https://cdn-live.prm.ol.epicgames.com/prod/20e7db2fc24a49e09079d42083dd7357.jpeg?width=1920&height=1080&aspect=fill",
+                        "tileImage": "https://cdn-live.prm.ol.epicgames.com/prod/b2a6c9e75587495685ccb8002880e321.jpeg?width=720&height=400&aspect=fill",
+                        "videoMute": false,
+                        "videoLoop": false,
+                        "videoStreamingEnabled": false,
+                        "hidden": false,
+                        "sortingPriority": 100,
+                        "_type": "CommonUI Simple Message MOTD"
+                    },
+                    {
+                        "id": "63c061c506b1f1494b15a67ffe196ddb",
+                        "entryType": "Website",
+                        "title": "Open Four Presents for Snaffle",
+                        "tabTitle": "Open Four Presents for Snaffle",
+                        "body": "'Tis the season for Snaffle! Open four presents in the Winterfest cabin to unlock the Snaffle Outfit.",
+                        "image": "https://cdn-live.prm.ol.epicgames.com/prod/421531cbdab34cafa4d4d7e6a7ee811a.jpeg?width=1920&height=1080&aspect=fill",
+                        "tileImage": "https://cdn-live.prm.ol.epicgames.com/prod/5b2790ed06eb47228920989176ed7d24.jpeg?width=720&height=400&aspect=fill",
+                        "videoMute": false,
+                        "videoLoop": false,
+                        "videoStreamingEnabled": false,
+                        "hidden": false,
+                        "sortingPriority": 90,
+                        "_type": "CommonUI Simple Message MOTD"
+                    },
+                    {
+                        "id": "1952bc392251df6bfa3f10466c14d54a",
+                        "entryType": "Website",
+                        "title": "Win to Become an Infinite",
+                        "tabTitle": "Win to Become an Infinite",
+                        "body": "Welcome to the next era! Lock in a Victory to become an Infinite, then invade an ongoing match with the same loadout and slightly increased shields. Every win raises the Infinite level, and taking a break between matches is always okay: the Run picks up right where it left off.",
+                        "image": "https://cdn-live.prm.ol.epicgames.com/prod/02ced78f1743417cb147e8d847ee03ce.jpeg?width=1920&height=1080&aspect=fill",
+                        "tileImage": "https://cdn-live.prm.ol.epicgames.com/prod/34d64c9e4c924d02b6e5c79f1cd43e75.jpeg?width=720&height=400&aspect=fill",
+                        "videoMute": false,
+                        "videoLoop": false,
+                        "videoStreamingEnabled": false,
+                        "hidden": false,
+                        "sortingPriority": 80,
+                        "_type": "CommonUI Simple Message MOTD"
+                    },
+                    {
+                        "id": "a01d6cca219957187e1cef5aad0fc6cf",
+                        "entryType": "Website",
+                        "title": "Stand with Doctor Doom or the Avengers",
+                        "tabTitle": "Stand with Doctor Doom or the Avengers",
+                        "body": "The showdown between the Avengers and Doctor Doom has begun in Reload! Pick a faction, claim faction loot, and explore the X-Mansion, Castle Doom, and Bigtown City.",
+                        "image": "https://cdn-live.prm.ol.epicgames.com/prod/d46e313a40354bd58930c5d0ba4c9835.jpeg?width=1920&height=1080&aspect=fill",
+                        "tileImage": "https://cdn-live.prm.ol.epicgames.com/prod/8efda5f3f83e43318fa17ea89a5aec10.jpeg?width=720&height=400&aspect=fill",
+                        "videoMute": false,
+                        "videoLoop": false,
+                        "videoStreamingEnabled": false,
+                        "hidden": false,
+                        "sortingPriority": 70,
+                        "_type": "CommonUI Simple Message MOTD"
+                    },
+                    {
+                        "id": "c85888de9daa194a96f89812ce4a3bf2",
+                        "entryType": "Website",
+                        "title": "Doctor Doom Outfit",
+                        "tabTitle": "Doctor Doom Outfit",
+                        "body": "None shall stand above Doom! The Doctor Doom Outfit is back in the Item Shop.",
+                        "image": "https://cdn-live.prm.ol.epicgames.com/prod/e21824a2d79f449480a47192a7bf9c13.jpeg?width=1920&height=1080&aspect=fill",
+                        "tileImage": "https://cdn-live.prm.ol.epicgames.com/prod/90579a04c399496394bdce62afa7f09e.jpeg?width=720&height=400&aspect=fill",
+                        "videoMute": false,
+                        "videoLoop": false,
+                        "videoStreamingEnabled": false,
+                        "hidden": false,
+                        "sortingPriority": 60,
+                        "_type": "CommonUI Simple Message MOTD"
+                    }
+                ],
                 "messages": [{
-                    "title": "Battle Royale",
-                    "body": "Drop in and be the last one standing.",
-                    "spotlight": true
+                    "image": "https://cdn2.unrealengine.com/Fortnite/fortnite-game/battleroyalenews/v42/BR04_MOTD_Shield-1024x512-75eacc957ecc88e76693143b6256ba06159efb76.jpg",
+                    "hidden": false,
+                    "messagetype": "normal",
+                    "title": "Keep Your Account Secure",
+                    "body": "Avoid scam sites offering free V-Bucks. Epic will never ask for your password. Enable Two-Factor Authentication to help stay secure!",
+                    "spotlight": false,
+                    "_type": "CommonUI Simple Message Base"
+                }],
+                "platform_motds": []
+            }
+        },
+        "battleroyalenewsv2": {
+            "_title": "battleroyalenewsv2",
+            "_templateName": "FortniteGameMOTD",
+            "_locale": "en-US",
+            "news": { "motds": [], "_type": "Battle Royale News v2" }
+        },
+        "savetheworldnews": {
+            "_title": "SaveTheWorldNews",
+            "_templateName": "FortniteGameMOTD",
+            "_locale": "en-US",
+            "alwaysShow": false,
+            "news": {
+                "_type": "Save The World News",
+                "messages": [{
+                    "image": "https://cdn2.unrealengine.com/Fortnite/fortnite-game/savetheworldnews/StW05_MOTD-1024x512_AntiScam-1024x512-1371b58ec57f89e3e6a5946f4f5b6ad5620edabe.jpg",
+                    "hidden": false,
+                    "title": "Message of the day update",
+                    "body": "Commanders, we've moved the Save the World message of the day to appear when you first log into Fortnite!",
+                    "spotlight": false,
+                    "_type": "CommonUI Simple Message Base"
                 }]
             }
         },
-        "savetheworldnews": {
+        "creativenews": {
+            "_title": "Creativenews",
+            "_templateName": "FortniteGameMOTD",
+            "_locale": "en-US",
+            "_noIndex": false,
+            "alwaysShow": false,
             "news": {
+                "_type": "Battle Royale News",
+                "motds": [],
                 "messages": [{
-                    "title": "Save the World",
-                    "body": "Team up with friends to fight the Storm.",
-                    "spotlight": true
-                }]
+                    "image": "https://cdn2.unrealengine.com/Fortnite/fortnite-game/battleroyalenews/v42/BR04_MOTD_Shield-1024x512-75eacc957ecc88e76693143b6256ba06159efb76.jpg",
+                    "hidden": false,
+                    "messagetype": "normal",
+                    "title": "Keep Your Account Secure",
+                    "body": "Avoid scam sites offering free V-Bucks. Epic will never ask for your password. Enable Two-Factor Authentication to help stay secure!",
+                    "spotlight": false,
+                    "_type": "CommonUI Simple Message Base"
+                }],
+                "platform_motds": []
             }
+        },
+        "creativenewsv2": {
+            "_title": "Creativenewsv2",
+            "_templateName": "FortniteGameMOTD",
+            "_locale": "en-US",
+            "news": { "motds": [], "_type": "Battle Royale News v2" }
         }
     }))
 }
@@ -995,6 +1142,19 @@ async fn mcp_client_command(
                     ));
                     mcp_profile_response(&vault, parsed_profile, Vec::new())
                 }
+                Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+            }
+        }
+        "SetPartyPlaylist" | "SetPlaylist" | "SetGameplayMode" | "SetActivePlaylist" | "SetSelectedPlaylist" => {
+            let Some(playlist) = playlist_modes::playlist_from_json(&payload) else {
+                return api_error(StatusCode::BAD_REQUEST, "Unsupported playlist");
+            };
+            let updated = state.store.mutate_account(&account_id, |vault| {
+                vault.selected_playlist = playlist.clone();
+                Ok(())
+            });
+            match updated {
+                Ok(vault) => mcp_profile_response(&vault, parsed_profile, Vec::new()),
                 Err(e) => api_error(StatusCode::BAD_REQUEST, e),
             }
         }
@@ -4001,8 +4161,21 @@ async fn matchmaking_find_player() -> impl IntoResponse {
 
 async fn matchmaking_ticket(
     Path(account_id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
+    // The ticket query carries the mode/playlist picked in the lobby when present.
+    for key in ["playlistId", "playlistName", "playlist", "bucketId", "bucket_id", "linkCode"] {
+        if let Some(raw) = query.get(key) {
+            if let Some(playlist) = playlist_modes::token_from_bucket(raw) {
+                let _ = state.store.mutate_account(&account_id, |vault| {
+                    vault.selected_playlist = playlist.clone();
+                    Ok(())
+                });
+                break;
+            }
+        }
+    }
     let host = effective_advertised_host(&state);
     Json(json!({
         "serviceUrl": format!("ws://{}:{}", host, state.config.network.xmpp_ws_port),
@@ -4012,12 +4185,11 @@ async fn matchmaking_ticket(
     }))
 }
 
-async fn matchmaking_session_info(
-    Path(session_id): Path<String>,
-    State(state): State<Arc<AppState>>,
-) -> impl IntoResponse {
-    let host = effective_advertised_host(&state);
-    Json(json!({
+fn build_matchmaking_session(state: &AppState, session_id: &str, playlist_id: &str) -> serde_json::Value {
+    let host = effective_advertised_host(state);
+    let build_unique_id = state.config.project.build_version.replace('.', "");
+    let game_mode = playlist_modes::game_mode_for_playlist(playlist_id);
+    json!({
         "id": session_id,
         "ownerId": "ProjectR_OfflineUser",
         "ownerName": "Fortnite",
@@ -4034,20 +4206,174 @@ async fn matchmaking_session_info(
         "usesPresence": false,
         "allowJoinViaPresence": true,
         "allowJoinViaPresenceFriendsOnly": false,
-        "buildUniqueId": state.config.project.build_version.replace('.', ""),
+        "buildUniqueId": build_unique_id,
         "attributes": {
             "REGION_s": "NAE",
-            "GAMEMODE_s": "FORTATHENA",
+            "GAMEMODE_s": game_mode,
             "ALLOWBROADCASTING_b": false,
             "SUBREGION_s": "NAE",
-            "DCID_s": "NAE"
+            "DCID_s": "NAE",
+            "PLAYLISTNAME_s": playlist_id,
+            "PLAYLIST_s": playlist_id,
+            "MATCHMAKINGPOOL_s": "Any",
+            "TENANT_s": "Fortnite",
+            "tenant_s": "Fortnite",
+            "buildUniqueId_s": build_unique_id,
+            "SESSIONKEY_s": session_id
         },
         "serverKey": Uuid::new_v4().simple().to_string(),
         "publicPlayers": [],
         "privatePlayers": [],
         "totalPlayers": 1,
         "started": false
+    })
+}
+
+async fn matchmaking_session_info(
+    Path(session_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let playlist = current_selected_playlist(&state);
+    Json(build_matchmaking_session(&state, &session_id, &playlist))
+}
+
+async fn matchmaking_request(
+    State(state): State<Arc<AppState>>,
+    body: Option<Json<serde_json::Value>>,
+) -> impl IntoResponse {
+    if let Some(Json(payload)) = body {
+        if let Some(playlist) = playlist_modes::playlist_from_json(&payload) {
+            let _ = persist_selected_playlist(&state, portal_sync::DEFAULT_ACCOUNT_ID, &playlist);
+        }
+    }
+    let playlist = current_selected_playlist(&state);
+    let session_id = Uuid::new_v4().simple().to_string().to_uppercase();
+    Json(json!([build_matchmaking_session(&state, &session_id, &playlist)]))
+}
+
+fn current_selected_playlist(state: &AppState) -> String {
+    state
+        .store
+        .get_or_create_account(portal_sync::DEFAULT_ACCOUNT_ID, "mcarmiela")
+        .map(|vault| {
+            if vault.selected_playlist.trim().is_empty() {
+                playlist_modes::DEFAULT_PLAYLIST.to_string()
+            } else {
+                vault.selected_playlist
+            }
+        })
+        .unwrap_or_else(|_| playlist_modes::DEFAULT_PLAYLIST.to_string())
+}
+
+fn persist_selected_playlist(state: &AppState, account_id: &str, playlist: &str) -> Result<String, String> {
+    let resolved = playlist_modes::resolve_playlist(playlist)
+        .ok_or_else(|| format!("Unsupported playlist: {playlist}"))?;
+    let updated = state.store.mutate_account(account_id, |vault| {
+        vault.selected_playlist = resolved.clone();
+        Ok(())
+    })?;
+    Ok(updated.selected_playlist)
+}
+
+fn apply_launch_link(state: &AppState, code: &str) -> serde_json::Value {
+    let playlist = match playlist_modes::resolve_playlist(code) {
+        Some(resolved) => persist_selected_playlist(state, portal_sync::DEFAULT_ACCOUNT_ID, &resolved)
+            .unwrap_or_else(|_| current_selected_playlist(state)),
+        None => current_selected_playlist(state),
+    };
+    json!({
+        "status": "notified",
+        "linkCode": code,
+        "playlistId": playlist,
+        "playlistName": playlist
+    })
+}
+
+async fn content_launch_link(
+    Path(code): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    Json(apply_launch_link(&state, &code))
+}
+
+async fn content_launch_link_body(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let code = ["linkCode", "link_code", "code", "playlistId", "playlistName", "playlist"]
+        .iter()
+        .find_map(|key| body.get(*key).and_then(|v| v.as_str()))
+        .unwrap_or("")
+        .to_string();
+    Json(apply_launch_link(&state, &code))
+}
+
+async fn content_launch_data(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let playlist = current_selected_playlist(&state);
+    Json(json!({
+        "status": "notified",
+        "playlistId": playlist,
+        "playlistName": playlist,
+        "selectedPlaylist": playlist
     }))
+}
+
+async fn session_playlist_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = query
+        .get("account_id")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .to_string();
+    match state.store.get_or_create_account(&account_id, "mcarmiela") {
+        Ok(vault) => {
+            let playlist = if vault.selected_playlist.trim().is_empty() {
+                playlist_modes::DEFAULT_PLAYLIST.to_string()
+            } else {
+                vault.selected_playlist
+            };
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "accountId": account_id,
+                    "playlistId": playlist,
+                    "gameMode": playlist_modes::game_mode_for_playlist(&playlist)
+                })),
+            )
+        }
+        Err(e) => api_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn session_playlist_set(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body
+        .get("accountId")
+        .or_else(|| body.get("account_id"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .to_string();
+    let Some(playlist) = playlist_modes::playlist_from_json(&body) else {
+        return api_error(StatusCode::BAD_REQUEST, "Unsupported playlist");
+    };
+    match persist_selected_playlist(&state, &account_id, &playlist) {
+        Ok(saved) => (
+            StatusCode::OK,
+            Json(json!({
+                "accountId": account_id,
+                "playlistId": saved,
+                "gameMode": playlist_modes::game_mode_for_playlist(&saved)
+            })),
+        ),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
 }
 
 async fn matchmaking_session_join(Path(session_id): Path<String>) -> impl IntoResponse {
@@ -5068,6 +5394,12 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/socialban/api/public/v1/:account_id", get(socialban_account))
         .route("/fortnite/api/calendar/v1/timeline", get(calendar_timeline))
         .route("/content/api/pages/fortnite-game", get(content_pages))
+        .route("/content/api/v2/launch/link", post(content_launch_link_body))
+        .route("/content/api/v2/launch/link/:code", post(content_launch_link))
+        .route("/content/api/v2/launch-data", get(content_launch_data))
+        .route("/api/content/v2/launch/link", post(content_launch_link_body))
+        .route("/api/content/v2/launch/link/:code", post(content_launch_link))
+        .route("/api/content/v2/launch-data", get(content_launch_data))
         .route("/fortnite/api/cloudstorage/system", get(cloudstorage_system))
         .route("/fortnite/api/cloudstorage/system/config", get(cloudstorage_system_config))
         .route("/fortnite/api/cloudstorage/user/:account_id", get(cloudstorage_user))
@@ -5084,9 +5416,11 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/party/api/v1/Fortnite/parties/:party_id/invites/:target_id", post(party_invite))
         .route("/rtc/v1/:deployment_id/room/:room_name", post(voice_room_token))
         .route("/fortnite/api/matchmaking/session/findPlayer/:account_id", get(matchmaking_find_player))
+        .route("/fortnite/api/matchmaking/session/matchMakingRequest", post(matchmaking_request))
         .route("/fortnite/api/game/v2/matchmakingservice/ticket/player/:account_id", get(matchmaking_ticket))
         .route("/fortnite/api/matchmaking/session/:session_id", get(matchmaking_session_info))
         .route("/fortnite/api/matchmaking/session/:session_id/join", post(matchmaking_session_join))
+        .route("/api/projectr/session/playlist", get(session_playlist_get).post(session_playlist_set))
         .route("/api/projectr/shop/rotate", post(rotate_shop_now))
         .route(
             "/fortnite/api/game/v2/profile/:account_id/client/:operation",

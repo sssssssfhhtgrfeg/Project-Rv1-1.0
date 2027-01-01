@@ -6,10 +6,12 @@
 #include "src/portal/CreatorPreferences.hpp"
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <winhttp.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <mutex>
 #include <sstream>
 #include <thread>
@@ -124,6 +126,108 @@ static uint32_t InferTeamSizeFromPlaylist(const std::string& id, uint32_t fallba
     if (id.find("Solo") != std::string::npos) return 1;
     return std::clamp<uint32_t>(fallback, 1, 4);
 }
+
+// Read the playlist the player picked in the in-game lobby from the local backend.
+static std::string FetchBackendPlaylist() {
+    HINTERNET session = WinHttpOpen(L"ProjectR-GameServer/44.10",
+                                    WINHTTP_ACCESS_TYPE_NO_PROXY,
+                                    WINHTTP_NO_PROXY_NAME,
+                                    WINHTTP_NO_PROXY_BYPASS,
+                                    0);
+    if (!session) return {};
+    WinHttpSetTimeouts(session, 300, 300, 400, 400);
+
+    wchar_t host_buf[128] = L"127.0.0.1";
+    const DWORD host_len = GetEnvironmentVariableW(L"PROJECTR_HOST", host_buf, 128);
+    const wchar_t* target_host = (host_len > 0 && host_len < 128) ? host_buf : L"127.0.0.1";
+
+    INTERNET_PORT target_port = 3551;
+    char port_buf[16]{};
+    const DWORD port_len = GetEnvironmentVariableA("PROJECTR_HTTP_PORT", port_buf, 16);
+    if (port_len > 0 && port_len < 16) {
+        const int parsed = std::atoi(port_buf);
+        if (parsed > 0 && parsed <= 65535) target_port = static_cast<INTERNET_PORT>(parsed);
+    }
+
+    HINTERNET connect = WinHttpConnect(session, target_host, target_port, 0);
+    if (!connect) {
+        WinHttpCloseHandle(session);
+        return {};
+    }
+
+    std::string playlist;
+    HINTERNET request = WinHttpOpenRequest(connect, L"GET", L"/api/projectr/session/playlist", nullptr,
+                                           WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0);
+    if (request) {
+        if (WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) &&
+            WinHttpReceiveResponse(request, nullptr)) {
+            std::string body;
+            DWORD available = 0;
+            while (body.size() < 4096 && WinHttpQueryDataAvailable(request, &available) && available > 0) {
+                char buf[512];
+                DWORD read = 0;
+                const DWORD want = available < sizeof(buf) ? available : static_cast<DWORD>(sizeof(buf));
+                if (!WinHttpReadData(request, buf, want, &read) || read == 0) break;
+                body.append(buf, read);
+            }
+            const size_t key = body.find("\"playlistId\"");
+            if (key != std::string::npos) {
+                const size_t colon = body.find(':', key);
+                const size_t first_quote = (colon == std::string::npos) ? std::string::npos : body.find('"', colon);
+                const size_t end_quote = (first_quote == std::string::npos) ? std::string::npos : body.find('"', first_quote + 1);
+                if (end_quote != std::string::npos && end_quote > first_quote + 1) {
+                    playlist = body.substr(first_quote + 1, end_quote - first_quote - 1);
+                }
+            }
+        }
+        WinHttpCloseHandle(request);
+    }
+    WinHttpCloseHandle(connect);
+    WinHttpCloseHandle(session);
+    return playlist;
+}
+
+// Reconfigure the running session when the player picks another mode in the lobby.
+static void ApplyLivePlaylist(const std::string& playlist_id) {
+    auto& gm = GameModeManager::Instance();
+    gm.SetPlaylist(playlist_id);
+    const auto mode = gm.CurrentMode();
+    const bool is_stw = (mode == GamePlaylistMode::SaveTheWorld);
+    g_late_game.store(mode == GamePlaylistMode::LateGame);
+    g_match_ended_posted.store(false);
+    g_phase.store(static_cast<int>(is_stw ? MatchPhase::InMatch : MatchPhase::Warmup));
+
+    auto& ref = ProjectR::UE5::ReflectionResolver::Instance();
+    if (ref.IsInitialized()) {
+        if (ProjectR::UE5::UObject* game_mode = ref.FindObjectByFullName("FortGameModeAthena")) {
+            const uint8_t team_size_val = static_cast<uint8_t>(gm.TeamSize());
+            (void)ref.WritePropertyBytes(game_mode, "TeamSize", &team_size_val, sizeof(team_size_val));
+            const uint8_t allow_building = gm.IsBuildingEnabled() ? 1 : 0;
+            (void)ref.WritePropertyBytes(game_mode, "bAllowBuilding", &allow_building, sizeof(allow_building));
+            const uint8_t overshield = gm.IsOvershieldEnabled() ? 1 : 0;
+            (void)ref.WritePropertyBytes(game_mode, "bEnableOvershield", &overshield, sizeof(overshield));
+            (void)ref.InvokeNamedFunction(game_mode, "OnRep_CurrentPlaylistInfo");
+        }
+        if (ProjectR::UE5::UObject* game_state = ref.FindObjectByFullName("FortGameStateAthena")) {
+            const uint8_t reboot_enabled = (mode == GamePlaylistMode::Reload) ? 1 : 0;
+            (void)ref.WritePropertyBytes(game_state, "bResurrectionEnabled", &reboot_enabled, sizeof(reboot_enabled));
+            (void)ref.InvokeNamedFunction(game_state, "OnRep_GamePhase");
+        }
+    }
+
+    BotManager::Instance().ClearAll();
+    StwManager::Instance().Reset();
+    if (is_stw) {
+        StwManager::Instance().ConfigureMission(playlist_id, 140);
+    } else {
+        BotManager::Instance().SpawnBotsForMatch(g_late_game.load(), false);
+        BotManager::Instance().SpawnHireableNpcAndBosses(ref.Capabilities());
+    }
+    if (mode == GamePlaylistMode::Creative) {
+        (void)ProjectR::Creative::CreativeVolumeManager::Instance().InitializeCreativeSession(
+            playlist_id, gm.CurrentBuildVersion(), gm.ActiveAccountId());
+    }
+}
 } // namespace
 
 GameModeManager& GameModeManager::Instance() {
@@ -177,6 +281,17 @@ bool GameModeManager::Start(const MatchConfig& cfg) {
         g_account_id = cfg.account_id.empty() ? "ProjectR_OfflineUser" : cfg.account_id;
         g_match_id = cfg.match_id;
         g_active_sprites.clear();
+    }
+
+    // Follow the mode picked in the in-game lobby (the backend stores the last selection).
+    const std::string backend_playlist = FetchBackendPlaylist();
+    if (!backend_playlist.empty()) {
+        std::lock_guard<std::mutex> lock(g_cfg_mtx);
+        if (backend_playlist != g_playlist_id) {
+            g_playlist_id = backend_playlist;
+            g_team_size.store(InferTeamSizeFromPlaylist(backend_playlist, g_team_size.load()));
+            g_late_game.store(ClassifyPlaylist(backend_playlist) == GamePlaylistMode::LateGame);
+        }
     }
 
     WSADATA wsa{};
@@ -581,6 +696,14 @@ void GameModeManager::TickLoop() {
         auto frame_start = std::chrono::steady_clock::now();
         const uint64_t tick = g_tick_count.fetch_add(1) + 1;
         match_seconds += dt;
+
+        // Follow the in-game mode selection while the session is running.
+        if ((tick % 120ULL) == 1ULL) {
+            const std::string backend_playlist = FetchBackendPlaylist();
+            if (!backend_playlist.empty() && backend_playlist != CurrentPlaylist()) {
+                ApplyLivePlaylist(backend_playlist);
+            }
+        }
 
         // Non-blocking UDP control/heartbeat poll (PING/END/STATUS)
         if (g_udp_socket != INVALID_SOCKET) {

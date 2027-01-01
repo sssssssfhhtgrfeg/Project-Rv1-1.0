@@ -1060,7 +1060,7 @@ export function runCommandAgainstVault(
         title: `${report.account.displayName} — ${viewMode.toUpperCase()} Check`,
         description: [
           `**Account ID:** \`${report.account.accountId}\` · **Level:** \`${report.account.accountLevel}\` · **Crowns:** \`${report.account.crownWins}\``,
-          `**Released Items:** \`${report.totals.allReleasedItems.toLocaleString()}\` · **Tier 1 Exclusives:** \`${report.totals.tier1Exclusives}\` · **Built-ins Excluded:** \`${report.totals.builtInEmotesExcludedFromCount}\``,
+          `**Released Items:** \`${report.totals.allReleasedItems.toLocaleString()}\` · **Tier 1 Exclusives:** \`${report.totals.tier1Exclusives}\` · **Built-in Emotes Shown:** \`${report.totals.builtInEmotesShown}\``,
           `**STW:** \`PL ${report.stw.powerLevel}\` · **Cmdr:** \`${report.stw.commanderLevel}\` · **Mythic Leads:** \`${report.stw.survivors.mythicLeads}/8\` · **Founder:** \`${report.account.founderEdition}\``,
           `**Composite PNG:** \`/api/checker/render.png?view=${viewMode}\`${portalBase ? ` (${renderUrl})` : ''}`,
         ].join('\n'),
