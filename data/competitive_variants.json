@@ -61,6 +61,26 @@
     "AthenaPickaxe:Pickaxe_RankedTrooper"
   ],
   "rankedVariants": {
+    "backpack_noblehit": [
+      {
+        "channel": "Particle",
+        "active": "Stage4",
+        "owned": [
+          "Stage1",
+          "Stage2",
+          "Stage3",
+          "Stage4"
+        ]
+      },
+      {
+        "channel": "Material",
+        "active": "Stage0",
+        "owned": [
+          "Stage0",
+          "Stage1"
+        ]
+      }
+    ],
     "backpack_rankedphantom": [
       {
         "channel": "Material",
@@ -82,6 +102,18 @@
           "Particle2",
           "Particle3",
           "Particle4"
+        ]
+      }
+    ],
+    "character_noblehit": [
+      {
+        "channel": "Material",
+        "active": "Mat3",
+        "owned": [
+          "Mat0",
+          "Mat1",
+          "Mat2",
+          "Mat3"
         ]
       }
     ],
@@ -169,6 +201,16 @@
         ]
       }
     ],
+    "glider_br44_victory": [
+      {
+        "channel": "Particle",
+        "active": "Particle2",
+        "owned": [
+          "Particle1",
+          "Particle2"
+        ]
+      }
+    ],
     "umbrella_rankedaurum": [
       {
         "channel": "Particle",
@@ -235,6 +277,18 @@
         "owned": [
           "Particle1",
           "Particle2"
+        ]
+      }
+    ],
+    "pickaxe_noblehit": [
+      {
+        "channel": "Particle",
+        "active": "Stage4",
+        "owned": [
+          "Stage1",
+          "Stage2",
+          "Stage3",
+          "Stage4"
         ]
       }
     ],
@@ -1069,8 +1123,5 @@
     "AthenaGlider:Glider_ID_369_CollectableMale",
     "AthenaPickaxe:Pickaxe_ID_768_CyberArmorFemale"
   ],
-  "tournamentHoldTemplateIds": [
-    "AthenaEmoji:Emoticon_GeoidTuskCup",
-    "AthenaSpray:Spray_MollyFNCS"
-  ]
+  "tournamentHoldTemplateIds": []
 }

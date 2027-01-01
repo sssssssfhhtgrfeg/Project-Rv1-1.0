@@ -1,21 +1,22 @@
 # Exclusivity Audit
 
-Updated: 2027-01-01 (hold cleanup)
+Updated: 2027-01-01 (hold cleanup + Ranked Cup rewards/styles)
 
 ## Current state
 
-- Athena items kept: **22,007**
+- Athena items kept: **22,009**
 - Removed by exclusivity rules: **35**
-- Tournament / cup rewards on hold: **2**
-- Fortnite.gg export: **19,431** cosmetics + **1,865** bundles = **21,296** ids (`totalOwned` 22,006)
-- Release check: all 22,007 entries are officially released; hidden built-in emotes **0**, hidden duplicate aliases **0**, case/same-icon duplicates **0**, blocked-tag items **0**, items on the unreleased `itemIds` list **0**.
+- Tournament / cup rewards on hold: **0**
+- Fortnite.gg export: **19,433** cosmetics + **1,865** bundles = **21,298** ids (`totalOwned` 22,008)
+- Release check: all 22,009 entries are officially released; hidden built-in emotes **0**, hidden duplicate aliases **0**, case/same-icon duplicates **0**, blocked-tag items **0**, items on the unreleased `itemIds` list **0**.
 
 ## Tournament rewards on hold (recent only)
 
-- 2 items held (cups under one month old as of 2027-01-01):
-  - `AthenaEmoji:Emoticon_GeoidTuskCup` (Po!, Kung Fu Panda Cup, Dec 11 2026)
-  - `AthenaSpray:Spray_MollyFNCS` (Competitor Cate, Champion Cate Meowdy FNCS Cup, Dec 11-12 2026)
-- Full list: `data/competitive_variants.json` -> `tournamentHoldTemplateIds`.
+- 0 items held. The hold list is empty.
+- Added to My Locker and Fortnite.gg export on 2027-01-01:
+  - `AthenaEmoji:Emoticon_GeoidTuskCup` (Po!, Kung Fu Panda Cup, Dec 11 2026; Fortnite.gg id `25601`)
+  - `AthenaSpray:Spray_MollyFNCS` (Competitor Cate, Champion Cate Meowdy FNCS Cup, Dec 11-12 2026; Fortnite.gg id `25453`)
+- Full list: `data/competitive_variants.json` -> `tournamentHoldTemplateIds` (empty).
 - Enforced by `isExclusivityRemovedTemplate` in `server/exclusivityRules.ts` and `is_tournament_held` in `project-r-backend/src/competitive.rs`.
 - 159 items released from hold: 158 older cup/false-hold items restored to My Locker and Fortnite.gg export. `MusicPack_218_FNCSGlobal` (I'm a Winner, released Sep 4 2024 as an FNCS Global reward) was also graduated from `data/fngg_unreleased.json`.
 - All 61 FNCS top-placement champion items are now included.
@@ -38,7 +39,12 @@ Updated: 2027-01-01 (hold cleanup)
 
 - Modern Ranked base rewards: **59 / 59** with full Bronze -> Unreal style arrays.
 - Permanent Battle Pass style locks: `BID_774_AlienTrooper`, `CID_A_110_Athena_Commando_M_AlienTrooper`, `CID_A_201_Athena_Commando_M_TeriyakiFishToon`, `CID_A_429_Athena_Commando_M_Collectable`, `Glider_ID_369_CollectableMale`, `Pickaxe_ID_768_CyberArmorFemale`.
-- Cumulative Ranked variants: 22 items keep their full peak-rank arrays.
+- Cumulative Ranked variants: 26 items keep their full peak-rank arrays.
+- Ranked Cup Season 1 prize cosmetics (Jan 2027) use real Fortnite-API channels, all styles owned, Orange Hex active:
+  - Cyberspy Siren (`Character_NobleHit`): `Material` `Mat0` base, `Mat1` Pink Hex, `Mat2` Purple Hex, `Mat3` Orange Hex (active).
+  - Hex Carver (`Pickaxe_NobleHit`): `Particle` `Stage1` base, `Stage2` Pink Hex, `Stage3` Purple Hex, `Stage4` Orange Hex (active).
+  - Target Tracker (`Backpack_NobleHit`): `Particle` `Stage1` base, `Stage2` Pink Hex, `Stage3` Purple Hex, `Stage4` Orange Hex (active); `Material` reactivity `Stage0` On (active), `Stage1` Off.
+  - Cosmos Infinity 'Brella (`Glider_BR44_Victory`): `Particle` `Particle1` Infinity 'Brella, `Particle2` Cosmos Infinity 'Brella (active).
 - Kept Arena wraps: `Wrap_489_Comp20C`, `Wrap_521_Comp21F`, `Wrap_Comp22F`, `Wrap_Comp23F`.
 - Kept Share the Love spray: `SPID_089_ShareTheLove_E`.
 

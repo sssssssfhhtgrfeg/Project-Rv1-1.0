@@ -746,6 +746,32 @@ const FULL_VARIANT_PRESETS: Record<string, { channels: CosmeticVariantChannel[];
     ],
     tokens: ['CosmeticVariantToken:VTID_Mandalorian_FullBeskar'],
   },
+  // Ranked Cup Season 1 prizes: Pink / Purple / Orange Hex styles (Orange Hex active).
+  character_noblehit: {
+    channels: [
+      { channel: 'Material', active: 'Mat3', owned: ['Mat0', 'Mat1', 'Mat2', 'Mat3'] },
+    ],
+    tokens: [],
+  },
+  pickaxe_noblehit: {
+    channels: [
+      { channel: 'Particle', active: 'Stage4', owned: ['Stage1', 'Stage2', 'Stage3', 'Stage4'] },
+    ],
+    tokens: [],
+  },
+  backpack_noblehit: {
+    channels: [
+      { channel: 'Particle', active: 'Stage4', owned: ['Stage1', 'Stage2', 'Stage3', 'Stage4'] },
+      { channel: 'Material', active: 'Stage0', owned: ['Stage0', 'Stage1'] },
+    ],
+    tokens: [],
+  },
+  glider_br44_victory: {
+    channels: [
+      { channel: 'Particle', active: 'Particle2', owned: ['Particle1', 'Particle2'] },
+    ],
+    tokens: [],
+  },
 };
 
 export function resolveCosmeticVariantsAndTokens(
