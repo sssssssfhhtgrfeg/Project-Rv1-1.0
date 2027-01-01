@@ -14,6 +14,7 @@ import {
 } from './phIconDetector.ts';
 import { getVerifiedReleasedStwCatalog } from './stwCrossEraMax.ts';
 import { detectExclusive } from './lockerChecker.ts';
+import { buildCompetitivePayload, buildRankedModeBadges } from './competitive.ts';
 
 export type CheckerViewMode = 'summary' | 'full' | 'exclusives' | 'stw';
 export type ExclusivityTier = 1 | 2 | 3;
@@ -166,6 +167,7 @@ export interface FullCheckerReport {
   };
   privacy: CheckerPrivacySettings;
   ranked: RankedModeBadge[];
+  competitive: Record<string, unknown>;
   totals: {
     allReleasedItems: number;
     tier1Exclusives: number;
@@ -658,23 +660,7 @@ export function buildDeepStwBreakdown(homebaseOverride?: string): CheckedStwBrea
 }
 
 function getRankedBadges(defaultRank: string): RankedModeBadge[] {
-  const rank = defaultRank || 'Unreal #1';
-  const color = /unreal/i.test(rank)
-    ? '#a855f7'
-    : /champion/i.test(rank)
-      ? '#ef4444'
-      : /elite/i.test(rank)
-        ? '#f59e0b'
-        : '#3b82f6';
-  const peak = /unreal/i.test(rank) ? rank : 'Unreal #1';
-  return [
-    { mode: 'Battle Royale', current: rank, peak, color },
-    { mode: 'Zero Build', current: rank, peak, color },
-    { mode: 'Reload', current: rank, peak, color },
-    { mode: 'OG', current: rank, peak, color },
-    { mode: 'Rocket Racing', current: rank, peak, color },
-    { mode: 'Ballistic', current: rank, peak, color },
-  ];
+  return buildRankedModeBadges({ rankedRank: defaultRank || 'Unreal #1' }) as RankedModeBadge[];
 }
 
 // ---------------------------------------------------------------------------
@@ -1006,6 +992,7 @@ export function buildFullCheckerReport(options?: {
     },
     privacy,
     ranked: getRankedBadges(vault.rankedRank || 'Unreal #1'),
+    competitive: buildCompetitivePayload(activeAcct.accountId, vault),
     totals: {
       allReleasedItems: mapped.length,
       tier1Exclusives: tier1Count,

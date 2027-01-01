@@ -21,6 +21,7 @@ mod stw;
 mod stw_catalog_filter;
 mod xmpp;
 mod dataminer;
+mod competitive;
 mod exclusivity;
 
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
@@ -1536,7 +1537,7 @@ fn mcp_profile_response(
     };
     if profile_id == McpProfileId::Athena {
         let mut value = serde_json::to_value(&profile).unwrap_or_default();
-        crate::exclusivity::sanitize_profile_value(&mut value);
+        crate::exclusivity::sanitize_profile_value(&mut value, vault);
         if let Ok(clean) = serde_json::from_value(value) {
             profile = clean;
         }
@@ -1550,6 +1551,7 @@ fn mcp_profile_response(
             attrs.entry("lifetime_wins".to_string()).or_insert_with(|| json!(0));
             attrs.entry("displayName".to_string()).or_insert_with(|| json!(vault.display_name.clone()));
         }
+        crate::competitive::force_profile_attributes(&mut profile, vault);
     } else if profile_id == McpProfileId::CommonCore {
         profile.created = chrono::DateTime::parse_from_rfc3339("2017-07-25T00:00:00.000Z")
             .unwrap()
@@ -2423,7 +2425,7 @@ async fn mcp_client_command(
             };
             if parsed_profile == McpProfileId::Athena {
                 let mut value = serde_json::to_value(&profile).unwrap_or_default();
-                crate::exclusivity::sanitize_profile_value(&mut value);
+                crate::exclusivity::sanitize_profile_value(&mut value, &vault);
                 if let Ok(clean) = serde_json::from_value(value) {
                     profile = clean;
                 }
@@ -2446,6 +2448,7 @@ async fn mcp_client_command(
                     attrs.entry("lifetime_wins".to_string()).or_insert_with(|| json!(0));
                     attrs.entry("displayName".to_string()).or_insert_with(|| json!(vault.display_name.clone()));
                 }
+                crate::competitive::force_profile_attributes(&mut profile, &vault);
             } else if parsed_profile == McpProfileId::CommonCore {
                 profile.created = chrono::DateTime::parse_from_rfc3339("2017-07-25T00:00:00.000Z")
                     .unwrap()
@@ -2743,6 +2746,8 @@ async fn match_reward(
     let account_id = req
         .account_id
         .clone()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
         .unwrap_or_else(|| state.store.primary_account_id().to_string());
     let gold_bars_delta = raw.get("gold_bars_delta").and_then(|v| v.as_i64()).unwrap_or(0);
     let crown_win = raw.get("crown_win").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -2767,6 +2772,7 @@ async fn match_reward(
     let mut reward_res = None;
     let mut pass_result: Option<serde_json::Value> = None;
     let mut sprite_result: Option<serde_json::Value> = None;
+    let mut ranked_result: Option<serde_json::Value> = None;
     let updated = state.store.mutate_account(&account_id, |vault| {
         if is_public_online_mode(&state) {
             security::isolation::ensure_online_progression_allowed(vault)?;
@@ -2860,6 +2866,11 @@ async fn match_reward(
                 campaign.command_revision += 1;
             }
         }
+        ranked_result = Some(crate::competitive::record_ranked_match(
+            vault,
+            &playlist_id_raw,
+            &match_id,
+        ));
         Ok(())
     });
 
@@ -2888,6 +2899,13 @@ async fn match_reward(
                 }
                 if let Some(sprite) = &sprite_result {
                     obj.insert("spritedeck".to_string(), sprite.clone());
+                }
+                if let Some(ranked) = &ranked_result {
+                    obj.insert("ranked".to_string(), ranked.clone());
+                    obj.insert("rankedResult".to_string(), ranked.clone());
+                    obj.insert("rankUpScreen".to_string(), ranked["rankUpScreen"].clone());
+                    obj.insert("rankedDivision".to_string(), ranked["rank"].clone());
+                    obj.insert("rankedPlacement".to_string(), ranked["placement"].clone());
                 }
                 obj.insert(
                     "infinite".to_string(),
@@ -5077,11 +5095,8 @@ fn social_profile_with_presence(
     } else {
         0.0
     };
-    let ranked = attrs
-        .and_then(|a| a.get("ranked_rank"))
-        .and_then(|v| v.as_str())
-        .map(str::to_string)
-        .unwrap_or_else(|| vault.portal_sync.ranked_rank.clone());
+    let ranked = crate::competitive::resolve_rank(&vault);
+    let ranked_placement = crate::competitive::resolve_placement(&vault);
     let cosmetics = social_equipped_cosmetics(state, &vault);
     let avatar = cosmetics.get("avatarUrl").cloned().unwrap_or(serde_json::Value::Null);
     let avatar_official = cosmetics
@@ -5116,6 +5131,11 @@ fn social_profile_with_presence(
             "winRatePercent": (win_rate * 10.0).round() / 10.0,
             "crownWins": crowns,
             "rankedDivision": ranked,
+            "rankedRank": ranked,
+            "rankedPlacement": ranked_placement,
+            "arenaHype": crate::competitive::LEGACY_ARENA_HYPE,
+            "arenaDivision": crate::competitive::LEGACY_ARENA_DIVISION,
+            "arenaDivisionLabel": crate::competitive::LEGACY_ARENA_DIVISION_LABEL,
             "competePoints": vault.lobby.compete_scores.iter().map(|s| s.points).sum::<u32>(),
         },
         "cosmetics": cosmetics,
@@ -7726,6 +7746,108 @@ async fn lobby_overview_account(
     lobby_overview_for(&state, account_id)
 }
 
+fn ranked_for(state: &AppState, account_id: String) -> (StatusCode, Json<serde_json::Value>) {
+    match lobby_vault(state, &account_id) {
+        Ok(vault) => {
+            let resolved_id = if account_id.trim().is_empty() {
+                vault.account_id.clone()
+            } else {
+                account_id
+            };
+            (StatusCode::OK, Json(crate::competitive::competitive_payload(&vault, &resolved_id)))
+        }
+        Err(e) => e,
+    }
+}
+
+async fn ranked_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    ranked_for(&state, query_account(&query))
+}
+
+async fn ranked_get_account(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    ranked_for(&state, account_id)
+}
+
+async fn ranked_progress_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    ranked_for(&state, query_account(&query))
+}
+
+async fn ranked_progress_get_account(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    ranked_for(&state, account_id)
+}
+
+fn legacy_arena_for(state: &AppState, account_id: String) -> (StatusCode, Json<serde_json::Value>) {
+    match lobby_vault(state, &account_id) {
+        Ok(vault) => {
+            let resolved_id = if account_id.trim().is_empty() {
+                vault.account_id.clone()
+            } else {
+                account_id
+            };
+            let mut payload = crate::competitive::competitive_payload(&vault, &resolved_id);
+            let arena = payload["legacyArena"].clone();
+            if let Some(obj) = arena.as_object() {
+                payload = serde_json::Value::Object(obj.clone());
+                if let Some(map) = payload.as_object_mut() {
+                    map.insert("ok".to_string(), json!(true));
+                    map.insert("accountId".to_string(), json!(resolved_id));
+                }
+            }
+            (StatusCode::OK, Json(payload))
+        }
+        Err(e) => e,
+    }
+}
+
+async fn legacy_arena_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    legacy_arena_for(&state, query_account(&query))
+}
+
+async fn legacy_arena_get_account(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    legacy_arena_for(&state, account_id)
+}
+
+async fn ranked_settings_post(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let result = mutate_lobby(&state, &account_id, |vault| {
+        let mut out = crate::competitive::set_placement_from_payload(vault, &body)?;
+        if let Some(map) = out.as_object_mut() {
+            map.insert("ok".to_string(), json!(true));
+            map.insert("ranked".to_string(), crate::competitive::competitive_payload(
+                vault,
+                &vault.account_id.clone(),
+            ));
+            map.insert("competitive".to_string(), crate::competitive::competitive_payload(
+                vault,
+                &vault.account_id.clone(),
+            ));
+        }
+        Ok(out)
+    });
+    respond_lobby(result)
+}
+
 fn lego_for(state: &AppState, account_id: String) -> (StatusCode, Json<serde_json::Value>) {
     match lobby_vault(state, &account_id) {
         Ok(vault) => (StatusCode::OK, Json(lobby::lego_payload(&vault))),
@@ -8122,11 +8244,20 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/api/projectr/career/replay", post(career_replay))
         .route("/api/projectr/lobby", get(lobby_overview_get))
         .route("/api/projectr/lobby/:account_id", get(lobby_overview_account))
+        .route("/api/projectr/ranked", get(ranked_get))
+        .route("/api/projectr/ranked/progress", get(ranked_progress_get))
+        .route("/api/projectr/ranked/settings", post(ranked_settings_post))
+        .route("/api/projectr/ranked/progress/:account_id", get(ranked_progress_get_account))
+        .route("/api/projectr/ranked/:account_id", get(ranked_get_account))
         .route("/api/projectr/lego/world", get(lego_get).post(lego_post))
         .route("/api/projectr/lego/world/:account_id", get(lego_get_account))
         .route("/api/projectr/festival", get(festival_get).post(festival_post))
         .route("/api/projectr/festival/:account_id", get(festival_get_account))
         .route("/api/projectr/arena/settings", get(arena_settings_get).post(arena_settings_post))
+        .route("/api/projectr/arena/progress", get(legacy_arena_get))
+        .route("/api/projectr/arena/progress/:account_id", get(legacy_arena_get_account))
+        .route("/api/projectr/arena/hype", get(legacy_arena_get))
+        .route("/api/projectr/arena/hype/:account_id", get(legacy_arena_get_account))
         .route("/api/v1/islands/:mnemonic/arena", get(island_arena_get))
         .route("/statsproxy/api/statsv2/account/:account_id", get(statsv2_get))
         .route("/events/api/v1/events/Fortnite/data/:account_id", get(events_get))
@@ -8334,11 +8465,20 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
         .route("/api/projectr/career/replay", post(career_replay))
         .route("/api/projectr/lobby", get(lobby_overview_get))
         .route("/api/projectr/lobby/:account_id", get(lobby_overview_account))
+        .route("/api/projectr/ranked", get(ranked_get))
+        .route("/api/projectr/ranked/progress", get(ranked_progress_get))
+        .route("/api/projectr/ranked/settings", post(ranked_settings_post))
+        .route("/api/projectr/ranked/progress/:account_id", get(ranked_progress_get_account))
+        .route("/api/projectr/ranked/:account_id", get(ranked_get_account))
         .route("/api/projectr/lego/world", get(lego_get).post(lego_post))
         .route("/api/projectr/lego/world/:account_id", get(lego_get_account))
         .route("/api/projectr/festival", get(festival_get).post(festival_post))
         .route("/api/projectr/festival/:account_id", get(festival_get_account))
         .route("/api/projectr/arena/settings", get(arena_settings_get).post(arena_settings_post))
+        .route("/api/projectr/arena/progress", get(legacy_arena_get))
+        .route("/api/projectr/arena/progress/:account_id", get(legacy_arena_get_account))
+        .route("/api/projectr/arena/hype", get(legacy_arena_get))
+        .route("/api/projectr/arena/hype/:account_id", get(legacy_arena_get_account))
         .route("/api/v1/islands/:mnemonic/arena", get(island_arena_get))
         .route("/statsproxy/api/statsv2/account/:account_id", get(statsv2_get))
         .route("/events/api/v1/events/Fortnite/data/:account_id", get(events_get))

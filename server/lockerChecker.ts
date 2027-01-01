@@ -31,9 +31,14 @@ import {
   type CosmeticVariantChannelLike,
 } from './releasePurge.ts';
 import {
+  FORCED_COMPETITIVE_TEMPLATE_IDS,
   getExclusivityLockedVariants,
   isExclusivityRemovedTemplate,
 } from './exclusivityRules.ts';
+import {
+  buildCompetitiveProfileAttributes,
+  resolveRankedRank,
+} from './competitive.ts';
 
 export type LockerSource = 'account' | 'equipped' | 'fortnite_gg' | 'athena_json';
 export type LockerTheme = 'ak47' | 'ak47_square' | 'fortnite_gg';
@@ -2288,12 +2293,12 @@ export function buildVaultAthenaProfile(
     variants.push({ channel, active, owned });
   };
 
-  const insertCosmetic = (meta: CosmeticMetadata) => {
+  const insertCosmetic = (meta: CosmeticMetadata, forceCompetitive = false) => {
     const key = meta.id.toLowerCase();
     if (
       !meta.isReleased ||
       isPhPlaceholderEntry(meta) ||
-      unreleasedIds.has(key) ||
+      (!forceCompetitive && unreleasedIds.has(key)) ||
       hasUnreleasedNameToken(meta.id, meta.name)
     ) {
       unreleasedExcluded += 1;
@@ -2420,6 +2425,34 @@ export function buildVaultAthenaProfile(
     insertCosmetic(meta);
   }
 
+  // Max-rank competitive progression: grant every modern Ranked base reward,
+  // kept Arena Champion III wraps, Share the Love Champion Finals spray and
+  // top-placement FNCS Champion rewards, even if My Locker excludes them.
+  const forcedTemplateIds = [...FORCED_COMPETITIVE_TEMPLATE_IDS];
+  for (const tid of forcedTemplateIds) {
+    const meta = lookupCosmetic(index, tid);
+    if (!meta || !meta.isReleased) continue;
+    if (isExclusivityRemovedTemplate(meta.templateId)) continue;
+    insertCosmetic(meta, true);
+  }
+
+  // Final competitive sanitizer: strip any mutually exclusive lower division
+  // rewards and enforce full cumulative Ranked / permanent Battle Pass styles.
+  for (const [tid, item] of Object.entries(items)) {
+    if (isExclusivityRemovedTemplate(tid)) {
+      delete items[tid];
+      continue;
+    }
+    const locked = getExclusivityLockedVariants(tid);
+    if (locked) {
+      item.attributes.variants = locked.map((v) => ({
+        channel: v.channel,
+        active: v.active,
+        owned: [...v.owned],
+      }));
+    }
+  }
+
   // Battle Royale banner + CosmeticLocker item (equipped banner templates, locker slots).
   const equippedBannerIcon = String((vault as { bannerIcon?: string }).bannerIcon || '').split(':').pop()?.trim() || 'StandardBanner1';
   const equippedBannerColor = String((vault as { bannerColor?: string }).bannerColor || '').split(':').pop()?.trim() || 'DefaultColor1';
@@ -2508,8 +2541,9 @@ export function buildVaultAthenaProfile(
               eliminations: vault.stats.eliminations,
               matches_played: vault.stats.matchesPlayed,
               crown_wins: vault.victoryCrowns ?? 2840,
-              ranked_rank: vault.rankedRank || 'Unreal #1',
-              ranked_tier: vault.rankedRank || 'Unreal #1',
+              ranked_rank: resolveRankedRank(vault),
+              ranked_tier: resolveRankedRank(vault),
+              ...buildCompetitiveProfileAttributes(vault),
               banner_icon: equippedBannerIcon,
               banner_color: equippedBannerColor,
               progression_mode: vault.progressionMode,

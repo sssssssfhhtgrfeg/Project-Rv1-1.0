@@ -1915,6 +1915,65 @@ pub struct ReplayEntry {
     pub metadata: serde_json::Value,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct RankedModeState {
+    pub mode: String,
+    pub current_rank: String,
+    pub peak_rank: String,
+    pub placement: u32,
+    pub tier: u32,
+    pub unreal: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct RankedSeasonState {
+    pub season: u32,
+    pub season_key: String,
+    pub active_mode: String,
+    pub modes: BTreeMap<String, RankedModeState>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct ArenaSeasonState {
+    pub season: u32,
+    pub season_key: String,
+    pub division: u32,
+    pub division_label: String,
+    pub hype: u32,
+    pub champion_iii: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct RankedMatchResult {
+    pub match_id: String,
+    pub playlist_id: String,
+    pub mode: String,
+    pub season: u32,
+    pub previous_rank: String,
+    pub new_rank: String,
+    pub peak_rank: String,
+    pub placement: u32,
+    pub rank_up: bool,
+    pub unreal: bool,
+    pub recorded_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct CompetitiveState {
+    pub placement: u32,
+    pub active_season: u32,
+    pub active_arena_season: u32,
+    pub modern_seasons: BTreeMap<String, RankedSeasonState>,
+    pub arena_seasons: BTreeMap<String, ArenaSeasonState>,
+    pub last_match: Option<RankedMatchResult>,
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
 /// v44.10+ lobby tab state: passes, SpriteDeck, library, Compete, Career,
 /// LEGO/Festival world persistence and custom 1v1 arena settings.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1937,6 +1996,8 @@ pub struct LobbyState {
     pub festival: serde_json::Value,
     #[serde(default)]
     pub arena: serde_json::Value,
+    #[serde(default)]
+    pub competitive: CompetitiveState,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

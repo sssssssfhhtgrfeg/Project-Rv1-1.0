@@ -1,20 +1,71 @@
+import fs from 'node:fs';
+
 export interface LockedVariant {
   channel: string;
   active: string;
   owned: string[];
 }
 
+interface CompetitiveVariantDef {
+  channel: string;
+  active: string;
+  owned: string[];
+}
+
+interface CompetitiveVariantsFile {
+  rankedTemplateIds: string[];
+  rankedVariants: Record<string, CompetitiveVariantDef[]>;
+  battlePassPermanentLocks: Record<string, CompetitiveVariantDef[]>;
+  battlePassPermanentLockTemplateIds?: string[];
+  shareTheLoveRemoved: string[];
+  shareTheLoveKept: string;
+  keptArenaWraps: string[];
+  fncsChampionTemplateIds: string[];
+}
+
+const COMPETITIVE_DATA = JSON.parse(
+  fs.readFileSync(new URL('../data/competitive_variants.json', import.meta.url), 'utf8'),
+) as CompetitiveVariantsFile;
+
 export const BLACK_RICH_HEX = '0000000000000000000000003F800000';
 const BLACK_RICH = `RichColor.${BLACK_RICH_HEX}`;
 
 export const KEPT_STW_BANNERS = new Set(['influencerbanner38', 'otherbanner59']);
 
-const KEPT_ARENA_WRAPS = new Set([
-  'wrap_489_comp20c',
-  'wrap_521_comp21f',
-  'wrap_comp22f',
-  'wrap_comp23f',
-]);
+export const KEPT_ARENA_WRAP_TEMPLATE_IDS = COMPETITIVE_DATA.keptArenaWraps.slice();
+const KEPT_ARENA_WRAPS = new Set(KEPT_ARENA_WRAP_TEMPLATE_IDS.map((id) => bareId(id)));
+
+export const SHARE_THE_LOVE_REMOVED = COMPETITIVE_DATA.shareTheLoveRemoved.slice();
+export const SHARE_THE_LOVE_KEPT = COMPETITIVE_DATA.shareTheLoveKept;
+const SHARE_THE_LOVE_REMOVED_BARE = new Set(SHARE_THE_LOVE_REMOVED.map((id) => bareId(id)));
+
+export const MODERN_RANKED_BASE_TEMPLATE_IDS = COMPETITIVE_DATA.rankedTemplateIds.slice();
+export const FNCS_CHAMPION_TEMPLATE_IDS = COMPETITIVE_DATA.fncsChampionTemplateIds.slice();
+export const BATTLE_PASS_PERMANENT_LOCK_IDS = Object.keys(
+  COMPETITIVE_DATA.battlePassPermanentLocks,
+);
+export const BATTLE_PASS_PERMANENT_LOCK_TEMPLATE_IDS = (
+  COMPETITIVE_DATA.battlePassPermanentLockTemplateIds || BATTLE_PASS_PERMANENT_LOCK_IDS
+).slice();
+export const FORCED_COMPETITIVE_TEMPLATE_IDS = Array.from(
+  new Set([
+    ...MODERN_RANKED_BASE_TEMPLATE_IDS,
+    ...KEPT_ARENA_WRAP_TEMPLATE_IDS,
+    SHARE_THE_LOVE_KEPT,
+    ...FNCS_CHAMPION_TEMPLATE_IDS,
+    ...BATTLE_PASS_PERMANENT_LOCK_TEMPLATE_IDS,
+  ]),
+);
+
+export const MODERN_RANKED_VARIANTS: Record<string, LockedVariant[]> = {};
+for (const [bare, list] of Object.entries(COMPETITIVE_DATA.rankedVariants)) {
+  MODERN_RANKED_VARIANTS[bare.toLowerCase()] = list.map(cloneVariant);
+}
+
+export const BATTLE_PASS_PERMANENT_LOCKS: Record<string, LockedVariant[]> = {};
+for (const [bare, list] of Object.entries(COMPETITIVE_DATA.battlePassPermanentLocks)) {
+  BATTLE_PASS_PERMANENT_LOCKS[bare.toLowerCase()] = list.map(cloneVariant);
+}
 
 const REMOVED_BARE_IDS = new Set([
   'emoji_s12_ego', // Ghost faction emote (C2S2)
@@ -24,6 +75,10 @@ const REMOVED_BARE_IDS = new Set([
 function bareId(templateId: string): string {
   const raw = String(templateId || '').trim();
   return (raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw).trim().toLowerCase();
+}
+
+function cloneVariant(v: CompetitiveVariantDef | LockedVariant): LockedVariant {
+  return { channel: v.channel, active: v.active, owned: [...v.owned] };
 }
 
 function lock(channel: string, active: string, owned?: string[]): LockedVariant {
@@ -92,18 +147,6 @@ for (const id of ['glider_id_197_henchmanmale', 'glider_id_200_photographerfemal
   SHADOW_LOCKED[id] = [lock('Particle', 'Particle3')]; // Shadow
 }
 
-const RANKED_LOCKED: Record<string, LockedVariant[]> = {
-  character_rankedphantom: [lock('Material', 'Mat4')],
-  backpack_rankedphantom: [lock('Material', 'Mat4')],
-  pickaxe_rankedphantom: [lock('Particle', 'Particle4')],
-  character_rankedshade: [lock('Material', 'Mat3')], // LCP Exo
-  backpack_rankedshade: [lock('Particle', 'Particle3')],
-  pickaxe_rankedshade: [lock('Particle', 'Particle3')],
-  umbrella_rankedaurum: [lock('Particle', 'Particle8')],
-  umbrella_rankedfaction: [lock('Particle', 'Particle8')],
-  umbrella_rankedpantheon: [lock('Particle', 'Particle8')],
-};
-
 const LOCKED_VARIANTS: Record<string, LockedVariant[]> = {
   cid_695_athena_commando_f_desertopscamo: MAYA_VARIANTS,
   umbrella_buildabrella: BRELLA_VARIANTS,
@@ -117,13 +160,22 @@ const LOCKED_VARIANTS: Record<string, LockedVariant[]> = {
       owned: ['Stage1', 'Stage2', 'Stage4', 'Stage5', 'Stage6', 'Stage7'],
     },
   ],
-  ...RANKED_LOCKED,
+  // Modern cumulative Ranked rewards and permanent Chapter 2/3 Battle Pass styles.
+  ...MODERN_RANKED_VARIANTS,
+  ...BATTLE_PASS_PERMANENT_LOCKS,
 };
+
+export function isModernRankedBaseTemplate(templateId: string): boolean {
+  const bare = bareId(templateId);
+  return MODERN_RANKED_BASE_TEMPLATE_IDS.some((id) => bareId(id) === bare);
+}
 
 export function isExclusivityRemovedTemplate(templateId: string): boolean {
   const bare = bareId(templateId);
   if (!bare) return false;
   if (REMOVED_BARE_IDS.has(bare)) return true;
+  if (SHARE_THE_LOVE_REMOVED_BARE.has(bare)) return true;
+  if (/^spid_08[5-8]_sharethelove/i.test(bare)) return true;
   if (/^wrap_(?:\d+_)?comp/i.test(bare) && !KEPT_ARENA_WRAPS.has(bare)) return true;
   if (/^influencerbanner\d+$/.test(bare)) return !KEPT_STW_BANNERS.has(bare);
   return false;
@@ -138,7 +190,7 @@ export function getExclusivityLockedVariants(templateId: string): LockedVariant[
   const bare = bareId(templateId);
   if (!bare) return null;
   const direct = LOCKED_VARIANTS[bare];
-  if (direct) return direct.map((v) => ({ ...v, owned: [...v.owned] }));
+  if (direct) return direct.map(cloneVariant);
   if (bare.includes('ranked')) return [];
   return null;
 }
@@ -149,4 +201,10 @@ export function applyExclusivityToVariants(
 ): LockedVariant[] {
   const locked = getExclusivityLockedVariants(templateId);
   return locked ? locked : variants;
+}
+
+export function getBattlePassPermanentLock(templateId: string): LockedVariant[] | null {
+  const bare = bareId(templateId);
+  const found = BATTLE_PASS_PERMANENT_LOCKS[bare];
+  return found ? found.map(cloneVariant) : null;
 }

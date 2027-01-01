@@ -478,6 +478,13 @@ pub fn build_default_vault(
                         "crown_wins": 0,
                         "ranked_rank": "Unreal #1",
                         "ranked_tier": "Unreal #1",
+                        "peak_ranked_rank": "Unreal #1",
+                        "ranked_placement": 1,
+                        "arena_hype": 10000,
+                        "peak_arena_hype": 10000,
+                        "arena_division": 10,
+                        "arena_division_label": "Champion League Division III",
+                        "arena_rank": "Champion League Division III",
                         "favorite_character": default_char,
                         "favorite_backpack": "",
                         "favorite_pickaxe": "AthenaPickaxe:DefaultPickaxe",
@@ -675,7 +682,7 @@ pub fn build_default_vault(
         },
     );
 
-    AccountVault {
+    let mut vault = AccountVault {
         account_id: account_id.to_string(),
         display_name: display_name.to_string(),
         progression_mode: mode,
@@ -724,5 +731,12 @@ pub fn build_default_vault(
         lobby: crate::lobby::default_lobby_state(mode),
         created_at: now,
         updated_at: now,
+    };
+    let attrs_value = crate::competitive::competitive_attributes(&vault);
+    for pid in ["athena", "common_core"] {
+        if let Some(profile) = vault.profiles.get_mut(pid) {
+            crate::competitive::apply_profile_attributes_value(profile, &attrs_value);
+        }
     }
+    vault
 }

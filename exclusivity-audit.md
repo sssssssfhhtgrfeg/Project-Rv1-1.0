@@ -1,278 +1,166 @@
 # Exclusivity Audit
-
-Generated: 2027-01-01T08:15:33.825459Z
-
-- Athena items kept: **22109**
-- Athena items removed: **31**
-- Raika account items kept: **22108**
-- Unique removed template IDs: **31**
-- Items with locked variants: **41**
-
-Full machine-readable audit with every kept template ID, every removed item and every variant change: `ProjectR_Data/exclusivity-audit.json`.
+Generated: 2027-01-01T14:43:09.261038Z
+- Athena items kept: **22107**
+- Athena items removed: **35**
+- Locked/cumulative variant items: **47**
+## Competitive max-rank state
+- Modern Ranked: **Unreal #1** (placement **1**) across all six modes (Battle Royale, Zero Build, Reload, OG, Rocket Racing, Ballistic), seasons 24-44 (21 seasons).
+- Legacy Arena: **Champion League Division III** (Division 10), **10000 Hype**, seasons 8-23 (16 seasons).
+- Ranked base rewards present: **59 / 59**.
+- FNCS top-placement champion rewards present: **61 / 61**.
+- Permanent Battle Pass locks with full variant arrays: `BID_774_AlienTrooper`, `CID_A_110_Athena_Commando_M_AlienTrooper`, `CID_A_201_Athena_Commando_M_TeriyakiFishToon`, `CID_A_429_Athena_Commando_M_Collectable`, `Glider_ID_369_CollectableMale`, `Pickaxe_ID_768_CyberArmorFemale`.
 
 ## Removed items
-
 ### Ghost / Team Foundation emotes
-- `AthenaEmoji:Emoji_S12_Ego` — C2S2 Ghost emote
-- `AthenaEmoji:Emoticon_Rivalry2` — Showdown Team Foundation emote
+- `AthenaEmoji:Emoji_S12_Ego`
+- `AthenaEmoji:Emoticon_Rivalry2`
 
 ### Arena wraps removed (kept only Comp20C, Comp21F, Comp22F, Comp23F)
-- `AthenaItemWrap:Wrap_480_Comp20` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_488_Comp20B` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_490_Comp20D` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_491_Comp20E` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_492_Comp20F` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_516_Comp21A` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_517_Comp21B` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_518_Comp21C` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_519_Comp21D` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_520_Comp21E` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp22A` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp22B` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp22C` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp22D` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp22E` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp23A` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp23B` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp23C` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp23D` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp23E` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp24` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp25` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp26` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp28` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp29` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp30` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp31` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp32` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
-- `AthenaItemWrap:Wrap_Comp33` — Non-Champion-III Arena wrap; kept only Comp20C, Comp21F, Comp22F, Comp23F
+- `AthenaItemWrap:Wrap_480_Comp20`
+- `AthenaItemWrap:Wrap_488_Comp20B`
+- `AthenaItemWrap:Wrap_490_Comp20D`
+- `AthenaItemWrap:Wrap_491_Comp20E`
+- `AthenaItemWrap:Wrap_492_Comp20F`
+- `AthenaItemWrap:Wrap_516_Comp21A`
+- `AthenaItemWrap:Wrap_517_Comp21B`
+- `AthenaItemWrap:Wrap_518_Comp21C`
+- `AthenaItemWrap:Wrap_519_Comp21D`
+- `AthenaItemWrap:Wrap_520_Comp21E`
+- `AthenaItemWrap:Wrap_Comp22A`
+- `AthenaItemWrap:Wrap_Comp22B`
+- `AthenaItemWrap:Wrap_Comp22C`
+- `AthenaItemWrap:Wrap_Comp22D`
+- `AthenaItemWrap:Wrap_Comp22E`
+- `AthenaItemWrap:Wrap_Comp23A`
+- `AthenaItemWrap:Wrap_Comp23B`
+- `AthenaItemWrap:Wrap_Comp23C`
+- `AthenaItemWrap:Wrap_Comp23D`
+- `AthenaItemWrap:Wrap_Comp23E`
+- `AthenaItemWrap:Wrap_Comp24`
+- `AthenaItemWrap:Wrap_Comp25`
+- `AthenaItemWrap:Wrap_Comp26`
+- `AthenaItemWrap:Wrap_Comp28`
+- `AthenaItemWrap:Wrap_Comp29`
+- `AthenaItemWrap:Wrap_Comp30`
+- `AthenaItemWrap:Wrap_Comp31`
+- `AthenaItemWrap:Wrap_Comp32`
+- `AthenaItemWrap:Wrap_Comp33`
+
+### Share the Love lower division sprays removed (kept SPID_089_ShareTheLove_E)
+- `AthenaSpray:SPID_085_ShareTheLove_A` - Lower Share the Love division spray; only SPID_089_ShareTheLove_E (Champion Division Finals / Legendary) is kept
+- `AthenaSpray:SPID_086_ShareTheLove_B` - Lower Share the Love division spray; only SPID_089_ShareTheLove_E (Champion Division Finals / Legendary) is kept
+- `AthenaSpray:SPID_087_ShareTheLove_C` - Lower Share the Love division spray; only SPID_089_ShareTheLove_E (Champion Division Finals / Legendary) is kept
+- `AthenaSpray:SPID_088_ShareTheLove_D` - Lower Share the Love division spray; only SPID_089_ShareTheLove_E (Champion Division Finals / Legendary) is kept
 
 ### Search for Survivors creator banners removed (kept Unreal Engine and Robo Ready)
 
 ## Kept special items
-
-### arenaWraps
+### Arena Champion III wraps
 - `AthenaItemWrap:Wrap_489_Comp20C`
 - `AthenaItemWrap:Wrap_521_Comp21F`
 - `AthenaItemWrap:Wrap_Comp22F`
 - `AthenaItemWrap:Wrap_Comp23F`
 
-### searchForSurvivorsBanners
+### Share the Love Champion Division Finals spray
+- `AthenaSpray:SPID_089_ShareTheLove_E`
+
+### Share for Survivors banners
 - `BannerToken:InfluencerBanner38`
 - `BannerToken:OtherBanner59`
 
-### maya
-- `AthenaCharacter:CID_695_Athena_Commando_F_DesertOpsCamo`
+### Permanent Battle Pass style locks
+- `AthenaBackpack:BID_774_AlienTrooper`
+- `AthenaCharacter:CID_A_110_Athena_Commando_M_AlienTrooper`
+- `AthenaCharacter:CID_A_201_Athena_Commando_M_TeriyakiFishToon`
+- `AthenaCharacter:CID_A_429_Athena_Commando_M_Collectable`
+- `AthenaGlider:Glider_ID_369_CollectableMale`
+- `AthenaPickaxe:Pickaxe_ID_768_CyberArmorFemale`
 
-### buildABrella
-- `AthenaGlider:Umbrella_BuildABrella`
+### Cumulative Ranked variants (full Bronze -> Unreal / peak owned)
+- `backpack_rankedphantom`: Material=Mat4 (4 styles)
+- `backpack_rankedshade`: Particle=Particle3 (4 styles)
+- `character_rankedbayonet`: Parts=Stage1 (2 styles)
+- `character_rankedolympus`: Parts=Stage1 (2 styles)
+- `character_rankedphantom`: Material=Mat4 (4 styles)
+- `character_rankedscythe`: Parts=Stage1 (2 styles)
+- `character_rankedshade`: Material=Mat3 (4 styles)
+- `character_rankedspeeder`: Parts=Stage1 (2 styles)
+- `character_rankedtrooper`: Material=Mat0 (2 styles)
+- `character_rankedtroopernoble`: Material=Mat0 (2 styles)
+- `pickaxe_rankedbayonet`: Material=Stage1 (2 styles)
+- `pickaxe_rankedphantom`: Particle=Particle4 (4 styles)
+- `pickaxe_rankedscythe`: Material=Stage1 (2 styles)
+- `pickaxe_rankedshade`: Particle=Particle3 (4 styles)
+- `pickaxe_rankedstill`: Material=Stage1 (2 styles)
+- `pickaxe_rankedtandem`: Particle=Particle1 (2 styles)
+- `pickaxe_rankedtandem_reload`: Particle=Particle1 (2 styles)
+- `umbrella_rankedaurum`: Particle=Particle8 (8 styles)
+- `umbrella_rankedfaction`: Particle=Particle8 (8 styles)
+- `umbrella_rankedpantheon`: Particle=Particle8 (8 styles)
+- `umbrella_rankedtandem`: Particle=Particle1 (3 styles)
+- `umbrella_rankedtandem_reload`: Particle=Particle1 (2 styles)
 
-### c2s2ShadowOnly
-- `AthenaCharacter:CID_692_ATHENA_COMMANDO_M_HENCHMANTOUGH`
-- `AthenaCharacter:CID_691_ATHENA_COMMANDO_F_TNTINA`
-- `AthenaCharacter:CID_693_ATHENA_COMMANDO_M_BUFFCAT`
-- `AthenaCharacter:CID_690_ATHENA_COMMANDO_F_PHOTOGRAPHER`
-- `AthenaCharacter:CID_694_ATHENA_COMMANDO_M_CATBURGLAR`
-- `AthenaBackpack:BID_478_HENCHMANTOUGH`
-- `AthenaBackpack:BID_437_TNTINA`
-- `AthenaBackpack:BID_477_BUFFCAT`
-- `AthenaBackpack:BID_473_PHOTOGRAPHER`
-- `AthenaBackpack:BID_479_CATBURGLAR`
-- `AthenaPickaxe:Pickaxe_ID_336_TNTinaFemale`
-- `AthenaPickaxe:Pickaxe_ID_364_PhotographerFemale1H`
-- `AthenaGlider:Glider_ID_197_HenchmanMale`
-- `AthenaGlider:Glider_ID_200_PhotographerFemale`
-- `AthenaGlider:Glider_ID_201_TNTinaFemale`
+### FNCS top-placement Champion rewards
+- `AthenaBackpack:BID_713_FNCS21`
+- `AthenaBackpack:BID_967_FNCSBlue`
+- `AthenaBackpack:BID_997_FNCS20Female`
+- `AthenaBackpack:BID_A_041_FNCS21Female`
+- `AthenaBackpack:Backpack_FNCS_S30`
+- `AthenaBackpack:Backpack_FNCS_S38`
+- `AthenaBackpack:Backpack_HeadHunterStarFNCS`
+- `AthenaBackpack:Backpack_RainFNCS`
+- `AthenaCharacter:CID_A_365_Athena_Commando_F_FNCS_Blue`
+- `AthenaCharacter:CID_A_410_Athena_Commando_M_MaskedDancer_FNCS`
+- `AthenaCharacter:Character_BandageNinjaFNCS`
+- `AthenaCharacter:Character_BestDressedFNCS`
+- `AthenaCharacter:Character_CyberFNCS`
+- `AthenaCharacter:Character_GarbageFNCS`
+- `AthenaCharacter:Character_GreenJacketFNCS`
+- `AthenaCharacter:Character_HitmanFNCS`
+- `AthenaCharacter:Character_InfernoFNCS`
+- `AthenaCharacter:Character_JonesyOrangeFNCS`
+- `AthenaCharacter:Character_MallardVantageFNCS`
+- `AthenaCharacter:Character_MollyFNCS`
+- `AthenaCharacter:Character_MoralKoreFNCS`
+- `AthenaCharacter:Character_OceanPearlFNCS`
+- `AthenaCharacter:Character_PunkDevilSummerFNCS`
+- `AthenaCharacter:Character_ReconExpert_FNCS`
+- `AthenaCharacter:Character_RowdyDevilFNCS`
+- `AthenaCharacter:Character_TreasureHunterFashionsFNCS`
+- `AthenaCharacter:Character_WaywardRebelFNCS`
+- `AthenaCharacter:Character_WickedMindFNCS`
+- `AthenaDance:EID_TrophyCelebrationFNCS`
+- `AthenaEmoji:Emoji_S12_FNCS`
+- `AthenaEmoji:Emoji_S16_FNCS`
+- `AthenaGlider:Glider_Shark_FNCS`
+- `AthenaItemWrap:Wrap_CyberFNCS`
+- `AthenaItemWrap:Wrap_LiftingRaysFNCS`
+- `AthenaItemWrap:Wrap_OceanPearlFNCS`
+- `AthenaItemWrap:Wrap_PunkDevilSummerFNCS`
+- `AthenaItemWrap:Wrap_WickedMindFNCS`
+- `AthenaLoadingScreen:LSID_257_FNCS_CuddleTeam`
+- `AthenaLoadingScreen:LoadingScreen_FNCSDrops26`
+- `AthenaLoadingScreen:LoadingScreen_FNCSPunkDevil`
+- `AthenaMusicPack:MusicPack_218_FNCSGlobal`
+- `AthenaPickaxe:Pickaxe_Angel_FNCS`
+- `AthenaPickaxe:Pickaxe_BariumFNCS`
+- `AthenaPickaxe:Pickaxe_BestDressedFNCS`
+- `AthenaPickaxe:Pickaxe_FNCSChampion`
+- `AthenaPickaxe:Pickaxe_FNCS_S32`
+- `AthenaPickaxe:Pickaxe_FriedFNCS`
+- `AthenaPickaxe:Pickaxe_HappyFNCS`
+- `AthenaPickaxe:Pickaxe_ID_376_FNCS`
+- `AthenaPickaxe:Pickaxe_ID_804_FNCSS20Male`
+- `AthenaPickaxe:Pickaxe_OceanPearlFNCS`
+- `AthenaPickaxe:Pickaxe_SpyMale_FNCS_22`
+- `AthenaSpray:SPID_179_S11_FNCS`
+- `AthenaSpray:SPID_260_S16_FNCS`
+- `AthenaSpray:SPID_432_FNCSDrops`
+- `AthenaSpray:Spray_FNCSAxeOfChamps`
+- `AthenaSpray:Spray_FNCSBladeOfChamps`
+- `AthenaSpray:Spray_FNCSChampionsRoad`
+- `AthenaSpray:Spray_FNCSWaywardRebel2`
+- `AthenaSpray:Spray_S24_FNCSDrops`
+- `CosmeticShoes:Shoes_GluedFabricFNCS`
 
-### showdownTeamIceKing
-- `AthenaCharacter:Character_BriskReign`
-- `AthenaEmoji:Emoticon_Rivalry`
-
-### showdownKeptWithoutFrostReady
-- `AthenaCharacter:Character_FoundKelp_Bolt`
-
-## Locked / kept variants
-
-### `backpack_rankedphantom`
-- `Material`: active `Mat4`, owned `Mat4`
-
-### `backpack_rankedshade`
-- `Particle`: active `Particle3`, owned `Particle3`
-
-### `bid_437_tntina`
-- `Progressive`: active `Stage3`, owned `Stage3`
-
-### `bid_473_photographer`
-- `Progressive`: active `Stage3`, owned `Stage3`
-
-### `bid_477_buffcat`
-- `Progressive`: active `Stage3`, owned `Stage3`
-
-### `bid_478_henchmantough`
-- `Progressive`: active `Stage3`, owned `Stage3`
-
-### `bid_479_catburglar`
-- `Progressive`: active `Stage3`, owned `Stage3`
-
-### `character_briskreign`
-- `Progressive`: active `Stage4`, owned `Stage4`
-
-### `character_foundkelp_bolt`
-- `Progressive`: active `Stage1`, owned `Stage1, Stage2, Stage4, Stage5, Stage6, Stage7`
-
-### `character_rankedbayonet`
-- No edit styles kept (default style only).
-
-### `character_rankedolympus`
-- No edit styles kept (default style only).
-
-### `character_rankedphantom`
-- `Material`: active `Mat4`, owned `Mat4`
-
-### `character_rankedscythe`
-- No edit styles kept (default style only).
-
-### `character_rankedshade`
-- `Material`: active `Mat3`, owned `Mat3`
-
-### `character_rankedspeeder`
-- No edit styles kept (default style only).
-
-### `character_rankedtrooper`
-- No edit styles kept (default style only).
-
-### `character_rankedtroopernoble`
-- No edit styles kept (default style only).
-
-### `cid_690_athena_commando_f_photographer`
-- `Progressive`: active `Stage3`, owned `Stage3`
-
-### `cid_691_athena_commando_f_tntina`
-- `Progressive`: active `Stage3`, owned `Stage3`
-
-### `cid_692_athena_commando_m_henchmantough`
-- `Progressive`: active `Stage3`, owned `Stage3`
-
-### `cid_693_athena_commando_m_buffcat`
-- `Progressive`: active `Stage3`, owned `Stage3`
-
-### `cid_694_athena_commando_m_catburglar`
-- `Progressive`: active `Stage3`, owned `Stage3`
-
-### `cid_695_athena_commando_f_desertopscamo`
-- `Hair`: active `Color.016`, owned `Color.016`
-- `Emissive`: active `Emissive3`, owned `Emissive3`
-- `ClothingColor`: active `Color.005`, owned `Color.005`
-- `Pattern`: active `Color.002`, owned `Color.002`
-- `Material`: active `Mat24`, owned `Mat24`
-- `Particle`: active `Particle1`, owned `Particle1`
-- `Parts`: active `Stage11`, owned `Stage11`
-- `JerseyColor`: active `Mat16`, owned `Mat16`
-- `Mesh`: active `Color.010`, owned `Color.010`
-- `Progressive`: active `Stage5`, owned `Stage5`
-- `RichColor`: active `RichColor.0000000000000000000000003F800000`, owned `RichColor.0000000000000000000000003F800000`
-
-### `glider_id_197_henchmanmale`
-- `Particle`: active `Particle3`, owned `Particle3`
-
-### `glider_id_200_photographerfemale`
-- `Particle`: active `Particle3`, owned `Particle3`
-
-### `glider_id_201_tntinafemale`
-- `Particle`: active `Particle3`, owned `Particle3`
-
-### `pickaxe_id_336_tntinafemale`
-- `Mesh`: active `Stage3`, owned `Stage3`
-
-### `pickaxe_id_364_photographerfemale1h`
-- `Particle`: active `Particle3`, owned `Particle3`
-
-### `pickaxe_rankedbayonet`
-- No edit styles kept (default style only).
-
-### `pickaxe_rankedphantom`
-- `Particle`: active `Particle4`, owned `Particle4`
-
-### `pickaxe_rankedscythe`
-- No edit styles kept (default style only).
-
-### `pickaxe_rankedshade`
-- `Particle`: active `Particle3`, owned `Particle3`
-
-### `pickaxe_rankedstill`
-- No edit styles kept (default style only).
-
-### `pickaxe_rankedtandem`
-- No edit styles kept (default style only).
-
-### `pickaxe_rankedtandem_reload`
-- No edit styles kept (default style only).
-
-### `umbrella_buildabrella`
-- `Mesh`: active `Stage9`, owned `Stage9`
-- `Progressive`: active `Stage17`, owned `Stage17`
-- `Parts`: active `Mat8`, owned `Mat8`
-- `Material`: active `Mat19`, owned `Mat19`
-- `RichColor`: active `RichColor.0000000000000000000000003F800000`, owned `RichColor.0000000000000000000000003F800000`
-- `RichColor2`: active `RichColor.0000000000000000000000003F800000`, owned `RichColor.0000000000000000000000003F800000`
-- `RichColor3`: active `RichColor.0000000000000000000000003F800000`, owned `RichColor.0000000000000000000000003F800000`
-- `RichColor4`: active `RichColor.0000000000000000000000003F800000`, owned `RichColor.0000000000000000000000003F800000`
-- `RichColor5`: active `RichColor.0000000000000000000000003F800000`, owned `RichColor.0000000000000000000000003F800000`
-- `RichColor6`: active `RichColor.0000000000000000000000003F800000`, owned `RichColor.0000000000000000000000003F800000`
-
-### `umbrella_rankedaurum`
-- `Particle`: active `Particle8`, owned `Particle8`
-
-### `umbrella_rankedfaction`
-- `Particle`: active `Particle8`, owned `Particle8`
-
-### `umbrella_rankedpantheon`
-- `Particle`: active `Particle8`, owned `Particle8`
-
-### `umbrella_rankedtandem`
-- No edit styles kept (default style only).
-
-### `umbrella_rankedtandem_reload`
-- No edit styles kept (default style only).
-
-## Removed variant options (diff from previous profile)
-- `AthenaBackpack:BID_437_TNTina` · `Progressive`: removed `Stage1, Stage2, Stage4, Stage5, Stage6, Stage7` · kept `Stage3`
-- `AthenaBackpack:BID_473_Photographer` · `Progressive`: removed `Stage1, Stage2, Stage4` · kept `Stage3`
-- `AthenaBackpack:BID_477_BuffCat` · `Progressive`: removed `Stage1, Stage2, Stage4` · kept `Stage3`
-- `AthenaBackpack:BID_478_HenchmanTough` · `Progressive`: removed `Stage1, Stage2, Stage4` · kept `Stage3`
-- `AthenaBackpack:BID_479_CatBurglar` · `Progressive`: removed `Stage1, Stage2, Stage4` · kept `Stage3`
-- `AthenaBackpack:Backpack_RankedPhantom` · `Progressive`: removed `Stage1, Stage2, Stage3, Stage4` · channel removed
-- `AthenaBackpack:Backpack_RankedShade` · `Progressive`: removed `Stage1, Stage2, Stage3, Stage4` · channel removed
-- `AthenaCharacter:CID_690_Athena_Commando_F_Photographer` · `Progressive`: removed `Progressive.Stage4` · kept `Stage3`
-- `AthenaCharacter:CID_691_Athena_Commando_F_TNTina` · `Progressive`: removed `Progressive.Stage4` · kept `Stage3`
-- `AthenaCharacter:CID_692_Athena_Commando_M_HenchmanTough` · `Progressive`: removed `Progressive.Stage4` · kept `Stage3`
-- `AthenaCharacter:CID_693_Athena_Commando_M_BuffCat` · `Progressive`: removed `Progressive.Stage4` · kept `Stage3`
-- `AthenaCharacter:CID_694_Athena_Commando_M_CatBurglar` · `Progressive`: removed `Progressive.Stage4` · kept `Stage3`
-- `AthenaCharacter:CID_695_Athena_Commando_F_DesertOpsCamo` · `Progressive`: removed `Stage1, Stage2, Stage3, Stage4, Stage6, Stage7, Stage8, Stage9, Stage10, Stage11, Stage12, Stage13, Stage14, Stage15, Stage16, Stage17, Stage18, Stage19, Stage20, Stage21, Stage22, Stage23, Stage24` · kept `Stage5`
-- `AthenaCharacter:Character_BriskReign` · `Progressive`: removed `Stage1, Stage2, Stage3, Stage5, Stage6, Stage7, Stage8, Stage9, Stage10` · kept `Stage4`
-- `AthenaCharacter:Character_FoundKelp_Bolt` · `Progressive`: removed `Stage3, Stage8, Stage9, Stage10, Stage11, Stage12, Stage13, Stage14, Stage15` · kept `Stage1, Stage2, Stage4, Stage5, Stage6, Stage7`
-- `AthenaCharacter:Character_RankedBayonet` · `Progressive`: removed `Stage1, Stage2` · channel removed
-- `AthenaCharacter:Character_RankedOlympus` · `Progressive`: removed `Stage1, Stage2` · channel removed
-- `AthenaCharacter:Character_RankedPhantom` · `Progressive`: removed `Stage1, Stage2, Stage3, Stage4` · channel removed
-- `AthenaCharacter:Character_RankedScythe` · `Progressive`: removed `Stage1, Stage2` · channel removed
-- `AthenaCharacter:Character_RankedShade` · `Progressive`: removed `Stage1, Stage2, Stage3, Stage4` · channel removed
-- `AthenaCharacter:Character_RankedSpeeder` · `Progressive`: removed `Stage1, Stage2` · channel removed
-- `AthenaCharacter:Character_RankedTrooper` · `Progressive`: removed `Stage1, Stage2` · channel removed
-- `AthenaCharacter:Character_RankedTrooperNoble` · `Progressive`: removed `Stage1, Stage2` · channel removed
-- `AthenaGlider:Glider_ID_197_HenchmanMale` · `Progressive`: removed `Stage1, Stage2, Stage3` · channel removed
-- `AthenaGlider:Glider_ID_200_PhotographerFemale` · `Progressive`: removed `Stage1, Stage2, Stage3` · channel removed
-- `AthenaGlider:Glider_ID_201_TNTinaFemale` · `Progressive`: removed `Stage1, Stage2, Stage3` · channel removed
-- `AthenaGlider:Umbrella_RankedAurum` · `Progressive`: removed `Stage1, Stage2, Stage3, Stage4, Stage5, Stage6, Stage7, Stage8` · channel removed
-- `AthenaGlider:Umbrella_RankedFaction` · `Progressive`: removed `Stage1, Stage2, Stage3, Stage4, Stage5, Stage6, Stage7, Stage8` · channel removed
-- `AthenaGlider:Umbrella_RankedPantheon` · `Progressive`: removed `Stage1, Stage2, Stage3, Stage4, Stage5, Stage6, Stage7, Stage8` · channel removed
-- `AthenaGlider:Umbrella_RankedTandem` · `Progressive`: removed `Stage1, Stage2, Stage3` · channel removed
-- `AthenaGlider:Umbrella_RankedTandem_Reload` · `Progressive`: removed `Stage1, Stage2` · channel removed
-- `AthenaPickaxe:Pickaxe_ID_336_TNTinaFemale` · `Progressive`: removed `Stage1, Stage2, Stage3, Stage4, Stage5, Stage6` · channel removed
-- `AthenaPickaxe:Pickaxe_ID_364_PhotographerFemale1H` · `Progressive`: removed `Stage1, Stage2, Stage3` · channel removed
-- `AthenaPickaxe:Pickaxe_RankedBayonet` · `Progressive`: removed `Stage1, Stage2` · channel removed
-- `AthenaPickaxe:Pickaxe_RankedPhantom` · `Progressive`: removed `Stage1, Stage2, Stage3, Stage4` · channel removed
-- `AthenaPickaxe:Pickaxe_RankedScythe` · `Progressive`: removed `Stage1, Stage2` · channel removed
-- `AthenaPickaxe:Pickaxe_RankedShade` · `Progressive`: removed `Stage1, Stage2, Stage3, Stage4` · channel removed
-- `AthenaPickaxe:Pickaxe_RankedStill` · `Progressive`: removed `Stage1, Stage2` · channel removed
-- `AthenaPickaxe:Pickaxe_RankedTandem` · `Progressive`: removed `Stage1, Stage2` · channel removed
-- `AthenaPickaxe:Pickaxe_RankedTandem_Reload` · `Progressive`: removed `Stage1, Stage2` · channel removed
+Full machine-readable audit: `ProjectR_Data/exclusivity-audit.json`.

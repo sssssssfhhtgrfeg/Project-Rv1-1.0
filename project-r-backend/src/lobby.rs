@@ -349,6 +349,7 @@ pub fn default_lobby_state(mode: ProgressionMode) -> LobbyState {
         lego: default_legos(),
         festival: default_festival(),
         arena: default_arena_settings(),
+        competitive: crate::competitive::default_state(1),
     }
 }
 
@@ -416,6 +417,7 @@ pub fn ensure_lobby_state(vault: &mut AccountVault) {
             }
         }
     }
+    crate::competitive::ensure_competitive_state(vault);
 }
 
 fn add_pass_xp(pass: &mut LobbyPassState, max_level: u32, amount: u64) -> u32 {
@@ -1103,9 +1105,18 @@ pub fn compete_payload(vault: &AccountVault, account_id: &str) -> Value {
             })
         })
         .collect();
+    let ranked = crate::competitive::resolve_rank(vault);
+    let placement = crate::competitive::resolve_placement(vault);
     json!({
         "ok": true,
         "accountId": account_id,
+        "rankedDivision": ranked,
+        "rankedRank": ranked,
+        "rankedPlacement": placement,
+        "rankedModes": crate::competitive::ranked_modes_payload(vault)["modes"],
+        "arenaHype": crate::competitive::LEGACY_ARENA_HYPE,
+        "arenaDivisionLabel": crate::competitive::LEGACY_ARENA_DIVISION_LABEL,
+        "ranked": crate::competitive::competitive_payload(vault, account_id),
         "events": events,
         "totalPoints": vault.lobby.compete_scores.iter().map(|s| s.points).sum::<u32>(),
     })
@@ -1184,11 +1195,9 @@ pub fn career_payload(vault: &AccountVault, account_id: &str) -> Value {
     let eliminations = get_u64(&["eliminations"], 0);
     let matches = get_u64(&["matches_played", "matchesPlayed"], 0);
     let crowns = get_u64(&["crown_wins"], 0).max(u64::from(vault.portal_sync.victory_crowns));
-    let ranked = attrs
-        .and_then(|a| a.get("ranked_rank"))
-        .and_then(|v| v.as_str())
-        .map(str::to_string)
-        .unwrap_or_else(|| vault.portal_sync.ranked_rank.clone());
+    let ranked = crate::competitive::resolve_rank(vault);
+    let placement = crate::competitive::resolve_placement(vault);
+    let ranked_modes = crate::competitive::ranked_modes_payload(vault);
     let kd = if matches > 0 {
         (eliminations as f64) / (matches as f64)
     } else {
@@ -1211,6 +1220,25 @@ pub fn career_payload(vault: &AccountVault, account_id: &str) -> Value {
         "kdRatio": (kd * 100.0).round() / 100.0,
         "winRatePercent": (win_rate * 10.0).round() / 10.0,
         "rankedDivision": ranked,
+        "rankedRank": ranked,
+        "rankedTier": ranked,
+        "peakRankedRank": ranked,
+        "rankedPlacement": placement,
+        "rankedModes": ranked_modes["modes"],
+        "rankedSeasons": crate::competitive::competitive_payload(vault, account_id)["seasons"]["ranked"],
+        "arenaHype": crate::competitive::LEGACY_ARENA_HYPE,
+        "peakArenaHype": crate::competitive::LEGACY_ARENA_HYPE,
+        "arenaDivision": crate::competitive::LEGACY_ARENA_DIVISION,
+        "arenaDivisionLabel": crate::competitive::LEGACY_ARENA_DIVISION_LABEL,
+        "arenaRank": crate::competitive::LEGACY_ARENA_DIVISION_LABEL,
+        "legacyArena": {
+            "season": crate::competitive::LEGACY_ARENA_LAST_SEASON,
+            "division": crate::competitive::LEGACY_ARENA_DIVISION,
+            "divisionLabel": crate::competitive::LEGACY_ARENA_DIVISION_LABEL,
+            "hype": crate::competitive::LEGACY_ARENA_HYPE,
+            "championIII": true,
+            "seasons": crate::competitive::competitive_payload(vault, account_id)["legacyArena"]["seasons"],
+        },
         "crownWins": crowns,
         "infinite": {
             "isInfinite": vault.infinite_royale.is_infinite,
@@ -1235,9 +1263,19 @@ pub fn statsv2_payload(vault: &AccountVault, account_id: &str) -> Value {
             "kdRatio": career["kdRatio"],
             "winRatePercent": career["winRatePercent"],
             "rankedDivision": career["rankedDivision"],
+            "rankedRank": career["rankedRank"],
+            "rankedPlacement": career["rankedPlacement"],
+            "peakRankedRank": career["peakRankedRank"],
+            "rankedModes": career["rankedModes"],
+            "rankedSeasons": career["rankedSeasons"],
+            "arenaHype": career["arenaHype"],
+            "arenaDivision": career["arenaDivision"],
+            "arenaDivisionLabel": career["arenaDivisionLabel"],
+            "arenaRank": career["arenaRank"],
             "crownWins": career["crownWins"],
             "competePoints": career["competePoints"],
         },
+        "ranked": crate::competitive::competitive_payload(vault, account_id),
         "career": career,
     })
 }
@@ -1350,11 +1388,16 @@ pub fn leaderboards_payload(vault: &AccountVault, account_id: &str) -> Value {
         "ok": true,
         "accountId": account_id,
         "leaderboard": arcs(entries),
+        "ranked": crate::competitive::competitive_payload(vault, account_id),
         "career": {
             "lifetimeWins": career["lifetimeWins"],
             "eliminations": career["eliminations"],
             "kdRatio": career["kdRatio"],
             "rankedDivision": career["rankedDivision"],
+            "rankedPlacement": career["rankedPlacement"],
+            "arenaHype": career["arenaHype"],
+            "arenaDivision": career["arenaDivision"],
+            "arenaDivisionLabel": career["arenaDivisionLabel"],
         }
     })
 }
@@ -1811,6 +1854,9 @@ pub fn lobby_overview(vault: &AccountVault, account_id: &str) -> Value {
         ],
         "library": favorites_payload(vault, account_id),
         "arena": arena_payload(&vault.lobby.arena),
+        "competitive": crate::competitive::competitive_payload(vault, account_id),
+        "ranked": crate::competitive::competitive_payload(vault, account_id),
+        "rankedBadges": crate::competitive::ranked_modes_payload(vault)["modes"],
     })
 }
 

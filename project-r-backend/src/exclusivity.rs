@@ -53,6 +53,9 @@ pub fn is_removed(template_id: &str) -> bool {
     if matches!(bare.as_str(), "emoji_s12_ego" | "emoticon_rivalry2") {
         return true;
     }
+    if crate::competitive::is_removed_share_the_love(template_id) {
+        return true;
+    }
     let lower = template_id.trim().to_ascii_lowercase();
     if lower.starts_with("athenaitemwrap:") || lower.starts_with("athenaitemwrap") {
         if bare.contains("comp") && bare.starts_with("wrap_") && !kept_arena_wrap(&bare) {
@@ -151,21 +154,11 @@ pub fn locked_variants(template_id: &str) -> Option<Vec<VariantSelection>> {
         }]);
     }
 
-    // Ranked / Ranked Cup items: Unreal style only where it exists.
-    let ranked = match bare.as_str() {
-        "character_rankedphantom" => Some(("Material", "Mat4")),
-        "backpack_rankedphantom" => Some(("Material", "Mat4")),
-        "pickaxe_rankedphantom" => Some(("Particle", "Particle4")),
-        "character_rankedshade" => Some(("Material", "Mat3")),
-        "backpack_rankedshade" => Some(("Particle", "Particle3")),
-        "pickaxe_rankedshade" => Some(("Particle", "Particle3")),
-        "umbrella_rankedaurum" | "umbrella_rankedfaction" | "umbrella_rankedpantheon" => {
-            Some(("Particle", "Particle8"))
-        }
-        _ => None,
-    };
-    if let Some((channel, active)) = ranked {
-        return Some(vec![lock(channel, active)]);
+    // Modern cumulative Ranked styles: all tier variants owned, active = Unreal / peak.
+    // Permanent Chapter 2 & 3 Battle Pass styles (Kymera, Toona Fish, Omni Sword, Snap)
+    // keep every unlocked channel.
+    if let Some(full) = crate::competitive::locked_competitive_variants(template_id) {
+        return Some(full);
     }
     if bare.contains("ranked") {
         return Some(Vec::new());
@@ -177,57 +170,93 @@ pub fn locked_variants(template_id: &str) -> Option<Vec<VariantSelection>> {
 /// Enforce removal and style-locking rules on a vault in place. Returns true
 /// when anything changed.
 pub fn sanitize_vault(vault: &mut AccountVault) -> bool {
-    let Some(athena) = vault.profiles.get_mut("athena") else {
-        return false;
-    };
     let mut changed = false;
-    let before = athena.items.len();
-    athena.items.retain(|_, item| !is_removed(&item.template_id));
-    if athena.items.len() != before {
+    let unlock_all = vault.progression_mode == project_r_shared::ProgressionMode::UnlockAll;
+    if let Some(athena) = vault.profiles.get_mut("athena") {
+        let before = athena.items.len();
+        athena.items.retain(|_, item| !is_removed(&item.template_id));
+        if athena.items.len() != before {
+            changed = true;
+        }
+        if unlock_all && crate::competitive::ensure_competitive_items(athena) {
+            changed = true;
+        }
+        for item in athena.items.values_mut() {
+            let Some(locked) = locked_variants(&item.template_id) else {
+                continue;
+            };
+            let locked_value = json!(locked);
+            if item.attributes.get("variants") != Some(&locked_value) {
+                if let Some(obj) = item.attributes.as_object_mut() {
+                    obj.insert("variants".to_string(), locked_value);
+                    changed = true;
+                }
+            }
+        }
+    }
+    if crate::competitive::ensure_competitive_state(vault) {
         changed = true;
     }
-    for item in athena.items.values_mut() {
-        let Some(locked) = locked_variants(&item.template_id) else {
-            continue;
-        };
-        let locked_value = json!(locked);
-        if item.attributes.get("variants") != Some(&locked_value) {
-            if let Some(obj) = item.attributes.as_object_mut() {
-                obj.insert("variants".to_string(), locked_value);
+    let attrs_value = crate::competitive::competitive_attributes(vault);
+    for pid in ["athena", "common_core"] {
+        if let Some(profile) = vault.profiles.get_mut(pid) {
+            if crate::competitive::apply_profile_attributes_value(profile, &attrs_value) {
                 changed = true;
             }
         }
     }
     if changed {
-        athena.rvn += 1;
-        athena.command_revision += 1;
-        athena.updated = chrono::Utc::now();
+        if let Some(athena) = vault.profiles.get_mut("athena") {
+            athena.rvn += 1;
+            athena.command_revision += 1;
+            athena.updated = chrono::Utc::now();
+        }
     }
     changed
 }
 
-/// Sanitize an exported JSON profile object (athena response from MCP).
-pub fn sanitize_profile_value(profile: &mut serde_json::Value) {
-    let Some(items) = profile.get_mut("items").and_then(|v| v.as_object_mut()) else {
-        return;
-    };
-    items.retain(|_, item| {
-        let tid = item.get("templateId").and_then(|v| v.as_str()).unwrap_or("");
-        !is_removed(tid)
-    });
-    for item in items.values_mut() {
-        let tid = item
-            .get("templateId")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        let Some(locked) = locked_variants(&tid) else {
-            continue;
-        };
-        if let Some(attrs) = item.get_mut("attributes").and_then(|v| v.as_object_mut()) {
-            attrs.insert("variants".to_string(), json!(locked));
+/// Sanitize an exported JSON profile object (athena response from MCP / QueryProfile).
+pub fn sanitize_profile_value(profile: &mut serde_json::Value, vault: &AccountVault) {
+    if let Some(items) = profile.get_mut("items").and_then(|v| v.as_object_mut()) {
+        items.retain(|_, item| {
+            let tid = item.get("templateId").and_then(|v| v.as_str()).unwrap_or("");
+            !is_removed(tid)
+        });
+        for item in items.values_mut() {
+            let tid = item
+                .get("templateId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let Some(locked) = locked_variants(&tid) else {
+                continue;
+            };
+            if let Some(attrs) = item.get_mut("attributes").and_then(|v| v.as_object_mut()) {
+                attrs.insert("variants".to_string(), json!(locked));
+            }
+        }
+        // Ensure every max-rank Ranked / Arena / FNCS reward exists in the exported profile.
+        for tid in crate::competitive::forced_competitive_template_ids() {
+            if items.contains_key(&tid) {
+                continue;
+            }
+            let variants = locked_variants(&tid).unwrap_or_default();
+            let attributes = if variants.is_empty() {
+                json!({ "item_seen": true, "source": "competitive_max_rank" })
+            } else {
+                json!({ "item_seen": true, "source": "competitive_max_rank", "variants": variants })
+            };
+            items.insert(
+                tid.clone(),
+                json!({
+                    "templateId": tid,
+                    "attributes": attributes,
+                    "quantity": 1
+                }),
+            );
         }
     }
+    crate::competitive::force_profile_value_attributes(profile, vault);
 }
 
 #[cfg(test)]
@@ -270,13 +299,83 @@ mod tests {
     }
 
     #[test]
-    fn ranked_only_unreal() {
+    fn ranked_cumulative_variants_keep_unreal_active() {
         let phantom = locked_variants("AthenaCharacter:Character_RankedPhantom").unwrap();
         assert_eq!(phantom.len(), 1);
         assert_eq!(phantom[0].active, "Mat4");
+        assert_eq!(phantom[0].owned, vec!["Mat1", "Mat2", "Mat3", "Mat4"]);
         let lcp = locked_variants("AthenaCharacter:Character_RankedShade").unwrap();
         assert_eq!(lcp[0].active, "Mat3");
+        assert_eq!(lcp[0].owned.len(), 4);
         let other = locked_variants("AthenaGlider:Umbrella_RankedTandem").unwrap();
-        assert!(other.is_empty());
+        assert_eq!(other[0].owned.len(), 3);
+        let kymera = locked_variants("AthenaCharacter:CID_A_110_Athena_Commando_M_AlienTrooper").unwrap();
+        assert!(kymera.iter().any(|v| v.channel == "Progressive" && v.owned.len() == 7));
+    }
+
+    #[test]
+    fn share_the_love_keeps_only_champion_finals_spray() {
+        for id in [
+            "AthenaSpray:SPID_085_ShareTheLove_A",
+            "AthenaSpray:SPID_086_ShareTheLove_B",
+            "AthenaSpray:SPID_087_ShareTheLove_C",
+            "AthenaSpray:SPID_088_ShareTheLove_D",
+        ] {
+            assert!(is_removed(id));
+        }
+        assert!(!is_removed("AthenaSpray:SPID_089_ShareTheLove_E"));
+    }
+
+    #[test]
+    fn sanitize_vault_grants_ranked_and_strips_duplicates() {
+        let mut vault = crate::catalog::build_default_vault(
+            "ProjectR_OfflineUser",
+            "Tester",
+            project_r_shared::ProgressionMode::UnlockAll,
+            0,
+            0,
+        );
+        for id in [
+            "AthenaItemWrap:Wrap_Comp23A",
+            "AthenaItemWrap:Wrap_Comp23F",
+            "AthenaSpray:SPID_085_ShareTheLove_A",
+            "AthenaSpray:SPID_089_ShareTheLove_E",
+        ] {
+            vault.profiles.get_mut("athena").unwrap().items.insert(
+                id.to_string(),
+                project_r_shared::McpItem {
+                    template_id: id.to_string(),
+                    attributes: json!({}),
+                    quantity: 1,
+                },
+            );
+        }
+        assert!(sanitize_vault(&mut vault));
+        let athena = vault.profiles.get("athena").unwrap();
+        assert!(athena.items.contains_key("AthenaSpray:SPID_089_ShareTheLove_E"));
+        assert!(!athena.items.contains_key("AthenaSpray:SPID_085_ShareTheLove_A"));
+        assert!(athena.items.contains_key("AthenaItemWrap:Wrap_Comp23F"));
+        assert!(athena.items.contains_key("AthenaItemWrap:Wrap_RankedTrooper"));
+        assert!(athena
+            .items
+            .contains_key("AthenaCharacter:CID_A_110_Athena_Commando_M_AlienTrooper"));
+        assert!(athena
+            .items
+            .contains_key("AthenaPickaxe:Pickaxe_ID_768_CyberArmorFemale"));
+        let kymera = athena
+            .items
+            .get("AthenaCharacter:CID_A_110_Athena_Commando_M_AlienTrooper")
+            .unwrap();
+        assert_eq!(kymera.attributes["variants"][0]["owned"].as_array().unwrap().len(), 7);
+        let phantom = athena.items.get("AthenaCharacter:Character_RankedPhantom").unwrap();
+        assert_eq!(phantom.attributes["variants"][0]["owned"].as_array().unwrap().len(), 4);
+        let attrs = &athena.stats["attributes"];
+        assert_eq!(attrs["ranked_rank"], json!("Unreal #1"));
+        assert_eq!(attrs["arena_hype"], json!(10_000));
+        let snapshot = serde_json::to_value(athena).unwrap();
+        let mut exported = json!({ "items": snapshot["items"], "stats": snapshot["stats"] });
+        sanitize_profile_value(&mut exported, &vault);
+        assert_eq!(exported["stats"]["attributes"]["ranked_rank"], json!("Unreal #1"));
+        assert!(exported["items"].get("AthenaSpray:SPID_089_ShareTheLove_E").is_some());
     }
 }
