@@ -274,7 +274,13 @@ impl RaikaApiClient {
         }
 
         let body = json!({
-            "sections": ["account", "locker", "styles", "vbucks", "title"]
+            "sections": ["account", "locker", "styles", "vbucks", "title"],
+            "images": {
+                "categories": ["outfit", "all_items"],
+                "style": 11,
+                "format": "png",
+                "ratio": "1:1"
+            }
         });
         let mut builder = self.http.post(self.checks_url()).json(&body);
         builder = self.attach_auth(builder, &key);
@@ -419,6 +425,34 @@ impl RaikaApiClient {
             },
         })
     }
+}
+
+/// Collect image URLs from a completed Raika result, for example
+/// `{"images": {"outfit": "https://..."}}` or `{"data": {"images": ...}}`.
+pub fn extract_raika_image_urls(payload: &Value) -> HashMap<String, String> {
+    fn collect(value: &Value, out: &mut HashMap<String, String>) {
+        let Some(map) = value.as_object() else {
+            return;
+        };
+        if let Some(images) = map.get("images").and_then(Value::as_object) {
+            for (name, raw_url) in images {
+                let Some(url) = raw_url.as_str().map(str::trim) else {
+                    continue;
+                };
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    out.entry(name.clone()).or_insert_with(|| url.to_string());
+                }
+            }
+        }
+        for key in ["data", "result", "locker", "account"] {
+            if let Some(child) = map.get(key) {
+                collect(child, out);
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    collect(payload, &mut out);
+    out
 }
 
 /// Shared reqwest client used by the backend integration services.
@@ -724,6 +758,12 @@ mod client_tests {
         let sections = body["sections"].as_array().expect("sections array");
         assert!(sections.iter().any(|s| s == "locker"));
         assert!(sections.iter().any(|s| s == "account"));
+        let images = body["images"].as_object().expect("images options");
+        let categories = images["categories"].as_array().expect("image categories");
+        assert!(categories.iter().any(|c| c == "outfit"));
+        assert!(categories.iter().any(|c| c == "all_items"));
+        assert_eq!(images["format"], "png");
+        assert_eq!(images["ratio"], "1:1");
         assert!(body.get("query").is_none());
         assert!(body.get("authorization_code").is_none());
         assert_eq!(headers.get(header::AUTHORIZATION).unwrap(), "Bearer test-key");
@@ -742,6 +782,23 @@ mod client_tests {
         let out2 = client2.lookup("", None).await.unwrap();
         assert!(matches!(out2, RaikaLookupOutcome::Import(_)));
         handle2.abort();
+    }
+
+    #[test]
+    fn extracts_raika_image_urls_from_result_and_nested_data() {
+        let payload = json!({
+            "images": {
+                "outfit": "https://cdn.raika.gg/outfit.png",
+                "bad": "javascript:alert(1)"
+            },
+            "data": {
+                "images": { "all_items": "https://cdn.raika.gg/all.png" }
+            }
+        });
+        let images = extract_raika_image_urls(&payload);
+        assert_eq!(images.get("outfit").map(String::as_str), Some("https://cdn.raika.gg/outfit.png"));
+        assert_eq!(images.get("all_items").map(String::as_str), Some("https://cdn.raika.gg/all.png"));
+        assert!(!images.contains_key("bad"));
     }
 
     #[tokio::test]

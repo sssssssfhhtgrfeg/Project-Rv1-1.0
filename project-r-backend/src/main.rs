@@ -340,9 +340,7 @@ async fn import_raika_impl(
         }
     }
 
-    let extracted: Vec<String>;
-    let source_used: &'static str;
-    match &req.source {
+    let (extracted, source_used, raika_images): (Vec<String>, &'static str, std::collections::HashMap<String, String>) = match &req.source {
         RaikaSource::RawJson { payload } => {
             let byte_len = match serde_json::to_vec(payload) {
                 Ok(bytes) => bytes.len(),
@@ -361,8 +359,11 @@ async fn import_raika_impl(
                     "RawJson payload exceeds the 10 MB limit.",
                 );
             }
-            extracted = extract_cosmetic_ids(payload);
-            source_used = "raw_json";
+            (
+                extract_cosmetic_ids(payload),
+                "raw_json",
+                connectors::raika::extract_raika_image_urls(payload),
+            )
         }
         RaikaSource::ApiLookup {
             query,
@@ -377,10 +378,11 @@ async fn import_raika_impl(
             // a `chk_...` query resumes polling that check. The API does not
             // accept usernames or raw Epic authorization codes.
             match state.raika.lookup(query, auth_code).await {
-                Ok(connectors::raika::RaikaLookupOutcome::Import(payload)) => {
-                    extracted = extract_cosmetic_ids(&payload);
-                    source_used = "raika_api";
-                }
+                Ok(connectors::raika::RaikaLookupOutcome::Import(payload)) => (
+                    extract_cosmetic_ids(&payload),
+                    "raika_api",
+                    connectors::raika::extract_raika_image_urls(&payload),
+                ),
                 Ok(connectors::raika::RaikaLookupOutcome::PendingAuth {
                     check_id,
                     auth_url,
@@ -405,7 +407,7 @@ async fn import_raika_impl(
                 Err(err) => return err.into_response(),
             }
         }
-    }
+    };
 
     let variants = VariantResolver::from_state(&state);
     let mut outcome: Option<connectors::raika::RaikaApplyOutcome> = None;
@@ -455,6 +457,7 @@ async fn import_raika_impl(
         skipped_incompatible_count: outcome.skipped_incompatible_count,
         profile_revision: outcome.profile_revision,
         category_breakdown: outcome.category_breakdown,
+        images: raika_images,
     };
     (StatusCode::OK, Json(response)).into_response()
 }

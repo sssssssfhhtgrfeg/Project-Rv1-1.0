@@ -132,6 +132,8 @@ pub struct RaikaSyncResponse {
     pub skipped_incompatible_count: usize,
     pub profile_revision: i64,
     pub category_breakdown: HashMap<String, usize>,
+    #[serde(default)]
+    pub images: HashMap<String, String>,
 }
 
 /// Backwards-compatible alias for the pre-connector route.

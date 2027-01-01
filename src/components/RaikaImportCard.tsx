@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Check,
   FileJson,
+  Image as ImageIcon,
   Link2,
   Loader2,
   RefreshCw,
@@ -28,6 +29,7 @@ interface RaikaImportResult {
   skipped_incompatible_count: number;
   profile_revision: number;
   category_breakdown: Record<string, number>;
+  images?: Record<string, string>;
 }
 
 interface RaikaPendingAuth {
@@ -227,6 +229,13 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
   const categoryEntries = result
     ? Object.entries(result.category_breakdown || {}).sort((a, b) => a[0].localeCompare(b[0]))
     : [];
+  const imageEntries = result
+    ? Object.entries(result.images || {}).filter(([, url]) => /^https?:\/\//i.test(url))
+    : [];
+  const imageLabel = (name: string) =>
+    name
+      .replace(/[_-]+/g, ' ')
+      .replace(/\b\w/g, (char) => char.toUpperCase());
 
   return (
     <div
@@ -243,7 +252,9 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
           <p className="text-xs text-[#8E8E93]">
             Sync through the official Raika Checker API (api.raika.gg) or upload a Raika JSON /
             raw athena.json export. API sync starts a one-time Epic OAuth check: open the
-            authorization link, then poll the check ID to import. Applied atomically by ProjectR-Backend.
+            authorization link, then poll the check ID to import. New checks also ask Raika to
+            generate locker PNG images, which appear with the import result. Applied atomically
+            by ProjectR-Backend.
           </p>
         </div>
         <span className="px-2.5 py-1 rounded-full bg-[#2C2C2E] text-[11px] text-[#AEAEB2]">
@@ -374,8 +385,9 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
           <p className="text-[11px] text-[#8E8E93]">
             Click <strong className="text-[#E5E5EA]">Start Raika Check</strong>, open the Epic
             authorization link in the returned card, and approve the check. Then click{' '}
-            <strong className="text-[#E5E5EA]">Check Status &amp; Import</strong> to fetch and
-            import the completed locker.
+            <strong className="text-[#E5E5EA]">Check Status &amp; Import</strong> to fetch the
+            completed locker, import it, and show the Raika-generated images. Image checks use
+            the Raika image quota.
           </p>
         </div>
       ) : (
@@ -626,6 +638,40 @@ export const RaikaImportCard: React.FC<RaikaImportCardProps> = ({ onImported, cl
               ))}
             </div>
           ) : null}
+        </div>
+      ) : null}
+
+      {imageEntries.length > 0 ? (
+        <div className="space-y-2 rounded-lg border border-[#0A84FF]/30 bg-[#0A84FF]/10 p-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#F5F5F7]">
+            <ImageIcon className="w-4 h-4 text-[#0A84FF]" />
+            Raika generated images
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {imageEntries.map(([name, url]) => (
+              <div key={name} className="overflow-hidden rounded-lg border border-white/[0.08] bg-black/30">
+                <a href={url} target="_blank" rel="noopener noreferrer" className="block">
+                  <img
+                    src={url}
+                    alt={`Raika ${imageLabel(name)} image`}
+                    loading="lazy"
+                    className="w-full h-auto bg-black/40"
+                  />
+                </a>
+                <div className="flex items-center justify-between gap-2 px-2.5 py-2 text-[11px]">
+                  <span className="text-[#AEAEB2]">{imageLabel(name)}</span>
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#0A84FF] hover:text-[#64D2FF] font-semibold"
+                  >
+                    Open full image
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
     </div>
