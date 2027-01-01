@@ -32,18 +32,15 @@ import {
 } from 'lucide-react';
 import { isTrustedOAuthOrigin } from './lib/oauthOrigin';
 import { LockerCheckerPanel } from './components/LockerCheckerPanel';
+import { GoldenLockerBrowser } from './components/GoldenLockerBrowser';
 import { DataminerStudioPanel } from './components/DataminerStudioPanel';
 import { DevCommandCenter } from './components/DevCommandCenter';
 import { HybridDevHubPanel } from './components/HybridDevHubPanel';
-import { LauncherPanel } from './components/LauncherPanel';
 import { LobbyBotManagerPanel } from './components/LobbyBotManagerPanel';
-import { FriendsPanel } from './components/FriendsPanel';
-import { LobbyTabsPanel } from './components/LobbyTabsPanel';
 import { StwHubPanel } from './components/StwHubPanel';
 import { DevsiteHeroLanding } from './components/DevsiteHeroLanding';
 import { AppleSegmentedControl, AppleSpotlightModal, type SpotlightAction } from './components/AppleUiPrimitives';
 import { canonicalizeTemplateId, isCosmeticOwned, isTemplateIdMatch } from './lib/templateId';
-import { VAULT_PACKS } from './lib/vaultPacks';
 import {
   PROJECT_SITES,
   RELEASE_BUILD_DATE,
@@ -246,8 +243,6 @@ interface CustomLockerPreset {
 interface PortalVaultState {
   accountId: string;
   displayName: string;
-  sessionMode?: 'offline_single_player' | 'online_multiplayer';
-  injectGameserver?: boolean;
   buildVersion: string;
   progressionMode: 'unlock_all' | 'progression';
   vbucks: number;
@@ -606,7 +601,7 @@ const CATEGORY_TO_SLOT: Partial<Record<string, keyof EquippedLoadout>> = {
   Sprite: 'sprite',
 };
 
-type ActiveView = 'home' | 'download' | 'launcher' | 'hybrid-dev' | 'friends' | 'lobby' | 'lobby-bots' | 'locker-stats' | 'stw' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
+type ActiveView = 'home' | 'download' | 'hybrid-dev' | 'lobby-bots' | 'locker-stats' | 'stw' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
 type CommandCategoryFilter = 'All' | SlashCommandSpec['category'];
 type LockerCategoryFilter =
   | 'All'
@@ -652,22 +647,11 @@ export default function App() {
     if (typeof window !== 'undefined' && window.location.pathname.startsWith('/checker')) {
       return 'locker-stats';
     }
-    if (typeof window !== 'undefined') {
-      const hashView = window.location.hash.replace(/^#\/?/, '');
-      const validViews: ActiveView[] = [
-        'home', 'download', 'launcher', 'hybrid-dev', 'friends', 'lobby', 'lobby-bots',
-        'locker-stats', 'stw', 'bot-linking', 'slash-commands', 'devices', 'suite-map',
-        'scope-matrix', 'dataminer',
-      ];
-      if (validViews.includes(hashView as ActiveView)) {
-        return hashView as ActiveView;
-      }
-    }
     return 'home';
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
-  const [lockerSubTab, setLockerSubTab] = useState<'checker' | 'vault' | 'vbucks' | 'shop' | 'sprites'>('checker');
+  const [lockerSubTab, setLockerSubTab] = useState<'golden' | 'checker' | 'vault' | 'shop' | 'sprites'>('golden');
   const [githubRepo, setGithubRepo] = useState<string>(() => {
     try {
       return window.localStorage.getItem('projectr_github_repo') || '';
@@ -696,7 +680,6 @@ export default function App() {
   const [lanHostIp, setLanHostIp] = useState<string>('192.168.1.50');
 
   const [vault, setVault] = useState<PortalVaultState | null>(null);
-  const [unlockAllOwnedIds, setUnlockAllOwnedIds] = useState<string[]>([]);
   const [vaultCacheStats, setVaultCacheStats] = useState<VaultCacheStats | null>(null);
   const [sprites, setSprites] = useState<ChapterSpriteItem[]>([]);
   const [spriteSummary, setSpriteSummary] = useState<SpriteSummary>({
@@ -794,7 +777,7 @@ export default function App() {
 
   const handleExportToFortniteGg = useCallback(async () => {
     if (fnggExportBusy) return;
-    const accountId = (vault?.accountId || '').trim();
+    const accountId = (vault?.accountId || 'ProjectR_OfflineUser').trim();
     setFnggExportBusy(true);
     setErrorMsg(null);
     try {
@@ -908,7 +891,7 @@ export default function App() {
   }, [loadStatus, loadVault]);
 
   useEffect(() => {
-    if (activeView !== 'locker-stats' && activeView !== 'stw' && activeView !== 'dataminer' && activeView !== 'hybrid-dev' && activeView !== 'launcher') return;
+    if (activeView !== 'locker-stats' && activeView !== 'stw' && activeView !== 'dataminer' && activeView !== 'hybrid-dev') return;
     const id = window.setInterval(() => {
       void loadVault();
     }, 10000);
@@ -1194,34 +1177,11 @@ export default function App() {
     }
   };
 
+  const ownedTemplateIds = useMemo(
+    () => (vault?.grantedItems || []).map((i) => i.templateId),
+    [vault],
+  );
   const unlockAllActive = vault?.progressionMode === 'unlock_all';
-  const ownedTemplateIds = useMemo(() => {
-    const base = (vault?.grantedItems || []).map((i) => i.templateId);
-    return unlockAllActive && unlockAllOwnedIds.length > 0 ? [...base, ...unlockAllOwnedIds] : base;
-  }, [vault, unlockAllActive, unlockAllOwnedIds]);
-
-  useEffect(() => {
-    if (!unlockAllActive) {
-      setUnlockAllOwnedIds([]);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetch('/api/vault/unlock-all-ids');
-        if (!res.ok) return;
-        const data = (await res.json()) as { ok?: boolean; ids?: string[] };
-        if (!cancelled && data.ok && Array.isArray(data.ids)) {
-          setUnlockAllOwnedIds(data.ids);
-        }
-      } catch {
-        // Keep previous list on transient error
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [unlockAllActive]);
 
   const uniqueShopOffers = useMemo(() => {
     const seen = new Set<string>();
@@ -1458,14 +1418,11 @@ export default function App() {
   }> = [
     { id: 'home', label: 'Home & Showcase', sub: 'Intro video, highlights & quick jumps', Icon: Sparkles },
     { id: 'download', label: 'Download & Install', sub: 'Offline / LAN setup & packages', Icon: Download },
-    { id: 'launcher', label: 'Launcher Control', sub: 'Play, setup, offline/online, locker, shop & shield', accent: 'text-[#0A84FF]', Icon: Gamepad2 },
     { id: 'hybrid-dev', label: 'Portal Sync & Launcher', sub: 'vault toggles, season & LAN IPv4', accent: 'text-[#ff9f0a]', Icon: Zap },
-    { id: 'friends', label: 'Friends & Party', sub: 'Add friends, stats, equipped icons & presence', accent: 'text-[#0A84FF]', Icon: Users },
-    { id: 'lobby', label: 'Lobby Tabs', sub: 'Passes, SpriteDeck, quests, Compete, Career, LEGO, Festival & arena', accent: 'text-[#ffd60a]', Icon: Gamepad2 },
     { id: 'lobby-bots', label: 'Lobby Bots (Local)', sub: 'Virtual bots, presets & party chat', accent: 'text-[#30d158]', Icon: Bot },
     { id: 'locker-stats', label: 'Locker & Stats', sub: 'BR collage checker, shop & loadout', Icon: Trophy },
     { id: 'stw', label: 'Save the World', sub: 'PL 145 max, exclusives & armory', accent: 'text-[#f5c451]', Icon: ShieldCheck },
-    { id: 'dataminer', label: 'Dataminer Studio (V4)', sub: 'AES keyring, .pak/.utoc diffs & events', accent: 'text-[#64d2ff]', Icon: Sparkles },
+    { id: 'dataminer', label: 'Dataminer Studio (V3)', sub: 'AES keyring, .pak/.utoc diffs & events', accent: 'text-[#64d2ff]', Icon: Sparkles },
     { id: 'bot-linking', label: 'Discord Bot & Servers', sub: 'OAuth link, guild invite & sync', Icon: Link2 },
     { id: 'slash-commands', label: 'Slash Commands', sub: `${slashCommands.length || 19} Discord commands`, Icon: Terminal },
     { id: 'devices', label: 'Hardware & Tutorials', sub: 'Win, Linux, Mac, Xbox & PS5', Icon: Gamepad2 },
@@ -1480,19 +1437,13 @@ export default function App() {
         ? 'Locker'
         : activeView === 'stw'
           ? 'Save the World'
-          : activeView === 'friends'
-            ? 'Friends'
-            : activeView === 'lobby'
-              ? 'Lobby Tabs'
-              : activeView === 'lobby-bots'
+          : activeView === 'lobby-bots'
             ? 'Lobby Bots'
             : activeView === 'dataminer'
               ? 'Dataminer'
               : activeView === 'download'
                 ? 'Download'
-                : activeView === 'launcher'
-                  ? 'Launcher'
-                  : activeView === 'hybrid-dev'
+                : activeView === 'hybrid-dev'
                   ? 'Portal Sync'
                   : activeView === 'bot-linking'
                     ? 'Discord Bot'
@@ -1777,7 +1728,7 @@ export default function App() {
                   <div className="flex flex-col lg:flex-row lg:items-baseline justify-between gap-2">
                     <div className="space-y-1">
                       <div className="text-xs font-mono text-[#8E8E93]">
-                        {RELEASE_VERSION} · Build {RELEASE_BUILD_DATE} · V4 Massive Overhaul
+                        {RELEASE_VERSION} · Build {RELEASE_BUILD_DATE} · Creative 1.0 &amp; Preservation Update
                       </div>
                       <h1 className="text-xl font-semibold text-white text-balance">
                         Project R Sites &amp; What&apos;s New in This Update
@@ -2068,7 +2019,7 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Quick Actions Bar — Unlock All + STW is the only unlock option */}
+                {/* Quick Actions Bar */}
                 <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/[0.07]">
                   <button
                     type="button"
@@ -2077,7 +2028,7 @@ export default function App() {
                       void mutateVault(
                         '/api/vault/unlock-all-stw',
                         {},
-                        'Unlock All + STW applied: official released Fortnite items from your locker + STW maxed (PL 145, strictly 1 of each item).',
+                        'Unlock All + STW active: all released cosmetics unlocked + STW maxed (PL 145, strictly 1 of each item).',
                       )
                     }
                     className="h-8 px-3.5 rounded-xl bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-50 text-[12px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -2085,117 +2036,114 @@ export default function App() {
                     <Zap className="w-3.5 h-3.5" />
                     Unlock All + STW
                   </button>
+                  <button
+                    type="button"
+                    disabled={vaultBusy}
+                    onClick={() =>
+                      void mutateVault(
+                        '/api/vault/mode',
+                        { progressionMode: 'unlock_all' },
+                        'Unlock All active: all released cosmetics + STW items unlocked (1 of each).',
+                      )
+                    }
+                    className={`h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer whitespace-nowrap ${
+                      vault?.progressionMode !== 'progression'
+                        ? 'bg-white text-black font-semibold'
+                        : 'bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[#F5F5F7]'
+                    }`}
+                  >
+                    Unlock All
+                  </button>
+                  <button
+                    type="button"
+                    disabled={vaultBusy}
+                    onClick={() =>
+                      void mutateVault(
+                        '/api/projectr/stw/max-inventory',
+                        {
+                          tierMode: 'auto_era_max',
+                          perkMode: 'standard_godroll',
+                          includeFounders: true,
+                          fillBackpack: true,
+                          fillStorage: true,
+                        },
+                        'Max STW applied: all verified STW heroes, schematics, survivors, defenders & resources unlocked (1 of each).',
+                      )
+                    }
+                    className="h-8 px-3 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] disabled:opacity-50 text-[12px] font-medium text-[#F5F5F7] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#30D158]" />
+                    Max STW (1 of Each)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={vaultBusy}
+                    onClick={() =>
+                      void mutateVault(
+                        '/api/vault/mode',
+                        { progressionMode: 'progression' },
+                        'Locker mode set to Progression.',
+                      )
+                    }
+                    className={`h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer whitespace-nowrap ${
+                      vault?.progressionMode === 'progression'
+                        ? 'bg-white text-black font-semibold'
+                        : 'bg-[#2C2C2E] hover:bg-[#3A3A3C] text-[#F5F5F7]'
+                    }`}
+                  >
+                    Progression
+                  </button>
+                  <button
+                    type="button"
+                    disabled={vaultBusy}
+                    onClick={() =>
+                      void mutateVault(
+                        '/api/vault/stats',
+                        { battlePassLevel: 1000 },
+                        'Maxed Battle Pass Level to 1000.',
+                      )
+                    }
+                    className="h-8 px-3 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] disabled:opacity-50 text-[12px] font-medium text-[#F5F5F7] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Trophy className="w-3.5 h-3.5 text-[#FFD60A]" />
+                    Max BP 1000
+                  </button>
+                  <button
+                    type="button"
+                    disabled={vaultBusy}
+                    onClick={() =>
+                      void mutateVault(
+                        '/api/vault/vbucks',
+                        { amount: 1000000 },
+                        'Set V-Bucks balance to 1,000,000.',
+                      )
+                    }
+                    className="h-8 px-3 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] disabled:opacity-50 text-[12px] font-medium text-[#F5F5F7] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Coins className="w-3.5 h-3.5 text-[#64D2FF]" />
+                    1M V-Bucks
+                  </button>
                 </div>
               </div>
 
-              <AppleSegmentedControl<'checker' | 'vault' | 'vbucks' | 'shop' | 'sprites'>
+              <AppleSegmentedControl<'golden' | 'checker' | 'vault' | 'shop' | 'sprites'>
                 value={lockerSubTab}
                 onChange={setLockerSubTab}
                 options={[
+                  { id: 'golden', label: 'Golden Locker' },
                   { id: 'checker', label: 'Checker' },
                   { id: 'vault', label: 'Vault' },
-                  { id: 'vbucks', label: 'V-Bucks' },
                   { id: 'shop', label: 'Shop' },
                   { id: 'sprites', label: 'Sprites' },
                 ]}
               />
 
+              {lockerSubTab === 'golden' ? <GoldenLockerBrowser /> : null}
+
               {lockerSubTab === 'checker' ? (
                 <LockerCheckerPanel
                   refreshKey={`${vault?.progressionMode}-${vault?.stwPowerLevel}-${vault?.battlePassLevel}-${vault?.vbucks}-${vault?.grantedItems?.length ?? 0}`}
                 />
-              ) : null}
-
-              {lockerSubTab === 'vbucks' ? (
-              <div className="space-y-5 apple-fade-enter">
-                <div className="border border-white/[0.08] bg-[#1C1C1E] rounded-2xl p-5 space-y-4">
-                  <div>
-                    <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                      <Coins className="w-4 h-4 text-white" />
-                      V-Bucks Tab — Free V-Bucks, Money Packs &amp; Crew
-                    </h3>
-                    <p className="text-xs text-[#8E8E93] mt-1">
-                      Every pack is free. Original prices are shown for reference only. Buying adds V-Bucks, cosmetics and Battle Pass levels so you can get items and pass tiers right away.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    <div className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/55 p-3">
-                      <div className="text-[11px] text-[#8E8E93]">V-Bucks Balance</div>
-                      <div className="text-xl font-semibold font-mono tabular-nums text-[#F5F5F7]">
-                        {(vault?.vbucks ?? 0).toLocaleString()}
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/55 p-3">
-                      <div className="text-[11px] text-[#8E8E93]">Battle Pass Level</div>
-                      <div className="text-xl font-semibold font-mono tabular-nums text-[#F5F5F7]">
-                        {vault?.battlePassLevel ?? 1}
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-white/[0.08] bg-[#2C2C2E]/55 p-3">
-                      <div className="text-[11px] text-[#8E8E93]">Battle Pass Premium</div>
-                      <div className="text-lg font-semibold text-[#F5F5F7]">Crew unlocks all</div>
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-[#8E8E93]">
-                    Use Battle Pass tier skips in Lobby Tabs to spend V-Bucks on levels.
-                  </p>
-                </div>
-
-                {(['V-Bucks', 'Packs', 'Crew'] as const).map((section) => (
-                  <div key={section} className="border border-white/[0.08] bg-[#1C1C1E] rounded-2xl p-5 space-y-4">
-                    <div>
-                      <h3 className="text-sm font-semibold text-white">
-                        {section === 'V-Bucks' ? 'V-Bucks Packs' : section === 'Packs' ? 'Money Packs' : 'Fortnite Crew'}
-                      </h3>
-                      <p className="text-xs text-[#8E8E93] mt-0.5">
-                        {section === 'V-Bucks'
-                          ? 'Free V-Bucks packs. Original store price is kept, but buying costs nothing.'
-                          : section === 'Packs'
-                            ? 'Starter, Level Up and Quest packs. Original price stays visible; buying is free.'
-                            : 'Free Fortnite Crew: V-Bucks, Crew Pack items and every Battle Pass premium.'}
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-                      {VAULT_PACKS.filter((pack) => pack.section === section).map((pack) => (
-                        <div
-                          key={pack.id}
-                          className="p-3 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/55 flex flex-col justify-between gap-2.5"
-                        >
-                          <div>
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="text-[11px] font-medium text-[#8E8E93]">{section}</div>
-                              <span className="rounded-lg px-2 py-0.5 text-[10px] font-semibold bg-[#30D158]/15 text-[#30D158]">
-                                FREE
-                              </span>
-                            </div>
-                            <div className="text-sm font-semibold text-[#F5F5F7] mt-0.5">{pack.title}</div>
-                            <div className="text-xs text-[#8E8E93] mt-0.5">{pack.description}</div>
-                          </div>
-                          <div className="flex items-center justify-between gap-2 pt-1">
-                            <span className="text-xs font-mono tabular-nums text-[#8E8E93] line-through">
-                              {pack.priceLabel}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={vaultBusy}
-                              onClick={() =>
-                                void mutateVault(
-                                  '/api/vault/packs/buy',
-                                  { packId: pack.id },
-                                  `Claimed ${pack.title} for free.`,
-                                )
-                              }
-                              className="px-2.5 py-1 rounded text-xs font-semibold bg-white hover:bg-zinc-200 disabled:opacity-50 text-black"
-                            >
-                              Buy Free
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
               ) : null}
 
               {lockerSubTab === 'vault' ? (
@@ -2242,9 +2190,44 @@ export default function App() {
                     ))}
                   </select>
 
-                  <span className="px-3 py-1.5 rounded-xl bg-[#0A84FF]/15 border border-[#0A84FF]/30 text-xs font-medium text-[#64D2FF]">
-                    Unlock All + STW
-                  </span>
+                  <div className="inline-flex rounded-xl border border-white/[0.08] overflow-hidden text-xs">
+                    <button
+                      type="button"
+                      disabled={vaultBusy}
+                      onClick={() =>
+                        void mutateVault(
+                          '/api/vault/mode',
+                          { progressionMode: 'unlock_all' },
+                          'Unlock All active: maxed V-Bucks (1M), BP Level 1000, STW PL 145, and all released OT1–v44.10 cosmetics (unreleased excluded).',
+                        )
+                      }
+                      className={`px-3 py-1.5 font-medium ${
+                        vault?.progressionMode !== 'progression'
+                          ? 'bg-white text-black font-semibold'
+                          : 'bg-[#2C2C2E]/60 text-[#E5E5EA] hover:bg-[#1C1C1E]'
+                      }`}
+                    >
+                      Unlock All
+                    </button>
+                    <button
+                      type="button"
+                      disabled={vaultBusy}
+                      onClick={() =>
+                        void mutateVault(
+                          '/api/vault/mode',
+                          { progressionMode: 'progression' },
+                          'Locker mode set to Progression.',
+                        )
+                      }
+                      className={`px-3 py-1.5 font-medium ${
+                        vault?.progressionMode === 'progression'
+                          ? 'bg-white text-black font-semibold'
+                          : 'bg-[#2C2C2E]/60 text-[#E5E5EA] hover:bg-[#1C1C1E]'
+                      }`}
+                    >
+                      Progression
+                    </button>
+                  </div>
 
                   <button
                     type="button"
@@ -2513,8 +2496,8 @@ export default function App() {
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-semibold text-white">Progressive Skin Levels</h3>
                     <span className="text-xs font-mono text-[#8E8E93]">
-                      {unlockAllActive && unlockAllOwnedIds.length > 0
-                        ? `${unlockAllOwnedIds.length.toLocaleString()} Locker Items Unlocked`
+                      {vault?.progressionMode === 'unlock_all' && (vaultCacheStats?.releasedCount ?? 0) > 100
+                        ? `${vaultCacheStats!.releasedCount!.toLocaleString()} Released Items`
                         : `${vault?.grantedItems.length ?? 0} Featured Items`}
                     </span>
                   </div>
@@ -2841,10 +2824,8 @@ export default function App() {
                     <div>
                       <h3 className="text-base font-semibold text-white">Active Loadout &amp; Locker Inventory</h3>
                       <p className="text-xs text-[#8E8E93] mt-0.5">
-                        {unlockAllActive
-                          ? unlockAllOwnedIds.length > 0
-                            ? `Unlock All + STW is active: ${unlockAllOwnedIds.length.toLocaleString()} official released items from your locker are unlocked (unreleased/TBD items excluded). You can still grant items that are not in your locker.`
-                            : 'Unlock All + STW is active: official released items from your locker are unlocked (unreleased/TBD items excluded).'
+                        {vault?.progressionMode === 'unlock_all' && (vaultCacheStats?.releasedCount ?? 0) > 100
+                          ? `Unlock All is active (${vaultCacheStats!.releasedCount!.toLocaleString()} released OT1–v44.10 items owned; ${vaultCacheStats!.unreleasedExcluded?.toLocaleString() ?? 0} unreleased excluded). Featured items below are pinned quick-equip shortcuts.`
                           : 'Grant new cosmetics by Template ID, equip them into your active preset, or revoke items anytime.'}
                       </p>
                     </div>
@@ -2853,10 +2834,10 @@ export default function App() {
                         e.preventDefault();
                         const trimmed = grantTemplateInput.trim();
                         if (!trimmed) return;
-                        if (isCosmeticOwned(ownedTemplateIds, trimmed)) {
+                        if (isCosmeticOwned(ownedTemplateIds, trimmed, unlockAllActive)) {
                           setErrorMsg(
                             unlockAllActive
-                              ? 'Unlock All + STW is active — this item is already unlocked from your locker. Duplicate cosmetics cannot be granted.'
+                              ? 'Unlock All is active — you already own all released cosmetics. Duplicate cosmetics cannot be granted.'
                               : `You already own ${trimmed} — duplicate cosmetics cannot be granted.`,
                           );
                           return;
@@ -2875,15 +2856,20 @@ export default function App() {
                         type="text"
                         value={grantTemplateInput}
                         onChange={(e) => setGrantTemplateInput(e.target.value)}
-                        placeholder="AthenaCharacter:CID_028_..."
+                        placeholder={
+                          unlockAllActive
+                            ? 'Unlock All active (all owned)'
+                            : 'AthenaCharacter:CID_028_...'
+                        }
                         className="flex-1 md:w-72 px-3 py-1.5 rounded-xl border border-white/[0.08] bg-[#2C2C2E]/60 text-xs font-mono text-white placeholder:text-zinc-600 focus:outline-none focus:border-white"
                       />
                       {(() => {
                         const inputOwned =
                           grantTemplateInput.trim().length > 0 &&
-                          isCosmeticOwned(ownedTemplateIds, grantTemplateInput.trim());
+                          isCosmeticOwned(ownedTemplateIds, grantTemplateInput.trim(), unlockAllActive);
                         const disabled =
                           vaultBusy ||
+                          unlockAllActive ||
                           !grantTemplateInput.trim() ||
                           inputOwned;
                         return (
@@ -2891,15 +2877,15 @@ export default function App() {
                             type="submit"
                             disabled={disabled}
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap ${
-                              inputOwned
+                              inputOwned || unlockAllActive
                                 ? 'bg-[#30D158]/15 text-[#30D158] cursor-not-allowed'
                                 : 'bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-50 text-white'
                             }`}
                           >
-                            {inputOwned ? (
+                            {inputOwned || unlockAllActive ? (
                               <>
                                 <Check className="w-3.5 h-3.5" />
-                                Already Owned
+                                {unlockAllActive ? 'All Owned' : 'Already Owned'}
                               </>
                             ) : (
                               <>
@@ -3396,7 +3382,7 @@ export default function App() {
                         { label: 'Mako Glider', tid: 'AthenaGlider:Glider_ID_001_Shark' },
                         { label: 'Floss Emote', tid: 'AthenaDance:EID_Floss' },
                       ].map((item) => {
-                        const owned = isCosmeticOwned(ownedTemplateIds, item.tid);
+                        const owned = isCosmeticOwned(ownedTemplateIds, item.tid, unlockAllActive);
                         return (
                           <button
                             key={item.tid}
@@ -3433,7 +3419,11 @@ export default function App() {
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         <span className="text-[#8E8E93] mr-1">Quick Grant:</span>
                         {QUICK_GRANT_PRESETS.map((preset) => {
-                          const owned = isCosmeticOwned(ownedTemplateIds, preset.templateId);
+                          const owned = isCosmeticOwned(
+                            ownedTemplateIds,
+                            preset.templateId,
+                            unlockAllActive,
+                          );
                           return (
                             <button
                               key={preset.templateId}
@@ -3650,7 +3640,11 @@ export default function App() {
                           ) : (
                             lockerCatalogItems.map((item, idx) => {
                               const targetSlot = CATEGORY_TO_SLOT[item.category];
-                              const owned = isCosmeticOwned(ownedTemplateIds, item.templateId);
+                              const owned = isCosmeticOwned(
+                                ownedTemplateIds,
+                                item.templateId,
+                                unlockAllActive,
+                              );
                               const isEquipped =
                                 Boolean(targetSlot) &&
                                 vault?.equipped[targetSlot!]?.toLowerCase() === item.templateId.toLowerCase();
@@ -3983,7 +3977,11 @@ export default function App() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {uniqueShopOffers.map((offer) => {
-                      const alreadyOwned = isCosmeticOwned(ownedTemplateIds, offer.templateId);
+                      const alreadyOwned = isCosmeticOwned(
+                        ownedTemplateIds,
+                        offer.templateId,
+                        unlockAllActive,
+                      );
                       const canAfford = (vault?.vbucks ?? 0) >= offer.priceVbucks;
                       const targetSlot = CATEGORY_TO_SLOT[offer.category];
                       const isEquipped =
@@ -4028,7 +4026,7 @@ export default function App() {
                             {alreadyOwned ? (
                               <>
                                 <span className="text-xs font-medium text-[#30D158]">
-                                  In Your Locker
+                                  {unlockAllActive ? 'Included in Unlock All' : 'In Your Locker'}
                                 </span>
                                 {targetSlot ? (
                                   <button
@@ -4748,18 +4746,12 @@ export default function App() {
                 </div>
               )}
             </section>
-          ) : activeView === 'launcher' ? (
-            <LauncherPanel vault={vault} onRefreshVault={loadVault} />
           ) : activeView === 'hybrid-dev' ? (
             <HybridDevHubPanel
               vault={vault}
               onRefreshVault={loadVault}
               onMutateVault={mutateVault}
             />
-          ) : activeView === 'friends' ? (
-            <FriendsPanel />
-          ) : activeView === 'lobby' ? (
-            <LobbyTabsPanel accountId={(vault?.accountId || '').trim()} />
           ) : activeView === 'lobby-bots' ? (
             <LobbyBotManagerPanel />
           ) : activeView === 'stw' ? (
@@ -4869,7 +4861,7 @@ export default function App() {
                   </p>
                   <ul className="text-xs text-[#E5E5EA] space-y-2 list-disc pl-4">
                     <li><strong className="text-white">Launching the game:</strong> Automatically merges Project R&apos;s C++20 engine with Epic&apos;s in-engine <span className="font-mono text-[#F5F5F7]">.uasset</span> controllers, NavMesh, and boss spawns.</li>
-                    <li><strong className="text-white">Unlock All + STW:</strong> Unlocks only official released Fortnite items from your locker and modifies local vaults with zero risk to multiplayer saves.</li>
+                    <li><strong className="text-white">Locker &amp; Progression:</strong> Unlock All and Progression modes modify local vaults with zero risk to multiplayer saves.</li>
                     <li><strong className="text-white">Creative 1.0:</strong> Hub and 16 portals load and save locally with 12-digit codes and instant auto-save.</li>
                   </ul>
                 </div>

@@ -9,7 +9,6 @@ import {
   getVaultFavoriteSet,
   type LockerItem,
 } from './vaultStore.ts';
-import { isBuiltInEmoteId } from './builtInEmotes.ts';
 import {
   clearFortniteAssetCache,
   fortniteGgPngUrl,
@@ -24,21 +23,28 @@ import {
   isPinkPlaceholderIconBuffer,
   isPlaceholderIconUrl,
 } from './phIconDetector.ts';
-import { getMyLockerItemKeys, getUnreleasedItemIds, isInMyLocker } from './myLockerAllowlist.ts';
 import {
   evaluatePurgeCandidate,
   sanitizeCosmeticVariants,
   type CosmeticVariantChannelLike,
 } from './releasePurge.ts';
 import {
-  FORCED_COMPETITIVE_TEMPLATE_IDS,
-  getExclusivityLockedVariants,
-  isExclusivityRemovedTemplate,
-} from './exclusivityRules.ts';
-import {
-  buildCompetitiveProfileAttributes,
-  resolveRankedRank,
-} from './competitive.ts';
+  ACQUISITION_METHOD_META,
+  GUARANTEED_BANNER_IDS,
+  HOMEBASE_BANNER_COLORS,
+  buildBannerProfileItems,
+  classifyAcquisition,
+  formatSeasonLabel,
+  getUnreleasedInFilesSet,
+  isUnreleasedInFiles,
+  normalizeBareId,
+  resolveCosmeticVariantsAndTokens,
+  type AcquisitionInfo,
+  type AcquisitionMethodId,
+  type BannerColorDef,
+  type CosmeticSourceStatus,
+  type CosmeticVariantChannel,
+} from './cosmeticAcquisition.ts';
 
 export type LockerSource = 'account' | 'equipped' | 'fortnite_gg' | 'athena_json';
 export type LockerTheme = 'ak47' | 'ak47_square' | 'fortnite_gg';
@@ -399,35 +405,6 @@ const EXCLUSIVE_BY_ID: Record<string, string> = {
 };
 
 /**
- * Official Fortnite-API Cosmetics.Source.* catalog for non-ItemShop releases
- * (old Battle Pass, Season Shop, event/quest rewards, crew/starter packs,
- * promos, hardware, platform, FNCS, Twitch, Save the World, Winterfest).
- * Generated into data/exclusive_catalog.json so Exclusives / OG covers
- * everything, not only the hand-curated IDs below.
- */
-const EXCLUSIVE_CATALOG_FILE = path.resolve('data', 'exclusive_catalog.json');
-let exclusiveCatalogCache: Map<string, string> | null = null;
-
-function getExclusiveCatalog(): Map<string, string> {
-  if (exclusiveCatalogCache) return exclusiveCatalogCache;
-  const map = new Map<string, string>();
-  try {
-    if (fs.existsSync(EXCLUSIVE_CATALOG_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(EXCLUSIVE_CATALOG_FILE, 'utf8')) as {
-        items?: Record<string, unknown>;
-      };
-      for (const [id, reason] of Object.entries(parsed.items || {})) {
-        map.set(id.trim().toLowerCase(), typeof reason === 'string' && reason.trim() ? reason.trim() : 'EXCLUSIVE');
-      }
-    }
-  } catch {
-    // Fall back to the curated list if the catalog file cannot be read.
-  }
-  exclusiveCatalogCache = map;
-  return map;
-}
-
-/**
  * Edit-style / Variant-gated exclusives (items across all categories that have a
  * rare / OG / platform-exclusive edit style that can NEVER return).
  * Any cosmetic matching one of these rules is ALWAYS included in Exclusive / OG.
@@ -619,12 +596,6 @@ export function detectExclusive(
   // 2. Exact exclusive cosmetic IDs across Outfits, Back Blings, Pickaxes, Gliders, Emotes, Wraps, etc.
   const reason = EXCLUSIVE_BY_ID[bare] || EXCLUSIVE_BY_ID[bareRaw];
   if (reason) return { exclusive: true, reason };
-
-  // 2b. Full official source-tag catalog (old Battle Pass, event/quest, promo,
-  // hardware/platform, crew/starter packs, FNCS, Twitch, STW, limited packs).
-  const catalog = getExclusiveCatalog();
-  const catalogReason = catalog.get(bare) || catalog.get(bareRaw);
-  if (catalogReason) return { exclusive: true, reason: catalogReason };
 
   // 3. All Season / Event / Sprite / Ranked Victory Umbrellas & STW progression pickaxes
   if (/^umbrella_/i.test(bare) && !/^umbrella_(bronze|silver|gold|platinum)$/i.test(bare)) {
@@ -1218,87 +1189,6 @@ export function isFortniteGgExportableCosmetic(meta: CosmeticMetadata): boolean 
     return false;
   }
   return true;
-}
-
-/**
- * Strict "official released by Epic / Fortnite" check used by Unlock All + STW.
- * Rejects unreleased flags, PH placeholders, the swept unreleased list and
- * TBD / placeholder / coming-soon names.
- */
-const UNRELEASED_NAME_WORDS = new Set([
-  'tbd',
-  'tba',
-  'placeholder',
-  'unreleased',
-  'wip',
-  'proto',
-  'dummy',
-  'dev',
-  'debug',
-  'test',
-  'testing',
-  'npc',
-  'scrapped',
-  'unfinished',
-]);
-
-/**
- * True when a name/id looks like an unreleased, TBD, placeholder or dev-only
- * cosmetic. Used to keep those items out of every locker and vault surface.
- */
-export function hasUnreleasedNameToken(...values: Array<string | null | undefined>): boolean {
-  for (const raw of values) {
-    const text = String(raw || '').trim().toLowerCase();
-    if (!text) continue;
-    if (/(^|[^a-z])(tbd|tba|placeholder|unreleased|coming soon|scrapped|do not ship)([^a-z]|$)/.test(text)) {
-      return true;
-    }
-    const words = text.split(/[^a-z0-9]+/).filter(Boolean);
-    if (words.some((word) => UNRELEASED_NAME_WORDS.has(word))) return true;
-  }
-  return false;
-}
-
-export function isOfficialReleasedCosmetic(
-  meta: Pick<CosmeticMetadata, 'id' | 'name' | 'isReleased' | 'backendType' | 'rarity'>,
-  unreleasedIds: Set<string> = getUnreleasedItemIds(),
-): boolean {
-  if (!meta.isReleased) return false;
-  const idLower = (meta.id || '').trim().toLowerCase();
-  const name = (meta.name || '').trim().toLowerCase();
-  if (!idLower || !name) return false;
-  if (isPhPlaceholderEntry(meta)) return false;
-  if (hasUnreleasedNameToken(meta.id, meta.name)) return false;
-  if (unreleasedIds.has(idLower)) return false;
-  if (/(^|[^a-z])(tbd|tba|placeholder|unreleased|coming soon)([^a-z]|$)/.test(name)) {
-    return false;
-  }
-  if (isUnreleasedBlacklisted(meta.id, meta.name, '', meta.backendType || '', meta.rarity || '')) {
-    return false;
-  }
-  return true;
-}
-
-/**
- * Official released catalogue entries that Unlock All + STW may unlock:
- * only items already present in the owner's Fortnite.gg My Locker link.
- */
-export function getOfficialUnlockAllMetas(index: CompactMetaIndex): CosmeticMetadata[] {
-  const lockerKeys = getMyLockerItemKeys();
-  const unreleasedIds = getUnreleasedItemIds();
-  const out: CosmeticMetadata[] = [];
-  for (const meta of Object.values(index.itemsById)) {
-    if (!isOfficialReleasedCosmetic(meta, unreleasedIds)) continue;
-    if (!isFortniteGgExportableCosmetic(meta)) continue;
-    if (lockerKeys && !isInMyLocker(lockerKeys, meta.id)) continue;
-    out.push(meta);
-  }
-  return out;
-}
-
-/** Bare ids unlocked by Unlock All + STW (My Locker official released items only). */
-export function getUnlockAllOfficialIds(index: CompactMetaIndex): string[] {
-  return getOfficialUnlockAllMetas(index).map((m) => m.id.toLowerCase());
 }
 
 const SEASON_DATE_RANGES: Array<[string, number]> = [
@@ -1988,7 +1878,7 @@ export function getCosmeticCacheStats(): {
   };
 }
 
-export function buildFallbackMeta(templateId: string, vaultItem?: LockerItem): CosmeticMetadata {
+function buildFallbackMeta(templateId: string, vaultItem?: LockerItem): CosmeticMetadata {
   const parts = templateId.split(':');
   const backendType = parts.length > 1 ? parts[0] : 'AthenaCharacter';
   const rawId = parts.length > 1 ? parts[1] : parts[0];
@@ -2229,6 +2119,7 @@ export interface VaultProfileAccountOverride {
   accountId?: string;
   displayName?: string;
   extraTemplateIds?: string[];
+  grantUnreleasedAssets?: boolean;
 }
 
 function readActiveLinkedAccountFromDisk(): {
@@ -2253,7 +2144,7 @@ function readActiveLinkedAccountFromDisk(): {
     if (!active.accountId) return null;
     return {
       accountId: active.accountId,
-      displayName: (active.displayName || '').replace(/^\s*\[EPIC\]\s*/i, '').trim(),
+      displayName: active.displayName || '',
       epicSyncedTemplateIds: Array.isArray(active.epicSyncedTemplateIds) ? active.epicSyncedTemplateIds : [],
     };
   } catch {
@@ -2268,47 +2159,34 @@ export function buildVaultAthenaProfile(
   profile: Record<string, unknown>;
   itemCount: number;
   unreleasedExcluded: number;
+  unreleasedIncluded: number;
+  bannerCount: number;
+  variantTokenCount: number;
 } {
   const vault = getVault();
   const linkedActive = readActiveLinkedAccountFromDisk();
   const targetAccountId = accountOverride?.accountId || linkedActive?.accountId || vault.accountId;
   const targetDisplayName = accountOverride?.displayName || linkedActive?.displayName || vault.displayName;
   const extraTemplateIds = accountOverride?.extraTemplateIds || linkedActive?.epicSyncedTemplateIds || [];
+  const grantUnreleasedAssets =
+    accountOverride?.grantUnreleasedAssets !== undefined
+      ? Boolean(accountOverride.grantUnreleasedAssets)
+      : Boolean(vault.grantUnreleasedAssets);
   const isUnlockAll = vault.progressionMode === 'unlock_all';
   const favSet = getVaultFavoriteSet(vault, 'both');
   const archSet = getVaultArchivedSet(vault, 'both');
   const items: Record<string, { templateId: string; attributes: Record<string, unknown>; quantity: number }> = {};
   const seen = new Set<string>();
+  const variantTokenSet = new Set<string>();
+  const bannerIds: string[] = [];
   let unreleasedExcluded = 0;
+  let unreleasedIncluded = 0;
 
-  const unreleasedIds = getUnreleasedItemIds();
+  const unreleasedIds = getUnreleasedInFilesSet();
 
-  const pushVariant = (
-    variants: Array<{ channel: string; active: string; owned: string[] }>,
-    channel: string,
-    active: string,
-    owned: string[],
-  ) => {
-    if (variants.some((v) => v.channel.toLowerCase() === channel.toLowerCase())) return;
-    variants.push({ channel, active, owned });
-  };
-
-  const insertCosmetic = (meta: CosmeticMetadata, forceCompetitive = false) => {
+  const buildBaseRuleVariants = (meta: CosmeticMetadata): CosmeticVariantChannel[] => {
     const key = meta.id.toLowerCase();
-    if (
-      !meta.isReleased ||
-      isPhPlaceholderEntry(meta) ||
-      (!forceCompetitive && unreleasedIds.has(key)) ||
-      hasUnreleasedNameToken(meta.id, meta.name)
-    ) {
-      unreleasedExcluded += 1;
-      return;
-    }
-    if (isExclusivityRemovedTemplate(meta.templateId)) return;
-    if (seen.has(key)) return;
-    seen.add(key);
-
-    const variants: Array<{ channel: string; active: string; owned: string[] }> = [];
+    const out: CosmeticVariantChannel[] = [];
     const rule = EXCLUSIVE_STYLE_RULES.find((r) => r.id === key);
     if (rule) {
       const grouped = new Map<string, string[]>();
@@ -2338,37 +2216,43 @@ export function buildVaultAthenaProfile(
       }
       for (const [channelName, owned] of grouped.entries()) {
         if (owned.length > 0) {
-          pushVariant(variants, channelName, owned[owned.length - 1], owned);
+          out.push({ channel: channelName, active: owned[owned.length - 1], owned });
         }
       }
     }
-    if (key.includes('cid_030') && key.includes('halloween')) {
-      variants.length = 0;
-      pushVariant(variants, 'ClothingColor', 'ClothingColor.Mat1', [
-        'ClothingColor.Mat0',
-        'ClothingColor.Mat1',
-        'ClothingColor.Mat2',
-      ]);
-    } else if (key.includes('cid_029') && key.includes('halloween')) {
-      variants.length = 0;
-      pushVariant(variants, 'Material', 'Material.Mat3', [
-        'Material.Mat1',
-        'Material.Mat2',
-        'Material.Mat3',
-      ]);
+    return out;
+  };
+
+  const insertCosmetic = (meta: CosmeticMetadata) => {
+    const key = normalizeBareId(meta.id);
+    const isPh = isPhPlaceholderEntry(meta);
+    const isUnreleased = !meta.isReleased || unreleasedIds.has(key);
+    if (isPh) {
+      unreleasedExcluded += 1;
+      return;
     }
-    if (meta.styleCount > 1) {
-      pushVariant(
-        variants,
-        'Progressive',
-        `Stage${meta.styleCount}`,
-        Array.from({ length: meta.styleCount }, (_, i) => `Stage${i + 1}`),
-      );
+    if (isUnreleased && !grantUnreleasedAssets) {
+      unreleasedExcluded += 1;
+      return;
     }
-    const lockedVariants = getExclusivityLockedVariants(meta.templateId);
-    if (lockedVariants) {
-      variants.splice(0, variants.length, ...lockedVariants);
+    if (seen.has(key)) return;
+    seen.add(key);
+
+    if (isUnreleased && grantUnreleasedAssets) {
+      unreleasedIncluded += 1;
     }
+
+    if (meta.category === 'Banners' || meta.backendType === 'BannerToken') {
+      bannerIds.push(meta.id);
+    }
+
+    const baseVariants = buildBaseRuleVariants(meta);
+    const resolvedVariants = resolveCosmeticVariantsAndTokens(
+      meta.id,
+      meta.name,
+      meta.styleCount,
+      baseVariants,
+    );
 
     const tidLower = meta.templateId.toLowerCase();
     items[meta.templateId] = {
@@ -2380,22 +2264,41 @@ export function buildVaultAthenaProfile(
         max_level_bonus: 0,
         xp: 0,
         level: 1,
-        variants,
+        variants: resolvedVariants.variants,
+        ...(isUnreleased ? { unreleased_in_files: true, source_status: 'UNRELEASED_IN_FILES' } : {}),
       },
       quantity: 1,
     };
+
+    for (const tokenTid of resolvedVariants.variantTokens) {
+      if (!variantTokenSet.has(tokenTid)) {
+        variantTokenSet.add(tokenTid);
+        items[tokenTid] = {
+          templateId: tokenTid,
+          attributes: {
+            item_seen: true,
+            favorite: false,
+            archived: false,
+            max_level_bonus: 0,
+            xp: 0,
+            level: 1,
+          },
+          quantity: 1,
+        };
+      }
+    }
   };
 
-  // Unlock All + STW: ONLY official released cosmetics that are already in My Locker.
   if (isUnlockAll) {
-    const lockerKeys = getMyLockerItemKeys();
     for (const meta of Object.values(index.itemsById)) {
-      if (!isOfficialReleasedCosmetic(meta, unreleasedIds) || !isFortniteGgExportableCosmetic(meta)) {
-        unreleasedExcluded += 1;
-        continue;
-      }
-      if (lockerKeys && !isInMyLocker(lockerKeys, meta.id)) continue;
       insertCosmetic(meta);
+    }
+  } else {
+    // Even in progression mode, ensure all released banner tokens are tracked
+    for (const meta of Object.values(index.itemsById)) {
+      if (meta.category === 'Banners' && meta.isReleased && !isPhPlaceholderEntry(meta)) {
+        bannerIds.push(meta.id);
+      }
     }
   }
 
@@ -2405,10 +2308,6 @@ export function buildVaultAthenaProfile(
       continue;
     }
     const meta = lookupCosmetic(index, item.templateId, item);
-    if (!isOfficialReleasedCosmetic(meta, unreleasedIds)) {
-      unreleasedExcluded += 1;
-      continue;
-    }
     insertCosmetic(meta);
   }
 
@@ -2418,93 +2317,29 @@ export function buildVaultAthenaProfile(
       continue;
     }
     const meta = lookupCosmetic(index, tid);
-    if (!isOfficialReleasedCosmetic(meta, unreleasedIds)) {
-      unreleasedExcluded += 1;
-      continue;
-    }
     insertCosmetic(meta);
   }
 
-  // Max-rank competitive progression: grant every modern Ranked base reward,
-  // kept Arena Champion III wraps, Share the Love Champion Finals spray and
-  // top-placement FNCS Champion rewards, even if My Locker excludes them.
-  const forcedTemplateIds = [...FORCED_COMPETITIVE_TEMPLATE_IDS];
-  for (const tid of forcedTemplateIds) {
-    const meta = lookupCosmetic(index, tid);
-    if (!meta || !meta.isReleased) continue;
-    if (isExclusivityRemovedTemplate(meta.templateId)) continue;
-    insertCosmetic(meta, true);
+  // Inject complete HomebaseBannerIcon & HomebaseBannerColor items into `athena`
+  const bannerItems = buildBannerProfileItems(bannerIds);
+  for (const [bTid, bItem] of Object.entries(bannerItems)) {
+    items[bTid] = bItem;
   }
-
-  // Final competitive sanitizer: strip any mutually exclusive lower division
-  // rewards and enforce full cumulative Ranked / permanent Battle Pass styles.
-  for (const [tid, item] of Object.entries(items)) {
-    if (isExclusivityRemovedTemplate(tid)) {
-      delete items[tid];
-      continue;
-    }
-    const locked = getExclusivityLockedVariants(tid);
-    if (locked) {
-      item.attributes.variants = locked.map((v) => ({
-        channel: v.channel,
-        active: v.active,
-        owned: [...v.owned],
-      }));
-    }
-  }
-
-  // Battle Royale banner + CosmeticLocker item (equipped banner templates, locker slots).
-  const equippedBannerIcon = String((vault as { bannerIcon?: string }).bannerIcon || '').split(':').pop()?.trim() || 'StandardBanner1';
-  const equippedBannerColor = String((vault as { bannerColor?: string }).bannerColor || '').split(':').pop()?.trim() || 'DefaultColor1';
-  for (const tid of [`HomebaseBannerIcon:${equippedBannerIcon}`, `HomebaseBannerColor:${equippedBannerColor}`]) {
-    if (!items[tid]) {
-      items[tid] = { templateId: tid, attributes: { item_seen: true }, quantity: 1 };
-    }
-  }
-  if (!items['CosmeticLocker:cosmeticlocker_athena']) {
-    const safeEquippedId = (raw: string | undefined): string => {
-      const value = String(raw || '').trim();
-      if (!value) return '';
-      const meta = lookupCosmetic(index, value);
-      return isOfficialReleasedCosmetic(meta, unreleasedIds) ? value : '';
-    };
-    const equippedDance = isBuiltInEmoteId(vault.equipped.emote) ? '' : safeEquippedId(vault.equipped.emote);
-    items['CosmeticLocker:cosmeticlocker_athena'] = {
-      templateId: 'CosmeticLocker:cosmeticlocker_athena',
-      attributes: {
-        locker_name: 'Loadout 1',
-        locker_slots_data: {
-          slots: {
-            Character: { items: [safeEquippedId(vault.equipped.character)], activeVariants: [] },
-            Backpack: { items: [safeEquippedId(vault.equipped.backpack)], activeVariants: [] },
-            Pickaxe: { items: [safeEquippedId(vault.equipped.pickaxe)], activeVariants: [] },
-            Glider: { items: [safeEquippedId(vault.equipped.glider)], activeVariants: [] },
-            SkyDiveContrail: { items: [''], activeVariants: [] },
-            Dance: { items: [equippedDance, '', '', '', '', ''], activeVariants: [] },
-            ItemWrap: { items: [safeEquippedId(vault.equipped.wrap), '', '', '', '', '', '', ''], activeVariants: [] },
-            MusicPack: { items: [''], activeVariants: [] },
-            LoadingScreen: { items: [''], activeVariants: [] },
-          },
-        },
-        use_count: 1,
-        banner_icon_template: equippedBannerIcon,
-        banner_color_template: equippedBannerColor,
-      },
-      quantity: 1,
-    };
-  }
+  const bannerCount = Object.keys(bannerItems).length;
 
   const now = new Date().toISOString();
   const effectiveLevel = isUnlockAll ? Math.max(1000, vault.battlePassLevel) : vault.battlePassLevel;
   const effectiveXp = isUnlockAll ? Math.max(80_000_000, vault.xp) : vault.xp;
   const seasonNum = Number.parseInt(vault.buildVersion.replace(/^v/i, ''), 10) || 44;
-  const profileDisplayName = targetDisplayName.replace(/^\s*\[EPIC\]\s*/i, '').trim() || 'Player';
-  const equippedEmote = isBuiltInEmoteId(vault.equipped.emote) ? '' : vault.equipped.emote;
 
   const profile = {
-    displayName: profileDisplayName,
+    displayName: targetDisplayName,
     accountLevel: effectiveLevel,
     unreleasedExcluded,
+    unreleasedIncluded,
+    grantUnreleasedAssets,
+    bannerCount,
+    variantTokenCount: variantTokenSet.size,
     profileRevision: 1,
     profileId: 'athena',
     profileChangesBaseRevision: 1,
@@ -2522,7 +2357,7 @@ export function buildVaultAthenaProfile(
           items,
           stats: {
             attributes: {
-              displayName: profileDisplayName,
+              displayName: targetDisplayName,
               season_num: seasonNum,
               accountLevel: effectiveLevel,
               level: effectiveLevel,
@@ -2531,7 +2366,7 @@ export function buildVaultAthenaProfile(
               book_purchased: true,
               xp: effectiveXp,
               battlestars: isUnlockAll ? Math.max(9999, effectiveLevel * 5) : effectiveLevel * 5,
-              mtx_vbucks: Math.min(vault.vbucks, 250_000),
+              mtx_vbucks: vault.vbucks,
               refund_credits: vault.returnTickets,
               solid_gold_peely_level: Math.trunc((vault.solidGoldPeelyPercent * 350) / 100),
               scratched_8ball_percent: vault.scratched8BallPercent,
@@ -2541,17 +2376,21 @@ export function buildVaultAthenaProfile(
               eliminations: vault.stats.eliminations,
               matches_played: vault.stats.matchesPlayed,
               crown_wins: vault.victoryCrowns ?? 2840,
-              ranked_rank: resolveRankedRank(vault),
-              ranked_tier: resolveRankedRank(vault),
-              ...buildCompetitiveProfileAttributes(vault),
-              banner_icon: equippedBannerIcon,
-              banner_color: equippedBannerColor,
+              ranked_rank: vault.rankedRank || 'Unreal #1',
+              ranked_tier: vault.rankedRank || 'Unreal #1',
               progression_mode: vault.progressionMode,
+              grant_unreleased_assets: grantUnreleasedAssets,
+              favorite_banner_icon: vault.selectedBannerIcon || 'BRS1Level10',
+              favorite_banner_color: vault.selectedBannerColor || 'DefaultColor17',
+              banner_icon: vault.selectedBannerIcon || 'BRS1Level10',
+              banner_color: vault.selectedBannerColor || 'DefaultColor17',
+              banner_count: bannerCount,
+              variant_token_count: variantTokenSet.size,
               favorite_character: vault.equipped.character,
               favorite_backpack: vault.equipped.backpack,
               favorite_pickaxe: vault.equipped.pickaxe,
               favorite_glider: vault.equipped.glider,
-              favorite_dance: [equippedEmote, '', '', '', '', ''],
+              favorite_dance: [vault.equipped.emote, '', '', '', '', ''],
               favorite_itemwraps: [vault.equipped.wrap, '', '', '', '', '', ''],
               favorite_shoes: vault.equipped.shoes || '',
               favorite_companion: vault.equipped.companion || '',
@@ -2573,7 +2412,14 @@ export function buildVaultAthenaProfile(
     serverTime: now,
   };
 
-  return { profile, itemCount: Object.keys(items).length, unreleasedExcluded };
+  return {
+    profile,
+    itemCount: Object.keys(items).length,
+    unreleasedExcluded,
+    unreleasedIncluded,
+    bannerCount,
+    variantTokenCount: variantTokenSet.size,
+  };
 }
 
 export async function syncVaultAthenaFile(
@@ -2727,21 +2573,18 @@ function importFromAccountVault(index: CompactMetaIndex): {
   const vault = getVault();
   const warnings: string[] = [];
   let unreleasedExcluded = 0;
-  const unreleasedIds = getUnreleasedItemIds();
 
   // In Unlock All mode, own EVERY released cosmetic from OT1 through Current Season (excluding unreleased)
   if (vault.progressionMode === 'unlock_all') {
     const allIndexed = Object.values(index.itemsById);
     if (allIndexed.length > 100) {
-      const lockerKeys = getMyLockerItemKeys();
       const seen = new Set<string>();
       const entries: ResolvedLockerEntry[] = [];
       for (const meta of allIndexed) {
-        if (!isOfficialReleasedCosmetic(meta, unreleasedIds) || !isFortniteGgExportableCosmetic(meta)) {
+        if (!meta.isReleased) {
           unreleasedExcluded += 1;
           continue;
         }
-        if (lockerKeys && !isInMyLocker(lockerKeys, meta.id)) continue;
         const key = meta.id.toLowerCase();
         seen.add(key);
         entries.push({
@@ -2790,7 +2633,7 @@ function importFromAccountVault(index: CompactMetaIndex): {
   const seen = new Set<string>();
   for (const item of vault.grantedItems) {
     const meta = lookupCosmetic(index, item.templateId, item);
-    if (!isOfficialReleasedCosmetic(meta, unreleasedIds)) {
+    if (!meta.isReleased) {
       unreleasedExcluded += 1;
       continue;
     }
@@ -2805,7 +2648,7 @@ function importFromAccountVault(index: CompactMetaIndex): {
   }
   for (const tid of linkedActive?.epicSyncedTemplateIds || []) {
     const meta = lookupCosmetic(index, tid);
-    if (!isOfficialReleasedCosmetic(meta, unreleasedIds)) {
+    if (!meta.isReleased) {
       unreleasedExcluded += 1;
       continue;
     }
@@ -3428,7 +3271,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
       const vault = getVault();
       sourceLabel =
         vault.progressionMode === 'unlock_all'
-          ? 'athena.json (My Locker · Official Released)'
+          ? 'athena.json (Released OT1–v44.10)'
           : 'Vault athena.json';
       imported = importFromAthenaJson(built.profile, index);
     } else {
@@ -3439,7 +3282,7 @@ export async function renderLockerCollage(req: LockerRenderRequest): Promise<Loc
     const vault = getVault();
     sourceLabel =
       vault.progressionMode === 'unlock_all'
-        ? 'Unlock All + STW (My Locker · Official Released)'
+        ? 'Unlock All (Released OT1–v44.10)'
         : 'Project R Account Vault';
     imported = importFromAccountVault(index);
   }
@@ -4637,13 +4480,8 @@ export async function queryCosmeticCatalog(opts: CatalogQueryOptions = {}): Prom
   const limit = Math.max(1, Math.min(120, Number(opts.limit) || 48));
   const requestedPage = Math.max(1, Number(opts.page) || 1);
 
-  const unreleasedIds = getUnreleasedItemIds();
   const released = Object.values(index.itemsById || {}).filter(
-    (m) =>
-      m.isReleased &&
-      !isPhPlaceholderEntry(m) &&
-      !unreleasedIds.has(m.id.toLowerCase()) &&
-      !hasUnreleasedNameToken(m.id, m.name),
+    (m) => m.isReleased && !isPhPlaceholderEntry(m),
   );
 
   const filtered = released.filter((m) => {
@@ -4781,3 +4619,415 @@ export async function queryCosmeticCatalog(opts: CatalogQueryOptions = {}): Prom
     cacheStats,
   };
 }
+
+export function getCommonCoreBannerItems(
+  index?: CompactMetaIndex,
+): Record<string, { templateId: string; attributes: Record<string, unknown>; quantity: number }> {
+  const sourceIndex = index || metaIndexMem;
+  const bannerIds: string[] = [];
+  if (sourceIndex?.itemsById) {
+    for (const meta of Object.values(sourceIndex.itemsById)) {
+      if (meta.category === 'Banners' && !isPhPlaceholderEntry(meta)) {
+        bannerIds.push(meta.id);
+      }
+    }
+  } else if (fs.existsSync(META_CACHE_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(META_CACHE_FILE, 'utf8')) as CompactMetaIndex;
+      for (const meta of Object.values(parsed.itemsById || {})) {
+        if (meta.category === 'Banners' && !isPhPlaceholderEntry(meta)) {
+          bannerIds.push(meta.id);
+        }
+      }
+    } catch {
+      // Fallback to GUARANTEED_BANNER_IDS only
+    }
+  }
+  return buildBannerProfileItems(bannerIds);
+}
+
+const BANNER_ALLOWED_HOSTS = new Set(['fortnite.gg', 'fortnite-api.com']);
+
+export function resolveBannerIconCandidates(
+  rawBannerId: string,
+  index: CompactMetaIndex,
+): string[] {
+  const clean = String(rawBannerId || '')
+    .replace(/^HomebaseBannerIcon:/i, '')
+    .replace(/^BannerToken:/i, '')
+    .replace(/[^a-zA-Z0-9_.-]/g, '');
+  if (!clean) return [];
+  const lower = clean.toLowerCase();
+  const candidates: string[] = [];
+
+  const matched =
+    index.itemsById[clean] ||
+    index.itemsById[lower] ||
+    Object.values(index.itemsById).find(
+      (m) => m.category === 'Banners' && normalizeBareId(m.id) === lower,
+    );
+
+  const pushIfAllowed = (u: string | null | undefined) => {
+    if (!u) return;
+    try {
+      const parsed = new URL(u);
+      if (parsed.protocol === 'https:' && BANNER_ALLOWED_HOSTS.has(parsed.hostname.toLowerCase())) {
+        if (!candidates.includes(parsed.toString())) candidates.push(parsed.toString());
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  };
+
+  if (matched) {
+    pushIfAllowed(matched.iconUrl);
+    pushIfAllowed(matched.fallbackIconUrl);
+  }
+
+  const guaranteed = GUARANTEED_BANNER_IDS.find((g) => normalizeBareId(g.id) === lower);
+  if (matched || guaranteed) {
+    const encoded = encodeURIComponent(lower);
+    pushIfAllowed(`https://fortnite-api.com/images/banners/${encoded}/icon.png`);
+    pushIfAllowed(`https://fortnite-api.com/images/banners/${encoded}/smallicon.png`);
+  }
+
+  return candidates;
+}
+
+export interface GoldenCatalogItem extends CosmeticMetadata {
+  acquisition: AcquisitionInfo;
+  sourceStatus: CosmeticSourceStatus;
+  variants: CosmeticVariantChannel[];
+  variantTokens: string[];
+  unlockedVariants: number;
+  totalVariants: number;
+  profileSource: 'athena' | 'athena + common_core';
+  isFavorite: boolean;
+  isArchived: boolean;
+  isGuaranteedBanner?: boolean;
+}
+
+export interface GoldenSummaryCounts {
+  totalUnlocked: number;
+  ogAndExclusives: number;
+  rareBanners: number;
+  battlePass: number;
+  promoHardware: number;
+  stwFounders: number;
+  competitiveRanked: number;
+  itemShop: number;
+  crew: number;
+  freeEvents: number;
+  unreleasedInFiles: number;
+  totalBanners: number;
+}
+
+export interface GoldenCatalogQueryOptions extends CatalogQueryOptions {
+  acquisition?: AcquisitionMethodId | 'all';
+  includeUnreleased?: boolean;
+}
+
+export async function queryGoldenLockerCatalog(opts: GoldenCatalogQueryOptions = {}): Promise<{
+  items: GoldenCatalogItem[];
+  totalFiltered: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summaryCounts: GoldenSummaryCounts;
+  acquisitionCounts: Record<AcquisitionMethodId, number>;
+  acquisitionMeta: typeof ACQUISITION_METHOD_META;
+  categoryCounts: Record<string, number>;
+  bannerColors: BannerColorDef[];
+  selectedBannerIcon: string;
+  selectedBannerColor: string;
+  grantUnreleasedAssets: boolean;
+  buildVersion: string;
+}> {
+  const index = await getCosmeticIndex(false);
+  const vault = getVault();
+  const favSet = getVaultFavoriteSet(vault, 'both');
+  const archSet = getVaultArchivedSet(vault, 'both');
+  const includeUnreleased =
+    opts.includeUnreleased !== undefined
+      ? Boolean(opts.includeUnreleased)
+      : Boolean(vault.grantUnreleasedAssets);
+  const category = opts.category || 'all';
+  const acquisitionFilter = opts.acquisition || 'all';
+  const season = normalizeSeasonFilter(opts.season);
+  const search = (opts.search || '').trim().toLowerCase();
+  const sortMode: LockerSortMode = opts.sort || 'rarity';
+  const limit = Math.max(1, Math.min(120, Number(opts.limit) || 48));
+  const requestedPage = Math.max(1, Number(opts.page) || 1);
+
+  const unreleasedSet = getUnreleasedInFilesSet();
+  const enrichedAll: GoldenCatalogItem[] = [];
+  const seenBare = new Set<string>();
+
+  const enrichEntry = (meta: CosmeticMetadata, isGuaranteedBanner = false): GoldenCatalogItem => {
+    const acq = classifyAcquisition({
+      id: meta.id,
+      templateId: meta.templateId,
+      name: meta.name,
+      category: meta.category,
+      backendType: meta.backendType,
+      seasonNum: meta.seasonNum,
+      priceVbucks: meta.priceVbucks,
+      isReleased: meta.isReleased && !unreleasedSet.has(normalizeBareId(meta.id)),
+      exclusive: meta.exclusive,
+      ogReason: meta.ogReason,
+      shopDays: meta.shopDays,
+      lastShopDate: meta.lastShopDate,
+    });
+    const varRes = resolveCosmeticVariantsAndTokens(meta.id, meta.name, meta.styleCount);
+    const tidLower = meta.templateId.toLowerCase();
+    const isBanner = meta.category === 'Banners' || meta.backendType === 'BannerToken';
+    return {
+      ...meta,
+      iconUrl: isBanner ? `/api/locker/banner-icon/${encodeURIComponent(meta.id)}` : meta.iconUrl,
+      fallbackIconUrl: isBanner ? (meta.iconUrl || meta.fallbackIconUrl) : meta.fallbackIconUrl,
+      acquisition: acq,
+      sourceStatus: acq.sourceStatus,
+      variants: varRes.variants,
+      variantTokens: varRes.variantTokens,
+      unlockedVariants: varRes.unlockedCount,
+      totalVariants: varRes.totalCount,
+      profileSource: isBanner ? 'athena + common_core' : 'athena',
+      isFavorite: favSet.has(tidLower),
+      isArchived: archSet.has(tidLower),
+      isGuaranteedBanner,
+    };
+  };
+
+  for (const meta of Object.values(index.itemsById || {})) {
+    if (isPhPlaceholderEntry(meta)) continue;
+    const bare = normalizeBareId(meta.id);
+    seenBare.add(bare);
+    enrichedAll.push(enrichEntry(meta, false));
+  }
+
+  // Ensure every guaranteed rare/retired banner exists in the catalog UI even offline
+  for (const gb of GUARANTEED_BANNER_IDS) {
+    const bare = normalizeBareId(gb.id);
+    if (seenBare.has(bare)) continue;
+    seenBare.add(bare);
+    enrichedAll.push(
+      enrichEntry(
+        {
+          id: gb.id,
+          templateId: `HomebaseBannerIcon:${bare}`,
+          name: gb.name,
+          backendType: 'BannerToken',
+          category: 'Banners',
+          rarity: gb.method === 'og_season_1' || gb.method === 'exclusive_promo' ? 'legendary' : 'rare',
+          series: gb.method === 'stw_founder' ? 'Save the World' : 'Legacy',
+          iconUrl: null,
+          fallbackIconUrl: `https://fortnite-api.com/images/banners/${encodeURIComponent(bare)}/icon.png`,
+          seasonNum: gb.seasonNum,
+          introductionText: formatSeasonLabel(gb.seasonNum),
+          priceVbucks: 0,
+          styleCount: 0,
+          exclusive: gb.method === 'og_season_1' || gb.method === 'exclusive_promo',
+          ogReason: gb.detail,
+          isReleased: true,
+        },
+        true,
+      ),
+    );
+  }
+
+  const acquisitionCounts: Record<AcquisitionMethodId, number> = {
+    og_season_1: 0,
+    exclusive_promo: 0,
+    battle_pass: 0,
+    stw_founder: 0,
+    competitive_ranked: 0,
+    item_shop: 0,
+    crew: 0,
+    free_event: 0,
+    unreleased: 0,
+  };
+  const categoryCounts: Record<string, number> = { all: 0 };
+  let rareBanners = 0;
+  let totalBanners = 0;
+  let totalUnlocked = 0;
+
+  for (const item of enrichedAll) {
+    acquisitionCounts[item.acquisition.id] += 1;
+    const isUnreleased = item.sourceStatus === 'UNRELEASED_IN_FILES';
+    if (!isUnreleased || includeUnreleased) {
+      totalUnlocked += 1;
+      categoryCounts.all += 1;
+      categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
+      if (item.category === 'Banners') {
+        totalBanners += 1;
+        if (
+          item.acquisition.id === 'og_season_1' ||
+          item.acquisition.id === 'exclusive_promo' ||
+          item.acquisition.id === 'stw_founder' ||
+          item.acquisition.id === 'competitive_ranked' ||
+          item.isGuaranteedBanner
+        ) {
+          rareBanners += 1;
+        }
+      }
+    }
+  }
+
+  const summaryCounts: GoldenSummaryCounts = {
+    totalUnlocked,
+    ogAndExclusives: acquisitionCounts.og_season_1 + acquisitionCounts.exclusive_promo,
+    rareBanners,
+    battlePass: acquisitionCounts.battle_pass,
+    promoHardware: acquisitionCounts.exclusive_promo,
+    stwFounders: acquisitionCounts.stw_founder,
+    competitiveRanked: acquisitionCounts.competitive_ranked,
+    itemShop: acquisitionCounts.item_shop,
+    crew: acquisitionCounts.crew,
+    freeEvents: acquisitionCounts.free_event,
+    unreleasedInFiles: acquisitionCounts.unreleased,
+    totalBanners,
+  };
+
+  const filtered = enrichedAll.filter((m) => {
+    const isUnreleased = m.sourceStatus === 'UNRELEASED_IN_FILES';
+    if (isUnreleased && !includeUnreleased && acquisitionFilter !== 'unreleased') return false;
+    if (acquisitionFilter !== 'all' && m.acquisition.id !== acquisitionFilter) return false;
+    if (opts.exclusivesOnly && m.acquisition.id !== 'og_season_1' && m.acquisition.id !== 'exclusive_promo') {
+      return false;
+    }
+    if (opts.favoritesOnly && !m.isFavorite) return false;
+    if (opts.archivedMode === 'only' && !m.isArchived) return false;
+    if (opts.archivedMode === 'exclude' && m.isArchived) return false;
+    if (!matchesSeasonFilter(m, season)) return false;
+
+    if (category !== 'all') {
+      switch (category) {
+        case 'exclusives':
+          if (m.acquisition.id !== 'og_season_1' && m.acquisition.id !== 'exclusive_promo') return false;
+          break;
+        case 'outfits':
+          if (m.category !== 'Outfits') return false;
+          break;
+        case 'back_blings':
+          if (m.category !== 'Back Blings') return false;
+          break;
+        case 'pickaxes':
+          if (m.category !== 'Pickaxes') return false;
+          break;
+        case 'gliders':
+          if (m.category !== 'Gliders') return false;
+          break;
+        case 'contrails':
+          if (m.category !== 'Contrails') return false;
+          break;
+        case 'emotes':
+          if (m.category !== 'Emotes') return false;
+          break;
+        case 'sprays':
+          if (m.category !== 'Sprays') return false;
+          break;
+        case 'emoticons':
+          if (m.category !== 'Emoticons') return false;
+          break;
+        case 'toys':
+          if (m.category !== 'Toys') return false;
+          break;
+        case 'wraps':
+          if (m.category !== 'Wraps') return false;
+          break;
+        case 'kicks':
+          if (m.category !== 'Kicks') return false;
+          break;
+        case 'sidekicks':
+          if (m.category !== 'Sidekicks') return false;
+          break;
+        case 'vehicles':
+          if (m.category !== 'Vehicles') return false;
+          break;
+        case 'instruments':
+          if (m.category !== 'Instruments') return false;
+          break;
+        case 'jam_tracks':
+          if (m.category !== 'Jam Tracks') return false;
+          break;
+        case 'lego':
+          if (m.category !== 'LEGO') return false;
+          break;
+        case 'fall_guys':
+          if (m.category !== 'Fall Guys') return false;
+          break;
+        case 'music_packs':
+          if (m.category !== 'Music Packs') return false;
+          break;
+        case 'loading_screens':
+          if (m.category !== 'Loading Screens') return false;
+          break;
+        case 'banners':
+          if (m.category !== 'Banners') return false;
+          break;
+      }
+    }
+
+    if (search) {
+      const hay = `${m.name} ${m.id} ${m.templateId} ${m.category} ${m.acquisition.label} ${m.acquisition.detail} ${m.ogReason || ''}`.toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  const acqPriority: Record<AcquisitionMethodId, number> = {
+    og_season_1: 0,
+    exclusive_promo: 1,
+    competitive_ranked: 2,
+    stw_founder: 3,
+    battle_pass: 4,
+    crew: 5,
+    unreleased: 6,
+    free_event: 7,
+    item_shop: 8,
+  };
+
+  filtered.sort((a, b) => {
+    if (sortMode === 'price') {
+      const diff = (b.priceVbucks || 0) - (a.priceVbucks || 0);
+      return diff !== 0 ? diff : a.name.localeCompare(b.name);
+    }
+    if (sortMode === 'season') {
+      const diff = a.seasonNum - b.seasonNum;
+      return diff !== 0 ? diff : a.name.localeCompare(b.name);
+    }
+    if (sortMode === 'alphabetical') {
+      return a.name.localeCompare(b.name);
+    }
+    // Default 'rarity' -> showcase OG & exclusives first, then rarity rank
+    const pDiff = acqPriority[a.acquisition.id] - acqPriority[b.acquisition.id];
+    if (pDiff !== 0) return pDiff;
+    const rankA = RARITY_PALETTE[a.rarity]?.rank ?? 30;
+    const rankB = RARITY_PALETTE[b.rarity]?.rank ?? 30;
+    if (rankA !== rankB) return rankA - rankB;
+    return a.name.localeCompare(b.name);
+  });
+
+  const totalFiltered = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / limit));
+  const page = Math.min(requestedPage, totalPages);
+  const start = (page - 1) * limit;
+
+  return {
+    items: filtered.slice(start, start + limit),
+    totalFiltered,
+    page,
+    limit,
+    totalPages,
+    summaryCounts,
+    acquisitionCounts,
+    acquisitionMeta: ACQUISITION_METHOD_META,
+    categoryCounts,
+    bannerColors: HOMEBASE_BANNER_COLORS,
+    selectedBannerIcon: vault.selectedBannerIcon || 'BRS1Level10',
+    selectedBannerColor: vault.selectedBannerColor || 'DefaultColor17',
+    grantUnreleasedAssets: Boolean(vault.grantUnreleasedAssets),
+    buildVersion: vault.buildVersion || '44.10',
+  };
+}
+
