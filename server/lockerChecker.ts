@@ -40,6 +40,13 @@ import {
   resolveRankedRank,
 } from './competitive.ts';
 
+let onAthenaFileSynced: (() => void) | null = null;
+
+/** Called after `athena.json` is written so the local backend can mirror the locker. */
+export function setOnAthenaFileSynced(callback: (() => void) | null): void {
+  onAthenaFileSynced = callback;
+}
+
 export type LockerSource = 'account' | 'equipped' | 'fortnite_gg' | 'athena_json';
 export type LockerTheme = 'ak47' | 'ak47_square' | 'fortnite_gg';
 export type LockerCategoryFilter =
@@ -1268,7 +1275,12 @@ export function isOfficialReleasedCosmetic(
   const name = (meta.name || '').trim().toLowerCase();
   if (!idLower || !name) return false;
   if (isPhPlaceholderEntry(meta)) return false;
-  if (hasUnreleasedNameToken(meta.id, meta.name)) return false;
+  const legitJamTrack =
+    (meta.backendType || '').trim().toLowerCase() === 'sparkssong' &&
+    idLower.startsWith('sid_placeholder_');
+  if (hasUnreleasedNameToken(meta.name) || (!legitJamTrack && hasUnreleasedNameToken(meta.id))) {
+    return false;
+  }
   if (unreleasedIds.has(idLower)) return false;
   if (/(^|[^a-z])(tbd|tba|placeholder|unreleased|coming soon)([^a-z]|$)/.test(name)) {
     return false;
@@ -2295,11 +2307,14 @@ export function buildVaultAthenaProfile(
 
   const insertCosmetic = (meta: CosmeticMetadata, forceCompetitive = false) => {
     const key = meta.id.toLowerCase();
+    const legitJamTrack =
+      (meta.backendType || '').toLowerCase() === 'sparkssong' && key.startsWith('sid_placeholder_');
     if (
       !meta.isReleased ||
       isPhPlaceholderEntry(meta) ||
       (!forceCompetitive && unreleasedIds.has(key)) ||
-      hasUnreleasedNameToken(meta.id, meta.name)
+      hasUnreleasedNameToken(meta.name) ||
+      (!legitJamTrack && hasUnreleasedNameToken(meta.id))
     ) {
       unreleasedExcluded += 1;
       return;
@@ -2588,6 +2603,7 @@ export async function syncVaultAthenaFile(
   try {
     fs.mkdirSync(path.dirname(ATHENA_EXPORT_FILE), { recursive: true });
     fs.writeFileSync(ATHENA_EXPORT_FILE, JSON.stringify(built.profile), 'utf8');
+    onAthenaFileSynced?.();
   } catch (err) {
     console.warn('Could not persist athena.json:', err instanceof Error ? err.message : err);
   }

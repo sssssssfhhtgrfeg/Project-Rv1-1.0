@@ -31,7 +31,7 @@ export function LockerCardGenerator() {
   const [showSeasonBadges, setShowSeasonBadges] = useState(true);
   const [showVariantCounts, setShowVariantCounts] = useState(true);
   const [excludeSpraysEmojis, setExcludeSpraysEmojis] = useState(true);
-  const [targetBuild, setTargetBuild] = useState('14.60');
+  const [targetBuild, setTargetBuild] = useState('');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -1,7 +1,7 @@
-use project_r_shared::{AccountVault, McpItem};
+use project_r_shared::{AccountVault, McpItem, ProgressionMode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -11,6 +11,14 @@ pub struct LegacyImportReport {
     pub skipped_duplicates: usize,
     pub imported_shop_entries: usize,
     pub total_athena_items: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LockerReplaceReport {
+    pub replaced_items: usize,
+    pub previous_items: usize,
+    pub total_athena_items: usize,
+    pub display_name: String,
 }
 
 fn normalize_template_id(raw: &str) -> String {
@@ -173,6 +181,177 @@ pub fn import_legacy_values(
         skipped_duplicates,
         imported_shop_entries,
         total_athena_items: athena.items.len(),
+    })
+}
+
+/// Replace the entire `athena` item map and stats from a portal `athena.json`
+/// QueryProfile. Unlike `import_legacy_values` (additive), this removes stale or
+/// held items and matches the portal's Unlock All locker exactly.
+pub fn replace_athena_from_athena_json(
+    vault: &mut AccountVault,
+    root: &Value,
+) -> Result<LockerReplaceReport, String> {
+    let profile = root
+        .get("profileChanges")
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.iter().find_map(|c| c.get("profile")))
+        .or_else(|| root.get("profile"))
+        .unwrap_or(root);
+    let items_obj = profile
+        .get("items")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "athena.json has no items object".to_string())?;
+
+    let mut items: BTreeMap<String, McpItem> = BTreeMap::new();
+    for item in items_obj.values() {
+        let Some(tid) = item.get("templateId").and_then(Value::as_str) else {
+            continue;
+        };
+        let tid = normalize_template_id(tid);
+        if tid.is_empty() {
+            continue;
+        }
+        let attributes = item.get("attributes").cloned().unwrap_or_else(|| json!({}));
+        let quantity = item.get("quantity").and_then(Value::as_i64).unwrap_or(1).max(1);
+        items.insert(
+            tid.clone(),
+            McpItem {
+                template_id: tid,
+                attributes,
+                quantity,
+            },
+        );
+    }
+
+    let display_name = profile
+        .get("displayName")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            profile
+                .get("stats")
+                .and_then(|s| s.get("attributes"))
+                .and_then(|a| a.get("displayName"))
+                .and_then(Value::as_str)
+        })
+        .map(|s| s.trim().trim_start_matches("[EPIC]").trim().to_string())
+        .filter(|s| !s.is_empty() && s.len() <= 32);
+
+    let attrs = profile
+        .get("stats")
+        .and_then(|s| s.get("attributes"))
+        .and_then(Value::as_object);
+    let level = attrs
+        .and_then(|a| {
+            a.get("accountLevel")
+                .or_else(|| a.get("level"))
+                .or_else(|| a.get("book_level"))
+        })
+        .and_then(Value::as_u64);
+    let xp = attrs.and_then(|a| a.get("xp")).and_then(Value::as_u64);
+    let vbucks = attrs
+        .and_then(|a| a.get("mtx_vbucks"))
+        .and_then(Value::as_i64)
+        .map(|v| v.clamp(0, 250_000));
+    let refund_credits = attrs
+        .and_then(|a| a.get("refund_credits"))
+        .and_then(Value::as_u64);
+    let unlock_all = attrs
+        .and_then(|a| a.get("progression_mode"))
+        .and_then(Value::as_str)
+        .map(|m| m.eq_ignore_ascii_case("unlock_all"))
+        .unwrap_or(false);
+
+    let now = chrono::Utc::now();
+    let (previous_items, total_athena_items) = {
+        let athena = vault
+            .profiles
+            .get_mut("athena")
+            .ok_or_else(|| "athena profile missing from account vault".to_string())?;
+        let previous_items = athena.items.len();
+        athena.items = items;
+        if let Some(stats) = profile.get("stats") {
+            athena.stats = stats.clone();
+        }
+        if let Some(name) = &display_name {
+            if let Some(attrs) = athena
+                .stats
+                .get_mut("attributes")
+                .and_then(Value::as_object_mut)
+            {
+                attrs.insert("displayName".to_string(), json!(name));
+            }
+        }
+        athena.rvn = athena.rvn.saturating_add(1);
+        athena.command_revision = athena.command_revision.saturating_add(1);
+        athena.updated = now;
+        (previous_items, athena.items.len())
+    };
+
+    if let Some(name) = display_name.clone() {
+        vault.display_name = name;
+    }
+    if let Some(level) = level {
+        vault.battle_pass_level = u32::try_from(level).unwrap_or(u32::MAX).min(100_000);
+    }
+    if let Some(xp) = xp {
+        vault.xp = xp;
+    }
+    if let Some(vbucks) = vbucks {
+        vault.vbucks = vbucks;
+    }
+    if let Some(credits) = refund_credits {
+        vault.return_tickets = u32::try_from(credits).unwrap_or(0).min(1000);
+    }
+    if unlock_all {
+        vault.progression_mode = ProgressionMode::UnlockAll;
+    }
+    if vbucks.is_some() || refund_credits.is_some() {
+        if let Some(common_core) = vault.profiles.get_mut("common_core") {
+            let mut changed = false;
+            if let Some(vbucks) = vbucks {
+                if let Some(item) = common_core.items.get_mut("Currency:MtxPurchased") {
+                    if item.quantity != vbucks {
+                        item.quantity = vbucks;
+                        changed = true;
+                    }
+                } else {
+                    common_core.items.insert(
+                        "Currency:MtxPurchased".to_string(),
+                        McpItem {
+                            template_id: "Currency:MtxPurchased".to_string(),
+                            attributes: json!({ "platform": "Shared" }),
+                            quantity: vbucks,
+                        },
+                    );
+                    changed = true;
+                }
+            }
+            if let Some(credits) = refund_credits {
+                if let Some(attrs) = common_core
+                    .stats
+                    .get_mut("attributes")
+                    .and_then(Value::as_object_mut)
+                {
+                    if attrs.get("refund_credits").and_then(Value::as_u64) != Some(credits) {
+                        attrs.insert("refund_credits".to_string(), json!(credits));
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                common_core.rvn = common_core.rvn.saturating_add(1);
+                common_core.command_revision = common_core.command_revision.saturating_add(1);
+                common_core.updated = now;
+            }
+        }
+    }
+    vault.updated_at = now;
+
+    Ok(LockerReplaceReport {
+        replaced_items: total_athena_items,
+        previous_items,
+        total_athena_items,
+        display_name: display_name.unwrap_or_else(|| vault.display_name.clone()),
     })
 }
 

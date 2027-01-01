@@ -963,7 +963,7 @@ function createDefaultVault(mode: PortalSessionMode = 'offline_single_player'): 
       vehicle: 'AthenaBackpack:BID_619_Turbo',
       companion: 'CosmeticCompanion:Companion_Louis',
       instrument: 'SparksGuitar:Sparks_AgarBelly_Guitar',
-      jamTrack: 'SparksSong:sid_placeholder_649',
+      jamTrack: '',
       sprite: 'sprite_fin',
     },
     spriteProgress: {
@@ -1371,7 +1371,7 @@ export const CURATED_PRESETS: Record<string, CuratedLockerPreset> = {
       vehicle: 'AthenaBackpack:BID_619_Turbo',
       companion: 'CosmeticCompanion:Companion_Louis',
       instrument: 'SparksGuitar:Sparks_AgarBelly_Guitar',
-      jamTrack: 'SparksSong:sid_placeholder_649',
+      jamTrack: '',
       sprite: 'sprite_fin',
     },
     emotes: [
@@ -1409,7 +1409,7 @@ export const CURATED_PRESETS: Record<string, CuratedLockerPreset> = {
       vehicle: 'AthenaBackpack:BID_619_Turbo',
       companion: 'CosmeticCompanion:Companion_AutoMeow',
       instrument: 'SparksGuitar:Sparks_AgarBelly_Guitar',
-      jamTrack: 'SparksSong:sid_placeholder_649',
+      jamTrack: '',
       sprite: 'sprite_zee',
     },
     emotes: [
@@ -1447,7 +1447,7 @@ export const CURATED_PRESETS: Record<string, CuratedLockerPreset> = {
       vehicle: 'AthenaBackpack:BID_619_Turbo',
       companion: 'CosmeticCompanion:Companion_Louis',
       instrument: 'SparksGuitar:Sparks_AgarBelly_Guitar',
-      jamTrack: 'SparksSong:sid_placeholder_649',
+      jamTrack: '',
       sprite: 'sprite_air',
     },
     sprites: {
@@ -1471,7 +1471,7 @@ export const CURATED_PRESETS: Record<string, CuratedLockerPreset> = {
       vehicle: 'AthenaBackpack:BID_619_Turbo',
       companion: 'CosmeticCompanion:Companion_Louis',
       instrument: 'SparksGuitar:Sparks_AgarBelly_Guitar',
-      jamTrack: 'SparksSong:sid_placeholder_649',
+      jamTrack: '',
       sprite: 'sprite_air',
     },
     sprites: {

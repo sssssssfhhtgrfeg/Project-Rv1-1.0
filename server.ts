@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import { config as applyDotenvConfig } from 'dotenv';
+applyDotenvConfig({ path: '.env.local', override: true });
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -59,6 +61,7 @@ import {
   getUnlockAllOfficialIds,
   queryCosmeticCatalog,
   renderLockerCollage,
+  setOnAthenaFileSynced,
   syncVaultAthenaFile,
   type LockerCategoryFilter,
   type LockerSortMode,
@@ -2515,6 +2518,35 @@ app.post('/api/vault/launcher', (req, res) => {
 });
 
 /**
+ * Mirror the portal's `athena.json` locker into the local Rust backend's primary
+ * account so the game and Locker Card Generator serve the same 21k locker.
+ */
+async function syncVaultAthenaToBackend(): Promise<boolean> {
+  const adminAddr = (process.env.PROJECTR_ADMIN_ADDR || '127.0.0.1:3553')
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/$/, '');
+  const secret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (secret) headers['X-ProjectR-Admin-Secret'] = secret;
+  try {
+    const upstream = await fetch(`http://${adminAddr}/api/projectr/admin/sync-locker`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+      signal: AbortSignal.timeout(20000),
+    });
+    return upstream.ok;
+  } catch {
+    return false;
+  }
+}
+
+setOnAthenaFileSynced(() => {
+  void syncVaultAthenaToBackend();
+});
+
+/**
  * Forward the four creator toggles to the local Rust backend (best effort).
  * The backend stores them in the redb vault and applies them to the athena/common_core
  * profile attributes; the hook and gameserver read the same JSON shape.
@@ -2546,8 +2578,12 @@ function forwardPortalSyncToBackend(v: {
   const secret = (process.env.PROJECTR_ADMIN_SECRET || '').trim();
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (secret) headers['X-ProjectR-Admin-Secret'] = secret;
+  const portalDisplayName =
+    typeof v.displayName === 'string' ? v.displayName.trim().replace(/^\s*\[EPIC\]\s*/i, '').slice(0, 32) : '';
   const payload = {
-    displayName: typeof v.displayName === 'string' ? v.displayName.trim().replace(/^\s*\[EPIC\]\s*/i, '').slice(0, 32) : undefined,
+    // Fresh portal vaults use generated `Player_XXXX` names; do not overwrite the
+    // linked Epic name (mcarmiela) mirrored from athena.json.
+    displayName: portalDisplayName && !/^Player_[A-Z0-9]{4,}$/i.test(portalDisplayName) ? portalDisplayName : undefined,
     disableMarks: v.disableMarks === true,
     classicEmoteWheel: v.classicEmoteWheel === true,
     victoryCrowns: typeof v.victoryCrowns === 'number' ? Math.max(0, Math.min(99999, Math.trunc(v.victoryCrowns))) : 2840,
@@ -2638,6 +2674,7 @@ async function performUnlockAllPlusStw(): Promise<{
   } catch {
     // Non-fatal: vault state is already saved.
   }
+  forwardPortalSyncToBackend(updated);
   return {
     vault: getVault(),
     stwCounts: snapshot.counts,
@@ -5390,15 +5427,17 @@ export class ErrorOverlay extends HTMLElement {}
   const bindHost = (process.env['HOST'] || '127.0.0.1').trim() || '127.0.0.1';
   const httpServer = app.listen(port, bindHost, () => {
     console.log(`Project R Discord Portal listening on http://${bindHost}:${port}`);
-    void syncVaultAthenaFile().catch(() => {});
+    const initialAthenaSync = syncVaultAthenaFile().catch(() => {});
     startOfficialReleaseWatcher({
       onSynced: () => forwardPortalSyncToBackend({ ...getVault(), syncScope: 'both' }),
     });
     void startLocalBackendRuntime()
-      .then((status) => {
+      .then(async (status) => {
         console.log(
           `Project R local backend ON (HTTP :${status.ports.http}, XMPP :${status.ports.xmpp}, Admin/Bots :${status.ports.admin})`,
         );
+        await initialAthenaSync;
+        await syncVaultAthenaToBackend();
       })
       .catch((err) => {
         console.warn('Could not auto-start local backend:', err instanceof Error ? err.message : err);

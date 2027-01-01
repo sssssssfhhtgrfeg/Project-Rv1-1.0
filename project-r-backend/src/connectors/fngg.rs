@@ -1130,14 +1130,16 @@ pub struct FnggLockerExport {
 
 /// Merge items from the portal's `athena.json` into `vault` (additive).
 /// Returns the number of imported items.
+#[allow(dead_code)]
 pub fn merge_portal_athena_json(vault: &mut AccountVault, root: &Value) -> usize {
     crate::legacy_importer::import_legacy_values(vault, Some(root), None)
         .map(|report| report.imported_items)
         .unwrap_or(0)
 }
 
-/// Clone `vault` and merge the portal locker file (`ProjectR_Data/athena.json`)
-/// when present. The export then reflects Unlock All, presets and STW grants.
+/// Clone `vault` and replace its athena locker from the portal locker file
+/// (`ProjectR_Data/athena.json`) when present. The clone then reflects the
+/// exact Unlock All / My Locker / competitive locker served by the portal.
 /// The stored backend vault is never changed.
 pub fn merged_vault_with_portal_locker(vault: &AccountVault) -> AccountVault {
     let mut merged = vault.clone();
@@ -1149,7 +1151,9 @@ pub fn merged_vault_with_portal_locker(vault: &AccountVault) -> AccountVault {
         .unwrap_or_else(|| PathBuf::from(PORTAL_ATHENA_JSON_PATH));
     if let Ok(raw) = fs::read_to_string(&path) {
         if let Ok(root) = serde_json::from_str::<Value>(&raw) {
-            let _ = merge_portal_athena_json(&mut merged, &root);
+            if let Err(err) = crate::legacy_importer::replace_athena_from_athena_json(&mut merged, &root) {
+                eprintln!("[fngg] Could not read portal athena.json for card/export: {err}");
+            }
         }
     }
     merged

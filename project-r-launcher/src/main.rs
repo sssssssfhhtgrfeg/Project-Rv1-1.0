@@ -1710,14 +1710,14 @@ impl eframe::App for ProjectRLauncherApp {
                         );
                         ui.separator();
                         ui.label(format!(
-                            "Server API key (ProjectR.toml/.env): {}",
+                            "Server API key (ProjectR.toml/.env/.env.local): {}",
                             if raika_key_present { "configured" } else { "not configured" }
                         ));
                     });
                     match self.raika_tab {
                         RaikaImportTab::ApiSync => {
                             if !raika_key_present {
-                                ui.small("RAIKA_API_KEY is not configured on this launcher/server. Get a key from @Raika_CheckBot on Telegram (Settings -> API Key), set RAIKA_API_KEY in .env or ProjectR.toml, then restart ProjectR-Backend. Docs: https://api.raika.gg/docs");
+                                ui.small("RAIKA_API_KEY is not configured on this launcher/server. Get a key from @Raika_CheckBot on Telegram (Settings -> API Key), set RAIKA_API_KEY in .env.local, .env or ProjectR.toml, then restart ProjectR-Backend. Docs: https://api.raika.gg/docs");
                             }
                             ui.horizontal(|ui| {
                                 ui.label("Check ID (blank starts a new Raika check):");
@@ -1805,7 +1805,7 @@ impl eframe::App for ProjectRLauncherApp {
                     match self.raika_tab {
                         RaikaImportTab::ApiSync => {
                             if !raika_key_present {
-                                ui.small("RAIKA_API_KEY not configured. Get a key from @Raika_CheckBot on Telegram (Settings -> API Key), set RAIKA_API_KEY in .env or ProjectR.toml, then restart ProjectR-Backend. Docs: https://api.raika.gg/docs");
+                                ui.small("RAIKA_API_KEY not configured. Get a key from @Raika_CheckBot on Telegram (Settings -> API Key), set RAIKA_API_KEY in .env.local, .env or ProjectR.toml, then restart ProjectR-Backend. Docs: https://api.raika.gg/docs");
                             }
                             ui.horizontal(|ui| {
                                 ui.label("Check ID (blank starts a new Raika check):");

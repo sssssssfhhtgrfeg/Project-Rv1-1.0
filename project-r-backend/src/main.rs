@@ -108,6 +108,36 @@ fn verify_admin_header(headers: &HeaderMap) -> Result<(), (StatusCode, Json<serd
     }
 }
 
+/// The web portal / launcher use their local portal account ID (for example
+/// `ProjectR_Offline_B5BD82F2`) or `ProjectR_Offline_Account`. The game logs in
+/// to the backend's persisted primary account. Resolve those aliases so portal
+/// locker cards, Raika imports and Fortnite.GG imports all hit the game account.
+fn canonical_portal_account_id(state: &AppState, requested: &str) -> String {
+    let clean = requested.trim();
+    let primary = state.store.primary_account_id().to_string();
+    if clean.is_empty()
+        || matches!(
+            clean,
+            "ProjectR_OfflineUser" | "ProjectRUser" | "ProjectR_Offline_Account"
+        )
+    {
+        return primary;
+    }
+    if clean.eq_ignore_ascii_case(&state.store.primary_account_id()) {
+        return primary;
+    }
+    if let Ok(raw) = std::fs::read_to_string("ProjectR_Data/portal_vault.json") {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(id) = value.get("accountId").and_then(|v| v.as_str()) {
+                if clean.eq_ignore_ascii_case(id.trim()) {
+                    return primary;
+                }
+            }
+        }
+    }
+    clean.to_string()
+}
+
 fn extract_client_version(headers: &HeaderMap, state: &AppState) -> String {
     if let Some(hdr) = headers.get("x-projectr-build").and_then(|v| v.to_str().ok()) {
         if is_supported_build_version(hdr) {
@@ -325,7 +355,7 @@ async fn import_raika_impl(
     account_id: String,
     req: RaikaSyncRequest,
 ) -> axum::response::Response {
-    let account_id = account_id.trim().to_string();
+    let account_id = canonical_portal_account_id(&state, account_id.trim());
     if !friends::valid_account_id(&account_id) {
         return raika_json_error(
             StatusCode::BAD_REQUEST,
@@ -475,7 +505,7 @@ async fn import_fngg_impl(
     account_id: String,
     req: FnggImportRequest,
 ) -> axum::response::Response {
-    let account_id = account_id.trim().to_string();
+    let account_id = canonical_portal_account_id(&state, account_id.trim());
     if !friends::valid_account_id(&account_id) {
         return raika_json_error(
             StatusCode::BAD_REQUEST,
@@ -628,7 +658,8 @@ async fn project_fngg_export_get(
             "Invalid account_id.",
         );
     }
-    let vault = match state.store.get_or_create_account(clean_id, clean_id) {
+    let resolved_id = canonical_portal_account_id(&state, clean_id);
+    let vault = match state.store.get_or_create_account(&resolved_id, &resolved_id) {
         Ok(v) => v,
         Err(e) => {
             return raika_json_error(
@@ -638,6 +669,7 @@ async fn project_fngg_export_get(
             )
         }
     };
+    let vault = connectors::fngg::merged_vault_with_portal_locker(&vault);
     let allowlist = connectors::fngg::load_fngg_export_allowlist();
     let map = state.fngg.item_map_local();
     match connectors::fngg::build_fngg_export_response(&vault, &map, allowlist.as_ref()) {
@@ -738,7 +770,8 @@ async fn project_locker_image_get(
         page,
     };
 
-    let vault = match state.store.get_or_create_account(clean_id, clean_id) {
+    let resolved_id = canonical_portal_account_id(&state, clean_id);
+    let vault = match state.store.get_or_create_account(&resolved_id, &resolved_id) {
         Ok(v) => v,
         Err(e) => {
             return raika_json_error(
@@ -748,6 +781,7 @@ async fn project_locker_image_get(
             )
         }
     };
+    let vault = connectors::fngg::merged_vault_with_portal_locker(&vault);
     match state
         .locker_renderer
         .render_from_vault(&vault, &state.store, &state.config, &query)
@@ -3372,6 +3406,79 @@ async fn post_portal_sync(
             (StatusCode::OK, Json(body))
         }
         Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn admin_sync_locker(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err.into_response();
+    }
+    let requested = payload
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(state.store.primary_account_id());
+    let account_id = canonical_portal_account_id(&state, requested);
+    let path = payload
+        .get("athena_path")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(StdPath::new)
+        .map(StdPath::to_path_buf)
+        .or_else(|| {
+            std::env::var("PROJECTR_PORTAL_ATHENA_JSON")
+                .ok()
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty())
+                .map(std::path::PathBuf::from)
+        })
+        .unwrap_or_else(|| std::path::PathBuf::from("ProjectR_Data/athena.json"));
+    let raw = match std::fs::read_to_string(&path) {
+        Ok(r) => r,
+        Err(e) => {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                format!("Could not read portal athena.json at {}: {e}", path.display()),
+            )
+            .into_response()
+        }
+    };
+    let root: serde_json::Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(e) => {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                format!("Invalid JSON in {}: {e}", path.display()),
+            )
+            .into_response()
+        }
+    };
+    let mut report = None;
+    let updated = state.store.mutate_account(&account_id, |vault| {
+        let r = legacy_importer::replace_athena_from_athena_json(vault, &root)?;
+        report = Some(r);
+        Ok(())
+    });
+    match updated {
+        Ok(vault) => {
+            broadcast_profile_updates(&state, &account_id, &vault, &["athena"], "PortalLockerSync");
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "ok": true,
+                    "accountId": account_id,
+                    "report": report,
+                })),
+            )
+                .into_response()
+        }
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e).into_response(),
     }
 }
 
@@ -7318,7 +7425,8 @@ async fn project_fngg_link_get(
     if clean_id.is_empty() {
         return api_error(StatusCode::BAD_REQUEST, "Account ID is required.");
     }
-    let vault = match state.store.get_or_create_account(clean_id, clean_id) {
+    let resolved_id = canonical_portal_account_id(&state, clean_id);
+    let vault = match state.store.get_or_create_account(&resolved_id, &resolved_id) {
         Ok(v) => v,
         Err(e) => return api_error(StatusCode::NOT_FOUND, format!("Account not found: {e}")),
     };
@@ -8427,6 +8535,7 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
         .route("/api/projectr/admin/season", post(admin_set_season))
         .route("/api/projectr/admin/shop/lockout", post(admin_shop_lockout))
         .route("/api/projectr/admin/import_legacy", post(admin_import_legacy))
+        .route("/api/projectr/admin/sync-locker", post(admin_sync_locker))
         .route("/api/projectr/servers/pool", get(server_pool_list).post(server_pool_allocate))
         .route("/api/projectr/servers/pool/:match_id/reclaim", post(server_pool_reclaim))
         .route(

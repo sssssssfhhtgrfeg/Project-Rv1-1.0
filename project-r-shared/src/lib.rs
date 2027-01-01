@@ -17,13 +17,14 @@ pub use connectors::raika::*;
 pub mod locker_render;
 pub use locker_render::*;
 
-fn read_dotenv_value(key: &str) -> Option<String> {
-    let raw = fs::read_to_string(".env").ok()?;
+fn read_dotenv_file_value(path: &str, key: &str) -> Option<String> {
+    let raw = fs::read_to_string(path).ok()?;
     for line in raw.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
+        let trimmed = trimmed.strip_prefix("export ").map(str::trim).unwrap_or(trimmed);
         let Some((name, rest)) = trimmed.split_once('=') else {
             continue;
         };
@@ -40,6 +41,11 @@ fn read_dotenv_value(key: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Read a key from `.env.local` first (Freebuff project secrets) and `.env` second.
+fn read_dotenv_value(key: &str) -> Option<String> {
+    read_dotenv_file_value(".env.local", key).or_else(|| read_dotenv_file_value(".env", key))
 }
 
 fn default_raika_base_url() -> String {
@@ -1228,24 +1234,25 @@ impl Default for ProjectRConfig {
 
 impl ProjectRConfig {
     fn apply_raika_env_overrides(&mut self) {
-        if let Ok(key) = std::env::var("RAIKA_API_KEY") {
-            let key = key.trim();
-            if !key.is_empty() {
-                self.raika_api_key = Some(key.to_string());
-            }
-        } else if let Some(key) = read_dotenv_value("RAIKA_API_KEY") {
+        let key = std::env::var("RAIKA_API_KEY")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .or_else(|| read_dotenv_value("RAIKA_API_KEY"));
+        if let Some(key) = key {
             self.raika_api_key = Some(key);
         }
-        if let Ok(base) = std::env::var("RAIKA_BASE_URL") {
-            let base = base.trim().trim_end_matches('/');
-            if !base.is_empty() {
-                self.raika_base_url = base.to_string();
-            }
-        } else if let Some(base) = read_dotenv_value("RAIKA_BASE_URL") {
-            let base = base.trim_end_matches('/');
-            if !base.is_empty() {
-                self.raika_base_url = base.to_string();
-            }
+        let base = std::env::var("RAIKA_BASE_URL")
+            .ok()
+            .map(|v| v.trim().trim_end_matches('/').to_string())
+            .filter(|v| !v.is_empty())
+            .or_else(|| {
+                read_dotenv_value("RAIKA_BASE_URL")
+                    .map(|v| v.trim_end_matches('/').to_string())
+                    .filter(|v| !v.is_empty())
+            });
+        if let Some(base) = base {
+            self.raika_base_url = base;
         }
         if let Ok(header) = std::env::var("RAIKA_AUTH_HEADER") {
             let header = header.trim();
