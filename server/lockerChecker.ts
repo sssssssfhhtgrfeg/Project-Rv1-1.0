@@ -2334,7 +2334,8 @@ export function buildVaultAthenaProfile(
                       ? 'Progressive'
                       : ch;
         const stage = rawTag.slice(dotIdx + 1);
-        const normalizedStage = `${channelName}.${stage.charAt(0).toUpperCase()}${stage.slice(1)}`;
+        const stageName = `${stage.charAt(0).toUpperCase()}${stage.slice(1)}`;
+        const normalizedStage = channelName === 'Progressive' ? stageName : `${channelName}.${stageName}`;
         const existing = grouped.get(channelName) || [];
         if (!existing.includes(normalizedStage)) existing.push(normalizedStage);
         grouped.set(channelName, existing);
@@ -4961,6 +4962,49 @@ export interface GoldenCatalogQueryOptions extends CatalogQueryOptions {
   includeUnreleased?: boolean;
 }
 
+interface GoldenProfileItemLike {
+  templateId?: string | null;
+  attributes?: { variants?: unknown } | null;
+}
+
+let goldenProfileItemsCache: { signature: string; items: Record<string, GoldenProfileItemLike> } | null = null;
+
+function getGoldenProfileItems(index: any): Record<string, GoldenProfileItemLike> {
+  const vault = getVault() as any;
+  const trackedFiles = [
+    path.resolve('ProjectR_Data', 'portal_vault.json'),
+    path.resolve('public', 'devsite', 'fngg-locker.json'),
+    path.resolve('data', 'fngg_unreleased.json'),
+    path.resolve('data', 'competitive_variants.json'),
+    path.resolve('ProjectR_Data', 'device_auth_accounts.enc.json'),
+    path.resolve('data', 'cache', 'fngg_items.json'),
+  ];
+  const fileSig = trackedFiles
+    .map((file) => {
+      try {
+        const stat = fs.statSync(file);
+        return `${file}:${stat.mtimeMs}:${stat.size}`;
+      } catch {
+        return `${file}:missing`;
+      }
+    })
+    .join('|');
+  const signature = `${fileSig}|${JSON.stringify({
+    updatedAt: vault.updatedAt,
+    grantUnreleasedAssets: vault.grantUnreleasedAssets,
+    progressionMode: vault.progressionMode,
+    grantedCount: Array.isArray(vault.grantedItems) ? vault.grantedItems.length : 0,
+  })}`;
+  if (goldenProfileItemsCache && goldenProfileItemsCache.signature === signature) {
+    return goldenProfileItemsCache.items;
+  }
+  const built = buildVaultAthenaProfile(index);
+  const profile = built.profile as any;
+  const items = (profile?.profileChanges?.[0]?.profile?.items ?? {}) as Record<string, GoldenProfileItemLike>;
+  goldenProfileItemsCache = { signature, items };
+  return items;
+}
+
 export async function queryGoldenLockerCatalog(opts: GoldenCatalogQueryOptions = {}): Promise<{
   items: GoldenCatalogItem[];
   totalFiltered: number;
@@ -4994,10 +5038,33 @@ export async function queryGoldenLockerCatalog(opts: GoldenCatalogQueryOptions =
   const requestedPage = Math.max(1, Number(opts.page) || 1);
 
   const unreleasedSet = getUnreleasedInFilesSet();
-  const enrichedAll: GoldenCatalogItem[] = [];
-  const seenBare = new Set<string>();
+  const profileItems = getGoldenProfileItems(index);
+  const profileByKey = new Map<string, GoldenProfileItemLike>();
+  const profileByBare = new Map<string, GoldenProfileItemLike>();
+  for (const [key, item] of Object.entries(profileItems)) {
+    profileByKey.set(key.toLowerCase(), item);
+    profileByBare.set(normalizeBareId(key), item);
+  }
+  const findProfileItem = (meta: CosmeticMetadata): GoldenProfileItemLike | null => {
+    const bare = normalizeBareId(meta.id);
+    return (
+      profileByKey.get(String(meta.templateId || '').toLowerCase()) ||
+      profileByKey.get(`${String(meta.backendType || '').toLowerCase()}:${bare}`) ||
+      profileByBare.get(bare) ||
+      null
+    );
+  };
 
-  const enrichEntry = (meta: CosmeticMetadata, isGuaranteedBanner = false): GoldenCatalogItem => {
+  const enrichedAll: GoldenCatalogItem[] = [];
+  const unreleasedMetas: CosmeticMetadata[] = [];
+  const seenBare = new Set<string>();
+  let unreleasedInFilesCount = 0;
+
+  const enrichEntry = (
+    meta: CosmeticMetadata,
+    profileItem: GoldenProfileItemLike | null = null,
+    isGuaranteedBanner = false,
+  ): GoldenCatalogItem => {
     const acq = classifyAcquisition({
       id: meta.id,
       templateId: meta.templateId,
@@ -5009,21 +5076,34 @@ export async function queryGoldenLockerCatalog(opts: GoldenCatalogQueryOptions =
       isReleased: meta.isReleased && !unreleasedSet.has(normalizeBareId(meta.id)),
       exclusive: meta.exclusive,
       ogReason: meta.ogReason,
+      series: meta.series,
       shopDays: meta.shopDays,
       lastShopDate: meta.lastShopDate,
     });
     const varRes = resolveCosmeticVariantsAndTokens(meta.id, meta.name, meta.styleCount);
     const tidLower = meta.templateId.toLowerCase();
     const isBanner = meta.category === 'Banners' || meta.backendType === 'BannerToken';
+    const rawVariants = profileItem?.attributes?.variants;
+    const profileVariants = Array.isArray(rawVariants)
+      ? (rawVariants as CosmeticVariantChannel[]).filter(
+          (v) => v && typeof v.channel === 'string' && Array.isArray(v.owned),
+        )
+      : [];
+    let unlockedVariants = varRes.unlockedCount;
+    if (profileVariants.length > 0) {
+      const maxOwned = Math.max(...profileVariants.map((v) => new Set(v.owned).size));
+      unlockedVariants = Math.min(varRes.totalCount, Math.max(1, maxOwned));
+    }
+    const variantTokens = varRes.variantTokens.filter((tok) => profileByKey.has(tok.toLowerCase()));
     return {
       ...meta,
       iconUrl: isBanner ? `/api/locker/banner-icon/${encodeURIComponent(meta.id)}` : meta.iconUrl,
       fallbackIconUrl: isBanner ? (meta.iconUrl || meta.fallbackIconUrl) : meta.fallbackIconUrl,
       acquisition: acq,
       sourceStatus: acq.sourceStatus,
-      variants: varRes.variants,
-      variantTokens: varRes.variantTokens,
-      unlockedVariants: varRes.unlockedCount,
+      variants: profileVariants.length > 0 ? profileVariants : varRes.variants,
+      variantTokens,
+      unlockedVariants,
       totalVariants: varRes.totalCount,
       profileSource: isBanner ? 'athena + common_core' : 'athena',
       isFavorite: favSet.has(tidLower),
@@ -5032,17 +5112,28 @@ export async function queryGoldenLockerCatalog(opts: GoldenCatalogQueryOptions =
     };
   };
 
-  for (const meta of Object.values(index.itemsById || {})) {
+  const allMetas = Object.values(index.itemsById || {}) as CosmeticMetadata[];
+  for (const meta of allMetas) {
     if (isPhPlaceholderEntry(meta)) continue;
     const bare = normalizeBareId(meta.id);
+    const metaUnreleased = isUnreleasedInFiles(bare) || meta.isReleased === false;
+    if (metaUnreleased) unreleasedInFilesCount += 1;
+    const profileItem = findProfileItem(meta);
+    if (!profileItem) {
+      if (metaUnreleased) unreleasedMetas.push(meta);
+      continue;
+    }
+    if (seenBare.has(bare)) continue;
     seenBare.add(bare);
-    enrichedAll.push(enrichEntry(meta, false));
+    enrichedAll.push(enrichEntry(meta, profileItem, false));
   }
 
-  // Ensure every guaranteed rare/retired banner exists in the catalog UI even offline
+  // Guaranteed banner icons that are in the profile but absent from metadata
   for (const gb of GUARANTEED_BANNER_IDS) {
     const bare = normalizeBareId(gb.id);
     if (seenBare.has(bare)) continue;
+    const profileItem = profileByKey.get(`homebasebannericon:${bare}`) || profileByBare.get(bare);
+    if (!profileItem) continue;
     seenBare.add(bare);
     enrichedAll.push(
       enrichEntry(
@@ -5064,6 +5155,7 @@ export async function queryGoldenLockerCatalog(opts: GoldenCatalogQueryOptions =
           ogReason: gb.detail,
           isReleased: true,
         },
+        profileItem,
         true,
       ),
     );
@@ -5086,26 +5178,26 @@ export async function queryGoldenLockerCatalog(opts: GoldenCatalogQueryOptions =
   let totalUnlocked = 0;
 
   for (const item of enrichedAll) {
-    acquisitionCounts[item.acquisition.id] += 1;
     const isUnreleased = item.sourceStatus === 'UNRELEASED_IN_FILES';
-    if (!isUnreleased || includeUnreleased) {
-      totalUnlocked += 1;
-      categoryCounts.all += 1;
-      categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
-      if (item.category === 'Banners') {
-        totalBanners += 1;
-        if (
-          item.acquisition.id === 'og_season_1' ||
-          item.acquisition.id === 'exclusive_promo' ||
-          item.acquisition.id === 'stw_founder' ||
-          item.acquisition.id === 'competitive_ranked' ||
-          item.isGuaranteedBanner
-        ) {
-          rareBanners += 1;
-        }
+    if (isUnreleased && !includeUnreleased) continue;
+    totalUnlocked += 1;
+    categoryCounts.all += 1;
+    categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
+    acquisitionCounts[item.acquisition.id] += 1;
+    if (item.category === 'Banners') {
+      totalBanners += 1;
+      if (
+        item.acquisition.id === 'og_season_1' ||
+        item.acquisition.id === 'exclusive_promo' ||
+        item.acquisition.id === 'stw_founder' ||
+        item.acquisition.id === 'competitive_ranked' ||
+        item.isGuaranteedBanner
+      ) {
+        rareBanners += 1;
       }
     }
   }
+  acquisitionCounts.unreleased = unreleasedInFilesCount;
 
   const summaryCounts: GoldenSummaryCounts = {
     totalUnlocked,
@@ -5118,11 +5210,15 @@ export async function queryGoldenLockerCatalog(opts: GoldenCatalogQueryOptions =
     itemShop: acquisitionCounts.item_shop,
     crew: acquisitionCounts.crew,
     freeEvents: acquisitionCounts.free_event,
-    unreleasedInFiles: acquisitionCounts.unreleased,
+    unreleasedInFiles: unreleasedInFilesCount,
     totalBanners,
   };
 
-  const filtered = enrichedAll.filter((m) => {
+  const listSource =
+    acquisitionFilter === 'unreleased' && !includeUnreleased
+      ? unreleasedMetas.map((meta) => enrichEntry(meta, null, false))
+      : enrichedAll;
+  const filtered = listSource.filter((m) => {
     const isUnreleased = m.sourceStatus === 'UNRELEASED_IN_FILES';
     if (isUnreleased && !includeUnreleased && acquisitionFilter !== 'unreleased') return false;
     if (acquisitionFilter !== 'all' && m.acquisition.id !== acquisitionFilter) return false;

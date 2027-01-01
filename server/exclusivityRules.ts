@@ -124,25 +124,28 @@ const BRELLA_VARIANTS: LockedVariant[] = [
   brellaRichBlack('RichColor6'),
 ];
 
-const SHADOW_AGENTS = [
-  'cid_692_athena_commando_m_henchmantough',
-  'cid_691_athena_commando_f_tntina',
-  'cid_693_athena_commando_m_buffcat',
-  'cid_690_athena_commando_f_photographer',
-  'cid_694_athena_commando_m_catburglar',
-];
-
-const SHADOW_BACKPACKS = [
-  'bid_478_henchmantough',
-  'bid_437_tntina',
-  'bid_477_buffcat',
-  'bid_473_photographer',
-  'bid_479_catburglar',
-];
+const GOLDEN_AGENT_STAGES: Record<string, number> = {
+  cid_692_athena_commando_m_henchmantough: 4,
+  cid_691_athena_commando_f_tntina: 7,
+  cid_693_athena_commando_m_buffcat: 4,
+  cid_690_athena_commando_f_photographer: 4,
+  cid_694_athena_commando_m_catburglar: 4,
+  cid_701_athena_commando_m_bananaagent: 4,
+  cid_566_athena_commando_m_crazyeight: 4,
+  bid_478_henchmantough: 4,
+  bid_437_tntina: 7,
+  bid_477_buffcat: 4,
+  bid_473_photographer: 4,
+  bid_479_catburglar: 4,
+};
 
 const SHADOW_LOCKED: Record<string, LockedVariant[]> = {};
-for (const id of [...SHADOW_AGENTS, ...SHADOW_BACKPACKS]) {
-  SHADOW_LOCKED[id] = [lock('Progressive', 'Stage3')]; // Shadow only
+const GOLDEN_AGENTS: Record<string, LockedVariant[]> = {};
+for (const [id, stageCount] of Object.entries(GOLDEN_AGENT_STAGES)) {
+  const stages = Array.from({ length: stageCount }, (_, i) => `Stage${i + 1}`);
+  GOLDEN_AGENTS[id] = [
+    { channel: 'Progressive', active: stages[stages.length - 1], owned: stages },
+  ];
 }
 SHADOW_LOCKED['pickaxe_id_336_tntinafemale'] = [lock('Mesh', 'Stage3')]; // Shadow
 SHADOW_LOCKED['pickaxe_id_364_photographerfemale1h'] = [lock('Particle', 'Particle3')]; // Shadow
@@ -153,6 +156,7 @@ for (const id of ['glider_id_197_henchmanmale', 'glider_id_200_photographerfemal
 const LOCKED_VARIANTS: Record<string, LockedVariant[]> = {
   cid_695_athena_commando_f_desertopscamo: MAYA_VARIANTS,
   umbrella_buildabrella: BRELLA_VARIANTS,
+  ...GOLDEN_AGENTS,
   ...SHADOW_LOCKED,
   // Showdown C7S2: keep Team Ice King, remove Team Foundation path.
   character_briskreign: [lock('Progressive', 'Stage4')], // Exalted Frost Ice King

@@ -21,6 +21,14 @@ fn lock(channel: &str, active: &str) -> VariantSelection {
     }
 }
 
+fn progressive_stages(active_stage: usize, stage_count: usize) -> VariantSelection {
+    VariantSelection {
+        channel: "Progressive".to_string(),
+        active: format!("Stage{active_stage}"),
+        owned: (1..=stage_count).map(|i| format!("Stage{i}")).collect(),
+    }
+}
+
 fn rich_black(channel: &str) -> VariantSelection {
     VariantSelection {
         channel: channel.to_string(),
@@ -112,20 +120,25 @@ pub fn locked_variants(template_id: &str) -> Option<Vec<VariantSelection>> {
         ]);
     }
 
-    if matches!(
-        bare.as_str(),
+    // Chapter 2 Season 2 golden edit styles: every stage is owned and the
+    // golden stage is active (TNTina Stage7; the others Stage4).
+    match bare.as_str() {
+        "cid_691_athena_commando_f_tntina" | "bid_437_tntina" => {
+            return Some(vec![progressive_stages(7, 7)]);
+        }
         "cid_692_athena_commando_m_henchmantough"
-            | "cid_691_athena_commando_f_tntina"
-            | "cid_693_athena_commando_m_buffcat"
-            | "cid_690_athena_commando_f_photographer"
-            | "cid_694_athena_commando_m_catburglar"
-            | "bid_478_henchmantough"
-            | "bid_437_tntina"
-            | "bid_477_buffcat"
-            | "bid_473_photographer"
-            | "bid_479_catburglar"
-    ) {
-        return Some(vec![lock("Progressive", "Stage3")]);
+        | "cid_693_athena_commando_m_buffcat"
+        | "cid_690_athena_commando_f_photographer"
+        | "cid_694_athena_commando_m_catburglar"
+        | "bid_478_henchmantough"
+        | "bid_477_buffcat"
+        | "bid_473_photographer"
+        | "bid_479_catburglar"
+        | "cid_701_athena_commando_m_bananaagent"
+        | "cid_566_athena_commando_m_crazyeight" => {
+            return Some(vec![progressive_stages(4, 4)]);
+        }
+        _ => {}
     }
     if bare == "pickaxe_id_336_tntinafemale" {
         return Some(vec![lock("Mesh", "Stage3")]);

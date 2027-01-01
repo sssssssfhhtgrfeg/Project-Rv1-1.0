@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T16:55:25.417555Z",
+  "generatedAt": "2027-01-01T23:10:06.334Z",
   "description": "Cosmetics and bundles that are in Fortnite game files but not officially released. Swept on 2026-12-28 from multiple sources and cross-checked against Fortnite.gg release dates.",
   "sources": [
     "Fortnite.gg unreleased list (fortnite.gg/cosmetics?tag=unreleased, 526 ids)",
@@ -9,8 +9,8 @@
     "Fortnite-API.com /v2/cosmetics gameplayTags + item shop history"
   ],
   "counts": {
-    "ggIds": 545,
-    "itemIds": 480,
+    "ggIds": 547,
+    "itemIds": 482,
     "bundleKeys": 51
   },
   "ggIds": [
@@ -91,6 +91,7 @@
     7089,
     7098,
     7099,
+    7143,
     7205,
     7207,
     7208,
@@ -256,6 +257,7 @@
     14613,
     14615,
     14622,
+    14721,
     14728,
     14752,
     14863,
@@ -635,6 +637,7 @@
     "brseason05ribbon",
     "brseason06cowboyhat",
     "brseason06diagonalstripes",
+    "brworldcup2019",
     "carbody_grain",
     "carskin_hero02",
     "carskin_hict101",
@@ -843,6 +846,7 @@
     "musicpack_206_sparksoriginal",
     "musicpack_208_beanstalk",
     "musicpack_214_infernoisland",
+    "musicpack_218_fncsglobal",
     "musicpack_221_jam",
     "musicpack_225_polishedjade",
     "musicpack_226_rosedepth",
@@ -1096,13 +1100,6 @@
     "youthflume_bundle"
   ],
   "graduatedHistory": [
-    {
-      "id": "MusicPack_218_FNCSGlobal",
-      "name": "I'm a Winner",
-      "proof": "official_source",
-      "detail": "Released Sep 4, 2024 as an FNCS Global tournament/challenge reward",
-      "graduatedAt": "2027-01-01T21:40:00.000Z"
-    },
     {
       "id": "Wrap_RankedTrooper",
       "name": "Vanguard Elite",
