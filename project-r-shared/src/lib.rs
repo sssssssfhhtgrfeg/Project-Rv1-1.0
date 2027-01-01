@@ -10,6 +10,46 @@ pub use creative::*;
 pub mod dataminer;
 pub use dataminer::*;
 
+pub mod raika_import;
+pub use raika_import::*;
+
+fn read_dotenv_value(key: &str) -> Option<String> {
+    let raw = fs::read_to_string(".env").ok()?;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((name, rest)) = trimmed.split_once('=') else {
+            continue;
+        };
+        if name.trim() != key {
+            continue;
+        }
+        let value = rest
+            .trim()
+            .trim_matches('"')
+            .trim_matches('\'')
+            .trim();
+        if !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+fn default_raika_base_url() -> String {
+    "https://api.raika.gg".to_string()
+}
+
+fn default_raika_auth_header() -> String {
+    "both".to_string()
+}
+
+fn default_raika_check_endpoint() -> String {
+    "/v1/checks".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectRConfig {
     pub project: ProjectSection,
@@ -27,6 +67,17 @@ pub struct ProjectRConfig {
     pub era: EraSection,
     #[serde(default)]
     pub ai: AiSection,
+    /// Optional Raika Checker API key. Never expose this to clients.
+    #[serde(default)]
+    pub raika_api_key: Option<String>,
+    #[serde(default = "default_raika_base_url")]
+    pub raika_base_url: String,
+    /// Header mode for Raika API calls: `both` (default), `bearer`, or `x-api-key`.
+    #[serde(default = "default_raika_auth_header")]
+    pub raika_auth_header: String,
+    /// Check creation endpoint path, adjustable without recompiling.
+    #[serde(default = "default_raika_check_endpoint")]
+    pub raika_check_endpoint: String,
 }
 
 pub const DEV_ROLE_LABEL: &str = "[EPIC] Dev";
@@ -1163,11 +1214,52 @@ impl Default for ProjectRConfig {
             platform: PlatformSection::default(),
             era: EraSection::default(),
             ai: AiSection::default(),
+            raika_api_key: None,
+            raika_base_url: default_raika_base_url(),
+            raika_auth_header: default_raika_auth_header(),
+            raika_check_endpoint: default_raika_check_endpoint(),
         }
     }
 }
 
 impl ProjectRConfig {
+    fn apply_raika_env_overrides(&mut self) {
+        if let Ok(key) = std::env::var("RAIKA_API_KEY") {
+            let key = key.trim();
+            if !key.is_empty() {
+                self.raika_api_key = Some(key.to_string());
+            }
+        } else if let Some(key) = read_dotenv_value("RAIKA_API_KEY") {
+            self.raika_api_key = Some(key);
+        }
+        if let Ok(base) = std::env::var("RAIKA_BASE_URL") {
+            let base = base.trim().trim_end_matches('/');
+            if !base.is_empty() {
+                self.raika_base_url = base.to_string();
+            }
+        } else if let Some(base) = read_dotenv_value("RAIKA_BASE_URL") {
+            let base = base.trim_end_matches('/');
+            if !base.is_empty() {
+                self.raika_base_url = base.to_string();
+            }
+        }
+        if let Ok(header) = std::env::var("RAIKA_AUTH_HEADER") {
+            let header = header.trim();
+            if !header.is_empty() {
+                self.raika_auth_header = header.to_string();
+            }
+        }
+        if let Ok(endpoint) = std::env::var("RAIKA_CHECK_ENDPOINT") {
+            let endpoint = endpoint.trim();
+            if !endpoint.is_empty() {
+                self.raika_check_endpoint = endpoint.to_string();
+            }
+        }
+        if self.raika_base_url.trim().is_empty() {
+            self.raika_base_url = default_raika_base_url();
+        }
+    }
+
     fn apply_session_env_overrides(&mut self) {
         if let Ok(mode) = std::env::var("PROJECTR_SESSION_MODE").or_else(|_| std::env::var("PROJECTR_MODE")) {
             let clean = mode.trim().to_ascii_lowercase();
@@ -1198,6 +1290,7 @@ impl ProjectRConfig {
             }
         };
         cfg.apply_session_env_overrides();
+        cfg.apply_raika_env_overrides();
         let allow_lan = cfg.platform.lan_bridge_enabled || cfg.platform.target_device.requires_lan_bridge();
         cfg.shield.enforce_loopback_only = !allow_lan;
         cfg.network.bind_address = if allow_lan && is_private_lan_ipv4(&cfg.platform.lan_host_ip) {

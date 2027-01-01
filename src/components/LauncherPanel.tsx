@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { RaikaImportCard } from './RaikaImportCard';
 import {
   AlertCircle,
   CheckCircle2,
@@ -547,6 +548,8 @@ export const LauncherPanel: React.FC<LauncherPanelProps> = ({ vault, onRefreshVa
           </div>
         </div>
       </div>
+
+      <RaikaImportCard onImported={onRefreshVault} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="border border-white/[0.08] bg-[#1C1C1E] rounded-2xl p-5 space-y-3">

@@ -1722,6 +1722,173 @@ app.get('/api/vault', (_req, res) => {
   });
 });
 
+const RAIKA_MAX_RAW_JSON_BYTES = 5 * 1024 * 1024;
+
+app.get('/api/vault/raika/status', async (_req, res) => {
+  const envConfigured = Boolean((process.env.RAIKA_API_KEY || '').trim());
+  const envBaseUrl = (process.env.RAIKA_BASE_URL || '').trim() || 'https://api.raika.gg';
+  const upstream = await callAdminBackend(
+    '/api/projectr/raika/status',
+    'GET',
+    undefined,
+    undefined,
+    4000,
+  );
+  if (upstream.status === 0) {
+    res.json({
+      ok: true,
+      apiKeyConfigured: envConfigured,
+      backendReachable: false,
+      baseUrl: envBaseUrl,
+      checkEndpoint: '/v1/checks',
+      authHeader: 'both',
+      message: 'ProjectR-Backend is offline. API sync requires the local backend.',
+    });
+    return;
+  }
+  if (!upstream.ok) {
+    const upstreamError = String(upstream.body.error || `Backend returned HTTP ${upstream.status}`);
+    if (upstream.status === 404 && upstreamError.includes('Admin route not found')) {
+      res.json({
+        ok: true,
+        apiKeyConfigured: envConfigured,
+        backendReachable: false,
+        baseUrl: envBaseUrl,
+        checkEndpoint: '/v1/checks',
+        authHeader: 'both',
+        message:
+          'The portal built-in fallback backend is active. Start ProjectR-Backend to use Raika API sync and imports.',
+      });
+      return;
+    }
+    res.status(upstream.status).json({
+      ok: false,
+      error: upstreamError,
+      apiKeyConfigured: envConfigured,
+      backendReachable: true,
+    });
+    return;
+  }
+  const serverConfigured = upstream.body.configured === true || upstream.body.api_key_configured === true;
+  // Never forward an API key; only report whether the server has one configured.
+  res.json({
+    ok: true,
+    apiKeyConfigured: serverConfigured || envConfigured,
+    backendReachable: true,
+    baseUrl: String(upstream.body.base_url || envBaseUrl),
+    checkEndpoint: String(upstream.body.check_endpoint || '/v1/checks'),
+    authHeader: String(upstream.body.auth_header || 'both'),
+  });
+});
+
+app.post('/api/vault/raika/import', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const vault = getVault();
+  const accountId = String(vault.accountId || '').trim();
+  if (!accountId || !/^[A-Za-z0-9_.-]{1,64}$/.test(accountId)) {
+    res.status(400).json({ ok: false, error: 'The portal vault has no valid linked account ID.' });
+    return;
+  }
+  const raw = (req.body || {}) as Record<string, unknown>;
+  const sourceRaw = raw.source;
+  if (!sourceRaw || typeof sourceRaw !== 'object' || Array.isArray(sourceRaw)) {
+    res.status(400).json({ ok: false, error: 'A Raika import source is required.' });
+    return;
+  }
+  const sourceObj = sourceRaw as Record<string, unknown>;
+  const sourceType = sourceObj.type;
+  let source: Record<string, unknown>;
+  if (sourceType === 'api_lookup') {
+    const query = typeof sourceObj.query === 'string' ? sourceObj.query.trim() : '';
+    const authCode =
+      typeof sourceObj.authorization_code === 'string' ? sourceObj.authorization_code.trim() : '';
+    if (!query && !authCode) {
+      res.status(400).json({ ok: false, error: 'Enter an account ID, username, check ID, or Epic auth code.' });
+      return;
+    }
+    if (query.length > 512 || authCode.length > 4096) {
+      res.status(400).json({ ok: false, error: 'Raika API lookup input is too long.' });
+      return;
+    }
+    source = { type: 'api_lookup', query, authorization_code: authCode || null };
+  } else if (sourceType === 'raw_json') {
+    if (!Object.prototype.hasOwnProperty.call(sourceObj, 'payload') || sourceObj.payload === null) {
+      res.status(400).json({ ok: false, error: 'A Raika JSON payload is required.' });
+      return;
+    }
+    let payloadBytes = 0;
+    try {
+      payloadBytes = Buffer.byteLength(JSON.stringify(sourceObj.payload), 'utf8');
+    } catch {
+      res.status(400).json({ ok: false, error: 'Raika JSON payload is not valid JSON.' });
+      return;
+    }
+    if (payloadBytes > RAIKA_MAX_RAW_JSON_BYTES) {
+      res.status(413).json({ ok: false, error: 'Raika JSON payload exceeds the 5 MB limit.' });
+      return;
+    }
+    source = { type: 'raw_json', payload: sourceObj.payload };
+  } else {
+    res.status(400).json({ ok: false, error: 'Unknown Raika import source type.' });
+    return;
+  }
+  if (raw.overwrite !== undefined && typeof raw.overwrite !== 'boolean') {
+    res.status(400).json({ ok: false, error: 'overwrite must be true or false.' });
+    return;
+  }
+  const overwrite = raw.overwrite === true;
+  const buildRaw = raw.target_build;
+  if (buildRaw !== undefined && buildRaw !== null && typeof buildRaw !== 'string') {
+    res.status(400).json({ ok: false, error: 'target_build must be text.' });
+    return;
+  }
+  const targetBuild = typeof buildRaw === 'string' && buildRaw.trim() ? buildRaw.trim() : '14.60';
+  if (!isSupportedBuildVersion(targetBuild)) {
+    res.status(400).json({ ok: false, error: 'Build version is outside supported range (OT1 - v44.10).' });
+    return;
+  }
+  if (raw.grant_variants !== undefined && typeof raw.grant_variants !== 'boolean') {
+    res.status(400).json({ ok: false, error: 'grant_variants must be true or false.' });
+    return;
+  }
+  const grantVariants = raw.grant_variants !== false;
+  const upstream = await callAdminBackend(
+    `/api/project/accounts/${encodeURIComponent(accountId)}/import-raika`,
+    'POST',
+    {
+      source,
+      overwrite,
+      target_build: targetBuild,
+      grant_variants: grantVariants,
+    },
+    undefined,
+    20000,
+  );
+  if (upstream.status === 0) {
+    res.status(502).json({
+      ok: false,
+      error: 'Local backend is not running on 127.0.0.1:3551/:3553. Start a session or the backend, then try again.',
+    });
+    return;
+  }
+  if (
+    upstream.status === 404 &&
+    String(upstream.body.error || '').includes('Admin route not found')
+  ) {
+    res.status(503).json({
+      ok: false,
+      code: 'rust_backend_required',
+      error:
+        'Raika import requires the Rust ProjectR-Backend (the portal built-in fallback backend does not call api.raika.gg). Start ProjectR-Backend and try again.',
+    });
+    return;
+  }
+  res.status(upstream.status).json(upstream.body);
+});
+
 app.get('/api/vault/presets', (_req, res) => {
   const vault = getVault();
   res.json({
@@ -2387,6 +2554,7 @@ async function callAdminBackend(
   method: 'GET' | 'POST' = 'POST',
   body?: Record<string, unknown>,
   secretOverride?: string,
+  timeoutMs = 2500,
 ): Promise<{ ok: boolean; status: number; body: Record<string, unknown>; error?: string }> {
   const adminAddr = (process.env.PROJECTR_ADMIN_ADDR || '127.0.0.1:3553')
     .trim()
@@ -2401,7 +2569,7 @@ async function callAdminBackend(
       method,
       headers,
       body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(Math.max(500, timeoutMs)),
     });
     const text = await upstream.text();
     let parsed: Record<string, unknown> = {};

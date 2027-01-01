@@ -13,6 +13,7 @@ mod locker_checker;
 mod mcp;
 mod playlist_modes;
 mod portal_sync;
+mod raika_import;
 mod security;
 mod services;
 mod shop_ai;
@@ -22,7 +23,7 @@ mod stw_catalog_filter;
 mod xmpp;
 mod dataminer;
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::IntoResponse;
@@ -31,9 +32,10 @@ use axum::{Json, Router};
 use chrono::Utc;
 use db::VaultStore;
 use project_r_shared::{
-    constant_time_eq, generate_device_engine_ini, is_dev_privileged, is_private_lan_ipv4,
-    is_supported_build_version, resolve_era_capability, season_num_from_version,
-    serialize_actors_msgpack, supported_season_presets, AccountVault, AdminLockerCommand,
+    constant_time_eq, extract_cosmetic_ids, generate_device_engine_ini, is_dev_privileged,
+    is_private_lan_ipv4, is_supported_build_version, resolve_era_capability,
+    season_num_from_version, serialize_actors_msgpack, supported_season_presets, AccountVault,
+    AdminLockerCommand, RaikaImportResponse, RaikaSource, RaikaSyncRequest,
     AdminModeToggleRequest, AdminSeasonRequest, CatalogFilterMode, CreativeIslandActorsPayload,
     CreativeIslandSlot, LauncherRemoteRequest, LauncherRemoteState, LockerV4Loadout,
     MatchRewardRequest, McpItem, McpProfileChange, McpProfileId, McpResponse, ProjectRConfig,
@@ -81,6 +83,7 @@ struct AppState {
     fngg: Arc<fngg::FnggService>,
     lobby_bots: Arc<lobby_bot::LobbyBotManager>,
     social: Arc<RwLock<friends::SocialHub>>,
+    raika: Arc<services::raika_client::RaikaApiClient>,
 }
 
 fn verify_admin_header(headers: &HeaderMap) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
@@ -174,6 +177,313 @@ fn access_token_session(state: &AppState, token: &str) -> Option<xmpp::XmppSessi
 
 fn api_error(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<serde_json::Value>) {
     (status, Json(json!({ "error": msg.into() })))
+}
+
+const RAIKA_MAX_RAW_JSON_BYTES: usize = 5 * 1024 * 1024;
+const RAIKA_IMPORT_BODY_LIMIT: usize = 6 * 1024 * 1024;
+
+fn raika_json_error(
+    status: StatusCode,
+    code: &str,
+    message: impl Into<String>,
+) -> axum::response::Response {
+    (
+        status,
+        Json(json!({ "ok": false, "error": message.into(), "code": code })),
+    )
+        .into_response()
+}
+
+fn authorize_http_raika_import(
+    state: &AppState,
+    headers: &HeaderMap,
+    account_id: &str,
+) -> Result<(), axum::response::Response> {
+    let admin_secret_configured = std::env::var("PROJECTR_ADMIN_SECRET")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .is_some();
+    if admin_secret_configured && verify_admin_header(headers).is_ok() {
+        return Ok(());
+    }
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|raw| {
+            let trimmed = raw.trim();
+            trimmed
+                .strip_prefix("Bearer ")
+                .or_else(|| trimmed.strip_prefix("bearer "))
+                .map(str::trim)
+        })
+        .filter(|t| !t.is_empty());
+    let Some(session) = bearer.and_then(|token| access_token_session(state, token)) else {
+        return Err(raika_json_error(
+            StatusCode::UNAUTHORIZED,
+            "authentication_required",
+            "Authentication required. Use your linked account bearer token or an admin/bot-owner request.",
+        ));
+    };
+    if session.account_id != account_id {
+        return Err(raika_json_error(
+            StatusCode::FORBIDDEN,
+            "account_forbidden",
+            "You can only import cosmetics into your own linked account.",
+        ));
+    }
+    Ok(())
+}
+
+fn raika_variants_for_template(state: &AppState, template_id: &str) -> Vec<VariantSelection> {
+    if let Some(seed) = catalog::preseeded_cosmetic_catalog()
+        .into_iter()
+        .find(|seed| seed.template_id.eq_ignore_ascii_case(template_id))
+    {
+        if !seed.variants.is_empty() {
+            return seed
+                .variants
+                .into_iter()
+                .map(|(channel, active, tags)| VariantSelection {
+                    channel: channel.to_string(),
+                    active: active.to_string(),
+                    owned: tags.into_iter().map(str::to_string).collect(),
+                })
+                .collect();
+        }
+    }
+    if let Ok(Some(entry)) = state.store.get_asset_manifest(template_id) {
+        let mut channel_order: Vec<String> = Vec::new();
+        let mut grouped: HashMap<String, Vec<String>> = HashMap::new();
+        for variant in entry.variants {
+            let channel = variant.channel.trim();
+            let tag = variant.tag.trim();
+            if channel.is_empty() || tag.is_empty() {
+                continue;
+            }
+            if !grouped.contains_key(channel) {
+                channel_order.push(channel.to_string());
+            }
+            let tags = grouped.entry(channel.to_string()).or_default();
+            if !tags.iter().any(|existing| existing == tag) {
+                tags.push(tag.to_string());
+            }
+        }
+        let mut out = Vec::new();
+        for channel in channel_order {
+            let owned = grouped.remove(&channel).unwrap_or_default();
+            if let Some(active) = owned.first().cloned() {
+                out.push(VariantSelection {
+                    channel,
+                    active,
+                    owned,
+                });
+            }
+        }
+        return out;
+    }
+    Vec::new()
+}
+
+async fn import_raika_impl(
+    state: Arc<AppState>,
+    account_id: String,
+    req: RaikaSyncRequest,
+) -> axum::response::Response {
+    let account_id = account_id.trim().to_string();
+    if !friends::valid_account_id(&account_id) {
+        return raika_json_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_account_id",
+            "Invalid account_id.",
+        );
+    }
+    if let Some(build) = req
+        .target_build
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if !is_supported_build_version(build) {
+            return raika_json_error(
+                StatusCode::BAD_REQUEST,
+                "unsupported_build",
+                format!("Unsupported target_build `{build}`."),
+            );
+        }
+    }
+
+    let extracted: Vec<String>;
+    let source_used: &'static str;
+    match &req.source {
+        RaikaSource::RawJson { payload } => {
+            let byte_len = match serde_json::to_vec(payload) {
+                Ok(bytes) => bytes.len(),
+                Err(_) => {
+                    return raika_json_error(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_payload",
+                        "RawJson payload could not be serialized.",
+                    )
+                }
+            };
+            if byte_len > RAIKA_MAX_RAW_JSON_BYTES {
+                return raika_json_error(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "payload_too_large",
+                    "RawJson payload exceeds the 5 MB limit.",
+                );
+            }
+            extracted = extract_cosmetic_ids(payload);
+            source_used = "raw_json";
+        }
+        RaikaSource::ApiLookup {
+            query,
+            authorization_code,
+        } => {
+            let query = query.trim();
+            let auth_code = authorization_code
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if query.is_empty() && auth_code.is_none() {
+                return raika_json_error(
+                    StatusCode::BAD_REQUEST,
+                    "raika_bad_request",
+                    "Provide a query (account ID, username, check ID) or an Epic authorization code.",
+                );
+            }
+            match state.raika.lookup(query, auth_code).await {
+                Ok(services::raika_client::RaikaLookupOutcome::Import(payload)) => {
+                    extracted = extract_cosmetic_ids(&payload);
+                    source_used = "raika_api";
+                }
+                Ok(services::raika_client::RaikaLookupOutcome::PendingAuth {
+                    check_id,
+                    auth_url,
+                    status,
+                }) => {
+                    return (
+                        StatusCode::ACCEPTED,
+                        Json(json!({
+                            "ok": true,
+                            "status": "authorization_required",
+                            "raika_status": status,
+                            "check_id": check_id,
+                            "auth_url": auth_url,
+                            "message": "Raika requires Epic authorization. Open auth_url, approve the check, then import again using the check ID (chk_...).",
+                            "source_used": "raika_api",
+                        })),
+                    )
+                        .into_response();
+                }
+                Err(err) => return err.into_response(),
+            }
+        }
+    }
+
+    let mut outcome: Option<raika_import::RaikaApplyOutcome> = None;
+    let apply_result = state.store.mutate_account(&account_id, |vault| {
+        let result = raika_import::apply_import_to_vault(
+            vault,
+            extracted.clone(),
+            &req,
+            |tid| raika_variants_for_template(&state, tid),
+        );
+        match result {
+            Ok(done) => {
+                outcome = Some(done);
+                Ok(())
+            }
+            Err(err) => Err(err),
+        }
+    });
+    if let Err(err) = apply_result {
+        return raika_json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "raika_import_failed",
+            format!("Failed to apply Raika import: {err}"),
+        );
+    }
+    let Some(outcome) = outcome else {
+        return raika_json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "raika_import_failed",
+            "Raika import completed without a result.",
+        );
+    };
+
+    let stanza = xmpp::build_profile_updated_stanza(
+        &account_id,
+        "athena",
+        outcome.profile_revision.max(0) as u64,
+        "RaikaImport",
+    );
+    let _ = state.xmpp_tx.send(stanza);
+
+    let response = RaikaImportResponse {
+        account_id,
+        source_used: source_used.to_string(),
+        imported_count: outcome.imported_count,
+        duplicate_count: outcome.duplicate_count,
+        skipped_incompatible_count: outcome.skipped_incompatible_count,
+        profile_revision: outcome.profile_revision,
+        category_breakdown: outcome.category_breakdown,
+    };
+    (StatusCode::OK, Json(response)).into_response()
+}
+
+async fn import_raika_http(
+    State(state): State<Arc<AppState>>,
+    Path(account_id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<RaikaSyncRequest>,
+) -> axum::response::Response {
+    let clean_id = account_id.trim().to_string();
+    if !friends::valid_account_id(&clean_id) {
+        return raika_json_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_account_id",
+            "Invalid account_id.",
+        );
+    }
+    if let Err(resp) = authorize_http_raika_import(&state, &headers, &clean_id) {
+        return resp;
+    }
+    import_raika_impl(state, clean_id, req).await
+}
+
+async fn import_raika_admin(
+    State(state): State<Arc<AppState>>,
+    Path(account_id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<RaikaSyncRequest>,
+) -> axum::response::Response {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err.into_response();
+    }
+    import_raika_impl(state, account_id, req).await
+}
+
+async fn raika_status(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let configured = state.raika.is_configured();
+    Json(json!({
+        "ok": true,
+        "configured": configured,
+        "api_key_configured": configured,
+        "base_url": state.raika.base_url(),
+        "check_endpoint": state.config.raika_check_endpoint,
+        "auth_header": state.raika.auth_header_mode(),
+    }))
+}
+
+async fn admin_raika_status(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> axum::response::Response {
+    if let Err(err) = verify_admin_header(&headers) {
+        return err.into_response();
+    }
+    raika_status(State(state)).await.into_response()
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -7327,6 +7637,15 @@ fn build_http_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/api/project/accounts/:account_id/fngg-link", get(project_fngg_link_get))
         .route("/api/projectr/accounts/:account_id/fngg-link", get(project_fngg_link_get))
+        .route(
+            "/api/project/accounts/:account_id/import-raika",
+            post(import_raika_http).layer(DefaultBodyLimit::max(RAIKA_IMPORT_BODY_LIMIT)),
+        )
+        .route(
+            "/api/projectr/accounts/:account_id/import-raika",
+            post(import_raika_http).layer(DefaultBodyLimit::max(RAIKA_IMPORT_BODY_LIMIT)),
+        )
+        .route("/api/projectr/raika/status", get(raika_status))
         .route("/health", get(health))
         .route("/fortnite/api/versioncheck", get(version_check))
         .route("/fortnite/api/v2/versioncheck/:platform", get(version_check))
@@ -7532,6 +7851,15 @@ fn build_admin_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/api/project/accounts/:account_id/fngg-link", get(project_fngg_link_get))
         .route("/api/projectr/accounts/:account_id/fngg-link", get(project_fngg_link_get))
+        .route(
+            "/api/project/accounts/:account_id/import-raika",
+            post(import_raika_admin).layer(DefaultBodyLimit::max(RAIKA_IMPORT_BODY_LIMIT)),
+        )
+        .route(
+            "/api/projectr/accounts/:account_id/import-raika",
+            post(import_raika_admin).layer(DefaultBodyLimit::max(RAIKA_IMPORT_BODY_LIMIT)),
+        )
+        .route("/api/projectr/raika/status", get(admin_raika_status))
         .route("/health", get(health))
         .route("/api/projectr/seasons", get(list_supported_seasons))
         .route("/api/projectr/eras", get(list_era_capabilities))
@@ -7693,6 +8021,11 @@ async fn main() {
     };
     lobby_bots.resume_workers();
     let social = Arc::new(RwLock::new(friends::SocialHub::load(&store)));
+    let raika_http = services::raika_client::build_raika_http_client();
+    let raika = Arc::new(services::raika_client::RaikaApiClient::new(
+        config.clone(),
+        raika_http,
+    ));
     let state = Arc::new(AppState {
         active_build_version: Arc::new(RwLock::new(config.project.build_version.clone())),
         remote_launcher: Arc::new(RwLock::new(initial_launcher_state)),
@@ -7709,6 +8042,7 @@ async fn main() {
         fngg: Arc::new(fngg::FnggService::new()),
         lobby_bots,
         social: social.clone(),
+        raika,
     });
 
     // Local XMPP party chat / whisper commands -> lobby bot manager.
@@ -7767,5 +8101,210 @@ async fn main() {
         ) => {
             if let Err(e) = res { error!("[ProjectR-Backend] XMPP server exited: {e}"); }
         }
+    }
+}
+
+#[cfg(test)]
+mod raika_route_tests {
+    use super::*;
+
+    fn test_http_client() -> reqwest::Client {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn import_raika_http_enforces_owner_auth_caps_payload_and_pushes_xmpp() {
+        let mut cfg = ProjectRConfig::default();
+        cfg.project.progression_mode = ProgressionMode::Progression;
+        cfg.raika_api_key = None;
+        cfg.raika_base_url = "http://127.0.0.1:1".to_string();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "projectr-raika-route-test-{}",
+            Uuid::new_v4()
+        ));
+        cfg.storage.database_dir = temp_dir.display().to_string();
+        cfg.storage.database_file = temp_dir.join("offline_vault.redb").display().to_string();
+        let store = VaultStore::open(&cfg).unwrap();
+        let (xmpp_tx, mut xmpp_rx) = broadcast::channel::<String>(32);
+        let asset_resolver = Arc::new(services::asset_resolver::AssetResolverService::new(store.clone()));
+        let lobby_bots_db = temp_dir.join("lobby_bots.sqlite");
+        let lobby_bots = lobby_bot::LobbyBotManager::open(
+            &lobby_bots_db,
+            Some(asset_resolver.clone()),
+            Some(xmpp_tx.clone()),
+        )
+        .unwrap();
+        let raika = Arc::new(services::raika_client::RaikaApiClient::new(
+            cfg.clone(),
+            services::raika_client::build_raika_http_client(),
+        ));
+        let initial_launcher_state = LauncherRemoteState {
+            pending_action: None,
+            build_version: cfg.project.build_version.clone(),
+            playlist_id: "Playlist_DefaultSolo".to_string(),
+            bot_count: 99,
+            inject_gameserver: true,
+            session_active: false,
+            build_folder: None,
+            pak_source_path: None,
+            last_requested_by: None,
+            updated_at: Utc::now(),
+        };
+        let state = Arc::new(AppState {
+            config: cfg.clone(),
+            store: store.clone(),
+            xmpp_tx: xmpp_tx.clone(),
+            xmpp_access_tokens: Arc::new(RwLock::new(HashMap::new())),
+            parties: Arc::new(RwLock::new(HashMap::new())),
+            server_pool: Arc::new(RwLock::new(HashMap::new())),
+            active_build_version: Arc::new(RwLock::new(cfg.project.build_version.clone())),
+            remote_launcher: Arc::new(RwLock::new(initial_launcher_state)),
+            target_device: Arc::new(RwLock::new(cfg.platform.target_device)),
+            lan_host_ip: Arc::new(RwLock::new(cfg.platform.lan_host_ip.clone())),
+            dataminer: Arc::new(dataminer::DataminerEngine::new(
+                temp_dir.join("data"),
+                temp_dir.join("config"),
+            )),
+            asset_resolver,
+            fngg: Arc::new(fngg::FnggService::new()),
+            lobby_bots,
+            social: Arc::new(RwLock::new(friends::SocialHub::load(&store))),
+            raika,
+        });
+
+        let (token_a, _, _) = issue_access_token(&state, "AcctA").unwrap();
+        let app = build_http_router(state.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let client = test_http_client();
+        let url_a = format!("http://{addr}/api/project/accounts/AcctA/import-raika");
+        let url_b = format!("http://{addr}/api/project/accounts/AcctB/import-raika");
+        let raw_body = json!({
+            "source": {"type": "raw_json", "payload": {
+                "data": {"locker": {"outfits": ["CID_Route_Test_Outfit"]}}
+            }},
+            "overwrite": false,
+            "target_build": "14.60",
+            "grant_variants": false
+        });
+        let mixed_body = json!({
+            "source": {"type": "raw_json", "payload": {
+                "items": ["CID_Route_Test_Outfit", "Shoes_Route_Test_Kicks"]
+            }},
+            "overwrite": false,
+            "target_build": "14.60",
+            "grant_variants": false
+        });
+
+        // No bearer token -> 401.
+        let resp = client.post(&url_a).json(&raw_body).send().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED.as_u16());
+        // Token for AcctA cannot import into AcctB -> 403.
+        let resp = client
+            .post(&url_b)
+            .bearer_auth(&token_a)
+            .json(&raw_body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN.as_u16());
+
+        // Linked account imports successfully; Kicks are skipped for 14.60.
+        let resp = client
+            .post(&url_a)
+            .bearer_auth(&token_a)
+            .json(&mixed_body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK.as_u16());
+        let body: serde_json::Value = resp.json().await.unwrap();
+        assert_eq!(body["account_id"], "AcctA");
+        assert_eq!(body["source_used"], "raw_json");
+        assert_eq!(body["imported_count"], 1);
+        assert_eq!(body["skipped_incompatible_count"], 1);
+        assert_eq!(body["duplicate_count"], 0);
+        let first_revision = body["profile_revision"].as_i64().unwrap();
+        assert!(first_revision >= 1);
+        assert_eq!(body["category_breakdown"]["AthenaCharacter"], 1);
+        let imported_athena = &store.get_account("AcctA").unwrap().profiles["athena"];
+        assert!(imported_athena
+            .items
+            .values()
+            .any(|item| item.template_id == "AthenaCharacter:CID_Route_Test_Outfit"));
+        assert!(!imported_athena
+            .items
+            .values()
+            .any(|item| item.template_id.starts_with("AthenaShoe:")));
+        assert!(imported_athena
+            .items
+            .contains_key("CosmeticLocker:cosmeticlocker_athena"));
+        let stanza = xmpp_rx.try_recv().expect("XMPP profile-updated stanza");
+        assert!(stanza.contains("com.epicgames.mcp.profileUpdated"));
+        assert!(stanza.contains("AcctA@projectr.local"));
+
+        // Second merge of same payload skips the duplicate.
+        let resp = client
+            .post(&url_a)
+            .bearer_auth(&token_a)
+            .json(&raw_body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK.as_u16());
+        let body2: serde_json::Value = resp.json().await.unwrap();
+        assert_eq!(body2["imported_count"], 0);
+        assert_eq!(body2["duplicate_count"], 1);
+        assert_eq!(body2["profile_revision"].as_i64().unwrap(), first_revision);
+
+        // ApiLookup without RAIKA_API_KEY returns 503 with the exact message.
+        let lookup_body = json!({
+            "source": {"type": "api_lookup", "query": "some-account"},
+            "overwrite": false,
+            "target_build": "14.60",
+            "grant_variants": true
+        });
+        let resp = client
+            .post(&url_a)
+            .bearer_auth(&token_a)
+            .json(&lookup_body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE.as_u16());
+        let err_body: serde_json::Value = resp.json().await.unwrap();
+        assert_eq!(
+            err_body["error"],
+            "RAIKA_API_KEY is not configured on this server"
+        );
+
+        // RawJson payload over 5 MB returns 413.
+        let huge_body = json!({
+            "source": {"type": "raw_json", "payload": {
+                "blob": "x".repeat(RAIKA_MAX_RAW_JSON_BYTES + 16)
+            }},
+            "overwrite": false,
+            "target_build": "14.60",
+            "grant_variants": false
+        });
+        let resp = client
+            .post(&url_a)
+            .bearer_auth(&token_a)
+            .json(&huge_body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE.as_u16());
+
+        server.abort();
+        drop(state);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

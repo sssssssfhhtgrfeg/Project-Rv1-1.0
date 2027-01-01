@@ -13,7 +13,7 @@ use portal_sync::{
 };
 use project_r_shared::{
     is_supported_build_version, supported_season_presets, ProgressionMode, ProjectRConfig,
-    TargetDevicePlatform,
+    RaikaSource, RaikaSyncRequest, TargetDevicePlatform,
 };
 use setup::{
     detect_version_from_folder, export_device_bridge_bundle, launch_offline_session,
@@ -38,6 +38,16 @@ enum LauncherTab {
     BackportStudio,
     SecurityShield,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RaikaImportTab {
+    ApiSync,
+    JsonUpload,
+}
+
+const RAIKA_BUILD_OPTIONS: &[&str] = &[
+    "14.60", "17.50", "20.40", "24.40", "27.00", "31.40", "33.00", "40.00", "44.10",
+];
 
 #[derive(Debug, Clone)]
 enum UpdateBannerState {
@@ -91,6 +101,14 @@ struct ProjectRLauncherApp {
     auto_handle_portal_actions: bool,
     last_handled_portal_updated_at: String,
     initial_portal_poll_done: bool,
+    raika_tab: RaikaImportTab,
+    raika_query: String,
+    raika_auth_code: String,
+    raika_json_path: String,
+    raika_json_text: String,
+    raika_overwrite: bool,
+    raika_build: String,
+    raika_result: String,
 }
 
 impl ProjectRLauncherApp {
@@ -193,6 +211,14 @@ impl ProjectRLauncherApp {
             auto_handle_portal_actions: true,
             last_handled_portal_updated_at: String::new(),
             initial_portal_poll_done: false,
+            raika_tab: RaikaImportTab::ApiSync,
+            raika_query: String::new(),
+            raika_auth_code: String::new(),
+            raika_json_path: String::new(),
+            raika_json_text: String::new(),
+            raika_overwrite: false,
+            raika_build: "14.60".to_string(),
+            raika_result: String::new(),
         }
     }
 
@@ -734,6 +760,219 @@ impl ProjectRLauncherApp {
         }
     }
 
+    fn raika_portal_account_id(&self) -> String {
+        if let Ok(raw) = std::fs::read_to_string("ProjectR_Data/portal_vault.json") {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(id) = value["accountId"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    return id.to_string();
+                }
+            }
+        }
+        "ProjectR_Offline_Account".to_string()
+    }
+
+    fn raika_admin_secret(&self) -> String {
+        let input = self.admin_secret_input.trim();
+        if !input.is_empty() {
+            return input.to_string();
+        }
+        env::var("PROJECTR_ADMIN_SECRET")
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    }
+
+    fn raika_load_json_file(&mut self) {
+        let path = self.raika_json_path.trim().to_string();
+        if path.is_empty() {
+            self.raika_result = "Enter a path to a Raika .json file first.".to_string();
+            return;
+        }
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                if text.len() > 5 * 1024 * 1024 {
+                    self.raika_result = "Raika JSON files must be 5 MB or smaller.".to_string();
+                    return;
+                }
+                match serde_json::from_str::<serde_json::Value>(&text) {
+                    Ok(_) => {
+                        let len = text.len();
+                        self.raika_json_text = text;
+                        self.raika_result = format!("Loaded {path} ({len} bytes). Ready to import.");
+                    }
+                    Err(e) => {
+                        self.raika_result = format!("File is not valid JSON: {e}");
+                    }
+                }
+            }
+            Err(e) => {
+                self.raika_result = format!("Could not read {path}: {e}");
+            }
+        }
+    }
+
+    fn raika_import_now(&mut self) {
+        let source = match self.raika_tab {
+            RaikaImportTab::ApiSync => {
+                let query = self.raika_query.trim().to_string();
+                let auth_code = self.raika_auth_code.trim().to_string();
+                if query.is_empty() && auth_code.is_empty() {
+                    self.raika_result =
+                        "Enter an account ID, username, check ID, or Epic auth code.".to_string();
+                    return;
+                }
+                RaikaSource::ApiLookup {
+                    query,
+                    authorization_code: if auth_code.is_empty() {
+                        None
+                    } else {
+                        Some(auth_code)
+                    },
+                }
+            }
+            RaikaImportTab::JsonUpload => {
+                let mut text = self.raika_json_text.trim().to_string();
+                if text.is_empty() && !self.raika_json_path.trim().is_empty() {
+                    match std::fs::read_to_string(self.raika_json_path.trim()) {
+                        Ok(file_text) => {
+                            self.raika_json_text = file_text.clone();
+                            text = file_text.trim().to_string();
+                        }
+                        Err(e) => {
+                            self.raika_result = format!("Could not read JSON file: {e}");
+                            return;
+                        }
+                    }
+                }
+                if text.is_empty() {
+                    self.raika_result =
+                        "Load a Raika .json file or paste JSON text first.".to_string();
+                    return;
+                }
+                if text.len() > 5 * 1024 * 1024 {
+                    self.raika_result = "Raika JSON payloads are limited to 5 MB.".to_string();
+                    return;
+                }
+                let payload: serde_json::Value = match serde_json::from_str(&text) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        self.raika_result = format!("JSON is invalid: {e}");
+                        return;
+                    }
+                };
+                RaikaSource::RawJson { payload }
+            }
+        };
+        let mut build = self.raika_build.trim().to_string();
+        if build.is_empty() {
+            build = "14.60".to_string();
+        }
+        if !is_supported_build_version(&build) {
+            self.raika_result = format!("Unsupported target build `{build}`.");
+            return;
+        }
+        let request = RaikaSyncRequest {
+            source,
+            overwrite: self.raika_overwrite,
+            target_build: Some(build),
+            grant_variants: true,
+        };
+        let body = match serde_json::to_value(&request) {
+            Ok(v) => v,
+            Err(e) => {
+                self.raika_result = format!("Could not serialize Raika request: {e}");
+                return;
+            }
+        };
+        let account_id = self.raika_portal_account_id();
+        let url = format!(
+            "http://{}/api/project/accounts/{}/import-raika",
+            self.config.admin_addr(),
+            account_id
+        );
+        let secret = self.raika_admin_secret();
+        let client = match reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(25))
+            .build()
+        {
+            Ok(c) => c,
+            Err(e) => {
+                self.raika_result = format!("Could not create HTTP client: {e}");
+                return;
+            }
+        };
+        let mut req = client.post(&url).json(&body);
+        if !secret.is_empty() {
+            req = req.header("X-ProjectR-Admin-Secret", &secret);
+        }
+        match req.send() {
+            Ok(resp) => {
+                let status = resp.status();
+                let parsed: serde_json::Value = resp.json().unwrap_or_else(|_| serde_json::json!({}));
+                if status.as_u16() == 202 {
+                    let check_id = parsed["check_id"].as_str().unwrap_or("");
+                    let auth_url = parsed["auth_url"].as_str().unwrap_or("");
+                    if !check_id.is_empty() {
+                        self.raika_query = check_id.to_string();
+                        self.raika_auth_code.clear();
+                        self.raika_tab = RaikaImportTab::ApiSync;
+                    }
+                    self.raika_result = format!(
+                        "Epic authorization required.\nCheck ID: {check_id}\nAuthorization URL: {auth_url}\nApprove access, then import again with the check ID."
+                    );
+                } else if status.is_success() {
+                    let imported = parsed["imported_count"].as_u64().unwrap_or(0);
+                    let duplicates = parsed["duplicate_count"].as_u64().unwrap_or(0);
+                    let skipped = parsed["skipped_incompatible_count"].as_u64().unwrap_or(0);
+                    let rvn = parsed["profile_revision"].as_i64().unwrap_or(0);
+                    let source_used = parsed["source_used"].as_str().unwrap_or("unknown");
+                    let mut categories: Vec<(String, u64)> = parsed["category_breakdown"]
+                        .as_object()
+                        .map(|map| {
+                            map.iter()
+                                .map(|(k, v)| (k.clone(), v.as_u64().unwrap_or(0)))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    categories.sort_by(|a, b| a.0.cmp(&b.0));
+                    let breakdown = if categories.is_empty() {
+                        "none".to_string()
+                    } else {
+                        categories
+                            .into_iter()
+                            .map(|(k, v)| format!("{k}: {v}"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    };
+                    self.raika_result = format!(
+                        "Raika import complete ({source_used}): imported {imported}, duplicates {duplicates}, incompatible skipped {skipped}, new RVN {rvn}.\nCategories: {breakdown}"
+                    );
+                } else {
+                    let error = parsed["error"]
+                        .as_str()
+                        .unwrap_or("Raika import failed.");
+                    let code = parsed["code"].as_str().unwrap_or("");
+                    let retry = parsed["retry_after"].as_str().unwrap_or("");
+                    self.raika_result = format!(
+                        "Raika import failed (HTTP {}): {error}{}{}",
+                        status.as_u16(),
+                        if code.is_empty() { String::new() } else { format!(" [code: {code}]") },
+                        if retry.is_empty() { String::new() } else { format!(" (retry after {retry}s)") }
+                    );
+                }
+            }
+            Err(e) => {
+                self.raika_result = format!(
+                    "Backend offline or Raika request failed: {e}. Start ProjectR-Backend and try again."
+                );
+            }
+        }
+    }
+
     fn post_admin(&mut self, path: &str, body: &str) {
         let addr = self.config.admin_addr();
         let headers = if self.admin_secret_input.trim().is_empty() {
@@ -764,6 +1003,24 @@ impl eframe::App for ProjectRLauncherApp {
         self.poll_remote_discord_command();
         self.poll_portal_updates();
         self.poll_updater_events();
+        let dropped_raika_json = ctx.input(|input| {
+            input
+                .raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .find(|p| {
+                    p.extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.eq_ignore_ascii_case("json"))
+                        .unwrap_or(false)
+                })
+        });
+        if let Some(path) = dropped_raika_json {
+            self.raika_json_path = path.display().to_string();
+            self.raika_tab = RaikaImportTab::JsonUpload;
+            self.raika_load_json_file();
+        }
         egui::TopBottomPanel::top("projectr_header").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("Project R — OT1 (Alpha) to Current Season (v44.10)");
@@ -1120,6 +1377,108 @@ impl eframe::App for ProjectRLauncherApp {
                     if ui.button("Grant").clicked() {
                         let body = format!("{{\"template_id\":\"{}\"}}", self.grant_template_input);
                         self.post_admin("/api/projectr/admin/locker/grant", &body);
+                    }
+                });
+
+                ui.add_space(12.0);
+                ui.separator();
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.heading("Import from Raika");
+                    ui.label("Account / Locker settings: sync the official Raika Checker API or upload a Raika JSON / raw athena.json export. Only ProjectR-Backend calls api.raika.gg.");
+                    let raika_key_present = self
+                        .config
+                        .raika_api_key
+                        .as_deref()
+                        .map(|k| !k.trim().is_empty())
+                        .unwrap_or(false)
+                        || env::var("RAIKA_API_KEY")
+                            .map(|k| !k.trim().is_empty())
+                            .unwrap_or(false);
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(
+                            &mut self.raika_tab,
+                            RaikaImportTab::ApiSync,
+                            "Raika API Sync",
+                        );
+                        ui.selectable_value(
+                            &mut self.raika_tab,
+                            RaikaImportTab::JsonUpload,
+                            "Upload Raika JSON",
+                        );
+                        ui.separator();
+                        ui.label(format!(
+                            "Server API key (ProjectR.toml/.env): {}",
+                            if raika_key_present { "configured" } else { "not configured" }
+                        ));
+                    });
+                    match self.raika_tab {
+                        RaikaImportTab::ApiSync => {
+                            if !raika_key_present {
+                                ui.small("RAIKA_API_KEY is not configured on this launcher/server. Set it in .env or ProjectR.toml, or use Upload Raika JSON.");
+                            }
+                            ui.horizontal(|ui| {
+                                ui.label("Account ID / username / check ID:");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.raika_query)
+                                        .desired_width(320.0),
+                                );
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Epic auth code (optional):");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.raika_auth_code)
+                                        .password(true)
+                                        .desired_width(260.0),
+                                );
+                                if ui.button("Import from Raika API").clicked() {
+                                    self.raika_import_now();
+                                }
+                            });
+                        }
+                        RaikaImportTab::JsonUpload => {
+                            ui.horizontal(|ui| {
+                                ui.label("JSON file path:");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.raika_json_path)
+                                        .desired_width(360.0),
+                                );
+                                if ui.button("Load .json File").clicked() {
+                                    self.raika_load_json_file();
+                                }
+                            });
+                            ui.add(
+                                egui::TextEdit::multiline(&mut self.raika_json_text)
+                                    .desired_rows(4)
+                                    .desired_width(f32::INFINITY)
+                                    .hint_text("Drop a .json file, load a path, or paste Raika JSON / athena.json here"),
+                            );
+                            if ui.button("Import Raika JSON").clicked() {
+                                self.raika_import_now();
+                            }
+                        }
+                    }
+                    ui.horizontal(|ui| {
+                        ui.checkbox(
+                            &mut self.raika_overwrite,
+                            "Replace existing cosmetics (keeps loadouts & currency)",
+                        );
+                        ui.label("Target build:");
+                        egui::ComboBox::from_id_salt("raika_build_combo")
+                            .selected_text(&self.raika_build)
+                            .show_ui(ui, |ui| {
+                                for preset in RAIKA_BUILD_OPTIONS {
+                                    ui.selectable_value(
+                                        &mut self.raika_build,
+                                        (*preset).to_string(),
+                                        *preset,
+                                    );
+                                }
+                            });
+                        ui.small("Builds below 28.00 skip Kicks (AthenaShoe).");
+                    });
+                    if !self.raika_result.trim().is_empty() {
+                        ui.separator();
+                        ui.monospace(&self.raika_result);
                     }
                 });
             }

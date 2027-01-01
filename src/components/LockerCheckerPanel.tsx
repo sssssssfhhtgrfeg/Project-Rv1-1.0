@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, Download, RefreshCw, Sparkles, Upload } from 'lucide-react';
 import { CheckerV2Panel } from './CheckerV2Panel';
+import { RaikaImportCard } from './RaikaImportCard';
 import { AppleCheckerView } from './AppleCheckerView';
 import { AppleSegmentedControl } from './AppleUiPrimitives';
 
@@ -290,7 +291,10 @@ export function LockerCheckerPanel({ defaultMode = 'br', refreshKey }: LockerChe
       ) : null}
 
       {sectionTab === 'accounts' ? (
-        <CheckerV2Panel initialView={mode === 'stw' ? 'stw' : 'summary'} />
+        <div className="space-y-4">
+          <RaikaImportCard />
+          <CheckerV2Panel initialView={mode === 'stw' ? 'stw' : 'summary'} />
+        </div>
       ) : null}
 
       {sectionTab === 'collage' ? (
