@@ -306,8 +306,8 @@ pub fn default_arena_settings() -> Value {
         "autoResetSeconds": 30,
         "buildReset": true,
         "resetOnElimination": true,
-        "unlimitedMats": true,
-        "unlimitedAmmo": true,
+        "unlimitedMats": false,
+        "unlimitedAmmo": false,
         "loadout": "1v1_shotgun",
         "loadouts": ["1v1_shotgun", "1v1_rho", "1v1_boxfight", "custom"]
     })
@@ -1747,8 +1747,8 @@ pub fn arena_payload(settings: &Value) -> Value {
         "arena": settings,
         "buildReset": settings.get("buildReset").and_then(|v| v.as_bool()).unwrap_or(true),
         "autoResetSeconds": settings.get("autoResetSeconds").and_then(|v| v.as_u64()).unwrap_or(30),
-        "unlimitedMats": settings.get("unlimitedMats").and_then(|v| v.as_bool()).unwrap_or(true),
-        "unlimitedAmmo": settings.get("unlimitedAmmo").and_then(|v| v.as_bool()).unwrap_or(true),
+        "unlimitedMats": settings.get("unlimitedMats").and_then(|v| v.as_bool()).unwrap_or(false),
+        "unlimitedAmmo": settings.get("unlimitedAmmo").and_then(|v| v.as_bool()).unwrap_or(false),
         "loadout": settings.get("loadout").and_then(|v| v.as_str()).unwrap_or("1v1_shotgun"),
     })
 }

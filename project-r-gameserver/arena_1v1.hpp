@@ -12,8 +12,8 @@ struct Arena1v1Settings {
     bool enabled = false;
     bool build_reset = true;
     bool reset_on_elimination = true;
-    bool unlimited_mats = true;
-    bool unlimited_ammo = true;
+    bool unlimited_mats = false;
+    bool unlimited_ammo = false;
     uint32_t auto_reset_seconds = 30;
     std::string loadout = "1v1_shotgun";
 };

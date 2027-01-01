@@ -158,6 +158,23 @@ This update closes the remaining v44.10 lobby parity items. Everything works off
 
 - **Locker & vault:** unreleased, TBD, placeholder and dev-only items are blocked in the locker catalog, `athena.json` export, locker check imports, Unlock All grants, portal vault grants and equips, and lobby-bot catalogs. The checker, portal vault and lobby-bot loader all share the same TBD/dev/placeholder token checks, so those items cannot appear even if an old save contains them.
 
+### 5. Friends List, Presence & Equipped Cosmetic Icons
+
+- **Backend social graph (`project-r-backend/src/friends.rs`):** per-vault friend graph stored in vault metadata key `social_graph_json` (SQLite `ProjectR_Data` store): friends, incoming/outgoing requests, blocked, favorites, recent players and display names. Presence is in memory (online 120 s heartbeat, in-match 1800 s) and never leaves your machine or LAN.
+- **Fortnite friends API (real data):** `GET /friends/api/v1/:account_id/summary` (rich friend profiles), `GET /friends/api/public/friends/:account_id`, `/blocklist/:account_id`, `/list/fortnite/:account_id/recentPlayers`, `POST /friends/api/v1/:account_id/friends/:friend_id` (add), `POST .../friends/:friend_id/accept`, `DELETE .../friends/:friend_id` (remove), `POST|DELETE .../block/:friend_id`, `GET|POST .../settings`.
+- **Each friend profile includes:** `displayName`, `online`, `status` (`online` / `in_lobby` / `in_match` / `offline`), `playlistId`, `matchId`, `accountLevel`, `passLevel`, Infinite Royale level, and `stats` (`wins`, `lifetimeWins`, `eliminations`, `matchesPlayed`, `kdRatio`, `winRatePercent`, `crownWins`, `rankedDivision`, `competePoints`).
+- **Equipped cosmetic icons:** `cosmetics` holds the equipped Character, Backpack, Pickaxe, Glider, Contrail, Dance (emote), Wrap, Music Pack, Loading Screen, Kicks (Shoes), Vehicle, Instrument, Jam Track and Sidekick with name, template ID and PNG URLs: local `/api/assets/png/{category}/{id}` first, then the official fortnite.gg / fortnite-api / manifest PNG as fallback. `avatarUrl` / `iconUrl` is the Character outfit icon. Banner icon and color are included.
+- **XMPP:** client roster IQ (`jabber:iq:roster`) lists friends, login and presence refresh fan out directed friend presence stanzas (with `Properties.playlist`, `Properties.bIsPlaying`), friend chat messages relay to the local friend account, and disconnect sends unavailable presence.
+- **Portal API:** `GET /api/projectr/friends?account_id=` (self + friends + incoming + outgoing + blocked + recent + online count), `GET /api/projectr/social/profile/:account_id`, `POST /api/projectr/social/{request,accept,decline,remove,block,unblock,favorite,presence}`. The portal serves same-origin `/api/social/*` and proxies to the local backend (`PROJECTR_BACKEND_HTTP`, default `127.0.0.1:3551`).
+- **Portal UI (`src/components/FriendsPanel.tsx`, tab "Friends & Party"):** add by account ID or display name, accept/decline/cancel requests, friend cards with avatar, online dot, status, mini stats and equipped cosmetic icons, full profile drawer with stats grid and every equipped cosmetic icon + name, favorite, remove, block/unblock, recent players, copy account ID, 6 s poll and 30 s online heartbeat.
+- **Presence hooks:** OAuth token, friends poll, matchmaking ticket, playlist select, party create/join, session join (`in_match` with `matchId`), and match reward clears back to online.
+- **Limits:** the friends list is local/private-LAN only. Every player must use the same backend host (set `lan_host_ip` / point clients at the host). There is no live Epic friends service and no live crossplay.
+
+### 6. Normal Gameplay by Default — Unlimited Mats/Ammo Only in Creative
+
+- Arena 1v1 default settings are now `unlimitedMats:false` and `unlimitedAmmo:false` (`lobby.rs default_arena_settings`, `arena_payload` fallbacks, C++ `Arena1v1Settings` defaults). Players can still opt in per arena settings.
+- Creative islands keep their own `infinite_resources` / `infinite_ammo` Minigame Settings (default on) through `CreativeMinigameController`. All other modes use normal ammo and materials.
+
 ---
 
 <a id="platform-and-hardware-support"></a>

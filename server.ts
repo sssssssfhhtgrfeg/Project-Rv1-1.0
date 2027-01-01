@@ -1512,6 +1512,7 @@ function isPublicApiPath(req: express.Request): boolean {
   if (req.path.startsWith('/api/dataminer')) return true;
   if (req.path.startsWith('/api/lobby-bots')) return true;
   if (req.path.startsWith('/api/backend')) return true;
+  if (req.path.startsWith('/api/social')) return true;
   if (req.method === 'GET' && req.path.startsWith('/api/assets/png/')) return true;
   if (req.path.startsWith('/api/admin/aes')) return true;
   return PUBLIC_API_PATHS.has(req.path);
@@ -4162,6 +4163,31 @@ app.post('/api/auth/logout', (req, res) => {
   deleteSessionToken(sid);
   res.clearCookie(SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
   res.json({ ok: true });
+});
+
+app.all('/api/social/*', async (req, res) => {
+  if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE') {
+    res.status(405).json({ ok: false, error: 'Method not allowed.' });
+    return;
+  }
+  const rawRest = req.path.slice('/api/social/'.length);
+  const first = rawRest.split('/')[0] || '';
+  const targetPath = first === 'friends' ? '/api/projectr/friends' : `/api/projectr/social/${rawRest}`;
+  const backend = (process.env.PROJECTR_BACKEND_HTTP || '127.0.0.1:3551').trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const queryIndex = req.originalUrl.indexOf('?');
+  const query = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+  try {
+    const upstream = await fetch(`http://${backend}${targetPath}${query}`, {
+      method: req.method,
+      headers: { 'Content-Type': 'application/json' },
+      body: req.method === 'GET' || req.method === 'DELETE' ? undefined : JSON.stringify(req.body ?? {}),
+      signal: AbortSignal.timeout(3000),
+    });
+    const text = await upstream.text();
+    res.status(upstream.status).type('application/json').send(text || '{}');
+  } catch {
+    res.status(503).json({ ok: false, error: 'The local backend is not running. Start Project R to use the friends list.' });
+  }
 });
 
 app.get('/api/backend/status', (_req, res) => {

@@ -1,3 +1,4 @@
+use crate::friends::SocialHub;
 use futures_util::{SinkExt, StreamExt};
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
@@ -247,26 +248,114 @@ fn is_valid_xmpp_auth(auth_text: Option<&str>, tokens: &HashMap<String, XmppSess
     authenticate_xmpp_user(auth_text, tokens).is_some()
 }
 
-fn build_presence_stanza(account_id: &str, resource: &str) -> String {
+/// Presence stanza sent from `from_account` to `to_account`.
+/// `status` is one of online, in_lobby, in_match or offline.
+pub fn build_presence_stanza_to(
+    from_account: &str,
+    to_account: &str,
+    resource: &str,
+    status: &str,
+    playlist_id: &str,
+    match_id: &str,
+) -> String {
     let mut writer = Writer::new(Cursor::new(Vec::new()));
-    let from_jid = format!("{account_id}@projectr.local/{resource}");
-    let to_jid = format!("{account_id}@projectr.local");
+    let from_jid = format!("{from_account}@projectr.local/{resource}");
+    let to_jid = format!("{to_account}@projectr.local");
+    let offline = status == "offline";
     let mut pres = BytesStart::new("presence");
+    if offline {
+        pres.push_attribute(("type", "unavailable"));
+    }
     pres.push_attribute(("from", from_jid.as_str()));
     pres.push_attribute(("to", to_jid.as_str()));
     let _ = writer.write_event(Event::Start(pres));
-    let _ = writer.write_event(Event::Start(BytesStart::new("status")));
-    let payload = serde_json::json!({
-        "Status": "Online",
-        "SessionId": "projectr",
-        "bHasVoiceSupport": false,
-        "Timestamp": chrono::Utc::now().to_rfc3339()
-    })
-    .to_string();
-    let _ = writer.write_event(Event::Text(BytesText::new(&payload)));
-    let _ = writer.write_event(Event::End(BytesEnd::new("status")));
+    if !offline {
+        let _ = writer.write_event(Event::Start(BytesStart::new("status")));
+        let status_label = if status == "in_match" { "Playing" } else { "Online" };
+        let mut properties = serde_json::Map::new();
+        properties.insert("bIsPlaying".to_string(), serde_json::json!(status == "in_match"));
+        properties.insert("bIsJoinable".to_string(), serde_json::json!(status == "in_lobby"));
+        if !playlist_id.is_empty() {
+            properties.insert("playlist".to_string(), serde_json::json!(playlist_id));
+        }
+        if !match_id.is_empty() {
+            properties.insert("matchId".to_string(), serde_json::json!(match_id));
+        }
+        let payload = serde_json::json!({
+            "Status": status_label,
+            "SessionId": "projectr",
+            "bHasVoiceSupport": false,
+            "Properties": properties,
+            "Timestamp": chrono::Utc::now().to_rfc3339()
+        })
+        .to_string();
+        let _ = writer.write_event(Event::Text(BytesText::new(&payload)));
+        let _ = writer.write_event(Event::End(BytesEnd::new("status")));
+    }
     let _ = writer.write_event(Event::End(BytesEnd::new("presence")));
     String::from_utf8(writer.into_inner().into_inner()).unwrap_or_default()
+}
+
+fn xml_escape(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn build_roster_iq_result(iq_id: &str, items: &[(String, String)]) -> String {
+    let mut out = format!(
+        "<iq type='result' id='{}' from='projectr.local'><query xmlns='jabber:iq:roster'>",
+        xml_escape(iq_id)
+    );
+    for (account_id, name) in items {
+        out.push_str(&format!(
+            "<item jid='{}@projectr.local' name='{}' subscription='both' ask='subscribe'/>",
+            xml_escape(account_id),
+            xml_escape(name)
+        ));
+    }
+    out.push_str("</query></iq>");
+    out
+}
+
+/// Presence fan-out stanzas for `account_id`: its own status to each online
+/// friend, plus every friend's status back to the account.
+fn friend_presence_fanout(hub: &SocialHub, account_id: &str, resource: &str) -> Vec<String> {
+    let mut stanzas = Vec::new();
+    let (status, playlist, match_id) = hub.effective_status(account_id);
+    stanzas.push(build_presence_stanza_to(
+        account_id,
+        account_id,
+        resource,
+        &status,
+        &playlist,
+        &match_id,
+    ));
+    for friend in hub.friends_of(account_id) {
+        if hub.is_online(&friend) {
+            stanzas.push(build_presence_stanza_to(
+                account_id,
+                &friend,
+                resource,
+                &status,
+                &playlist,
+                &match_id,
+            ));
+        }
+        let (f_status, f_playlist, f_match) = hub.effective_status(&friend);
+        stanzas.push(build_presence_stanza_to(
+            &friend,
+            account_id,
+            resource,
+            &f_status,
+            &f_playlist,
+            &f_match,
+        ));
+    }
+    stanzas
 }
 
 async fn handle_xmpp_connection(
@@ -276,6 +365,7 @@ async fn handle_xmpp_connection(
     allow_private_lan: bool,
     access_tokens: Arc<RwLock<HashMap<String, XmppSessionToken>>>,
     chat_tx: mpsc::UnboundedSender<XmppChatLine>,
+    social: Arc<RwLock<SocialHub>>,
 ) {
     let peer_is_allowed = stream
         .peer_addr()
@@ -315,7 +405,13 @@ async fn handle_xmpp_connection(
                                         .ok()
                                         .and_then(|tokens| authenticate_xmpp_user(auth_text.as_deref(), &tokens));
                                     if let Some(user) = authed {
-                                        authenticated_user = Some(user);
+                                        authenticated_user = Some(user.clone());
+                                        if let Ok(mut hub) = social.write() {
+                                            hub.heartbeat(&user, "xmpp");
+                                            for stanza in friend_presence_fanout(&hub, &user, "ProjectR") {
+                                                let _ = tx.send(stanza);
+                                            }
+                                        }
                                         "<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>".to_string()
                                     } else {
                                         "<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/></failure>".to_string()
@@ -328,20 +424,45 @@ async fn handle_xmpp_connection(
                                         format!(
                                             "<iq type='result' id='{iq_id}' from='projectr.local'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>{user}@projectr.local/ProjectR</jid></bind></iq>"
                                         )
+                                    } else if txt.contains("jabber:iq:roster") {
+                                        let user = authenticated_user.as_deref().unwrap_or("ProjectR_OfflineUser");
+                                        let items = social
+                                            .read()
+                                            .map(|hub| hub.roster_items(user))
+                                            .unwrap_or_default();
+                                        build_roster_iq_result(&iq_id, &items)
                                     } else {
                                         format!("<iq type='result' id='{iq_id}' from='projectr.local'/>")
                                     }
                                 }
                                 "message" => {
                                     // Inbound party chat / whisper text goes to the lobby bot manager
-                                    // (local `!commands` only; nothing leaves this machine).
+                                    // (local `!commands` only; nothing leaves this machine) and is
+                                    // relayed to a real local friend when the recipient is one.
                                     if let (Some(user), Some(body)) = (authenticated_user.as_ref(), auth_text.as_ref()) {
                                         let clean = body.trim();
                                         if !clean.is_empty() {
-                                            let to = extract_attr(&txt, "to").unwrap_or_default();
+                                            let to_raw = extract_attr(&txt, "to").unwrap_or_default();
+                                            let to_account = to_raw
+                                                .split('@')
+                                                .next()
+                                                .unwrap_or("")
+                                                .trim()
+                                                .to_string();
+                                            if !to_account.is_empty()
+                                                && to_account != "party-service"
+                                                && !to_account.eq_ignore_ascii_case(user.as_str())
+                                            {
+                                                let relay = build_chat_stanza(
+                                                    &to_account,
+                                                    &format!("{user}@projectr.local/ProjectR"),
+                                                    clean,
+                                                );
+                                                let _ = tx.send(relay);
+                                            }
                                             let _ = chat_tx.send(XmppChatLine {
                                                 from: user.clone(),
-                                                to,
+                                                to: to_raw,
                                                 body: clean.to_string(),
                                             });
                                         }
@@ -350,9 +471,15 @@ async fn handle_xmpp_connection(
                                 }
                                 "presence" => {
                                     if let Some(ref user) = authenticated_user {
-                                        let stanza = build_presence_stanza(user, "ProjectR");
-                                        let _ = tx.send(stanza.clone());
-                                        stanza
+                                        let mut fanout = Vec::new();
+                                        if let Ok(mut hub) = social.write() {
+                                            hub.heartbeat(user, "xmpp");
+                                            fanout = friend_presence_fanout(&hub, user, "ProjectR");
+                                        }
+                                        for stanza in fanout {
+                                            let _ = tx.send(stanza);
+                                        }
+                                        String::new()
                                     } else {
                                         String::new()
                                     }
@@ -384,6 +511,21 @@ async fn handle_xmpp_connection(
             }
         }
     }
+
+    if let Some(user) = authenticated_user {
+        let mut fanout = Vec::new();
+        if let Ok(mut hub) = social.write() {
+            hub.mark_offline(&user);
+            for friend in hub.friends_of(&user) {
+                if hub.is_online(&friend) {
+                    fanout.push(build_presence_stanza_to(&user, &friend, "ProjectR", "offline", "", ""));
+                }
+            }
+        }
+        for stanza in fanout {
+            let _ = tx.send(stanza);
+        }
+    }
 }
 
 pub async fn run_xmpp_server(
@@ -392,6 +534,7 @@ pub async fn run_xmpp_server(
     allow_private_lan: bool,
     access_tokens: Arc<RwLock<HashMap<String, XmppSessionToken>>>,
     chat_tx: mpsc::UnboundedSender<XmppChatLine>,
+    social: Arc<RwLock<SocialHub>>,
 ) -> Result<(), String> {
     let listener = TcpListener::bind(&addr)
         .await
@@ -410,6 +553,7 @@ pub async fn run_xmpp_server(
                     allow_private_lan,
                     access_tokens.clone(),
                     chat_tx.clone(),
+                    social.clone(),
                 ));
             }
             Err(err) => {

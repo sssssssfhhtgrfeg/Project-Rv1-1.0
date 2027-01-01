@@ -36,6 +36,7 @@ import { DataminerStudioPanel } from './components/DataminerStudioPanel';
 import { DevCommandCenter } from './components/DevCommandCenter';
 import { HybridDevHubPanel } from './components/HybridDevHubPanel';
 import { LobbyBotManagerPanel } from './components/LobbyBotManagerPanel';
+import { FriendsPanel } from './components/FriendsPanel';
 import { StwHubPanel } from './components/StwHubPanel';
 import { DevsiteHeroLanding } from './components/DevsiteHeroLanding';
 import { AppleSegmentedControl, AppleSpotlightModal, type SpotlightAction } from './components/AppleUiPrimitives';
@@ -600,7 +601,7 @@ const CATEGORY_TO_SLOT: Partial<Record<string, keyof EquippedLoadout>> = {
   Sprite: 'sprite',
 };
 
-type ActiveView = 'home' | 'download' | 'hybrid-dev' | 'lobby-bots' | 'locker-stats' | 'stw' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
+type ActiveView = 'home' | 'download' | 'hybrid-dev' | 'friends' | 'lobby-bots' | 'locker-stats' | 'stw' | 'bot-linking' | 'slash-commands' | 'devices' | 'suite-map' | 'scope-matrix' | 'dataminer';
 type CommandCategoryFilter = 'All' | SlashCommandSpec['category'];
 type LockerCategoryFilter =
   | 'All'
@@ -1442,6 +1443,7 @@ export default function App() {
     { id: 'home', label: 'Home & Showcase', sub: 'Intro video, highlights & quick jumps', Icon: Sparkles },
     { id: 'download', label: 'Download & Install', sub: 'Offline / LAN setup & packages', Icon: Download },
     { id: 'hybrid-dev', label: 'Portal Sync & Launcher', sub: 'vault toggles, season & LAN IPv4', accent: 'text-[#ff9f0a]', Icon: Zap },
+    { id: 'friends', label: 'Friends & Party', sub: 'Add friends, stats, equipped icons & presence', accent: 'text-[#0A84FF]', Icon: Users },
     { id: 'lobby-bots', label: 'Lobby Bots (Local)', sub: 'Virtual bots, presets & party chat', accent: 'text-[#30d158]', Icon: Bot },
     { id: 'locker-stats', label: 'Locker & Stats', sub: 'BR collage checker, shop & loadout', Icon: Trophy },
     { id: 'stw', label: 'Save the World', sub: 'PL 145 max, exclusives & armory', accent: 'text-[#f5c451]', Icon: ShieldCheck },
@@ -1460,7 +1462,9 @@ export default function App() {
         ? 'Locker'
         : activeView === 'stw'
           ? 'Save the World'
-          : activeView === 'lobby-bots'
+          : activeView === 'friends'
+            ? 'Friends'
+            : activeView === 'lobby-bots'
             ? 'Lobby Bots'
             : activeView === 'dataminer'
               ? 'Dataminer'
@@ -4635,6 +4639,8 @@ export default function App() {
               onRefreshVault={loadVault}
               onMutateVault={mutateVault}
             />
+          ) : activeView === 'friends' ? (
+            <FriendsPanel />
           ) : activeView === 'lobby-bots' ? (
             <LobbyBotManagerPanel />
           ) : activeView === 'stw' ? (

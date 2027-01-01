@@ -5,6 +5,7 @@ mod catalog;
 mod unreleased_sync;
 mod db;
 mod fngg;
+mod friends;
 mod legacy_importer;
 mod lobby;
 mod lobby_bot;
@@ -79,6 +80,7 @@ struct AppState {
     asset_resolver: Arc<services::asset_resolver::AssetResolverService>,
     fngg: Arc<fngg::FnggService>,
     lobby_bots: Arc<lobby_bot::LobbyBotManager>,
+    social: Arc<RwLock<friends::SocialHub>>,
 }
 
 fn verify_admin_header(headers: &HeaderMap) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
@@ -292,6 +294,12 @@ async fn oauth_token(
                 state.config.economy.starting_return_tickets,
             )
         });
+
+    if let Ok(mut hub) = state.social.write() {
+        hub.note_name(&vault.account_id, &vault.display_name);
+        hub.heartbeat(&vault.account_id, "oauth");
+        let _ = hub.save(&state.store);
+    }
 
     let (access_token, expires_at_unix, expires_at) = match issue_access_token(&state, &vault.account_id) {
         Ok(token) => token,
@@ -2180,6 +2188,9 @@ async fn match_reward(
 
     match updated {
         Ok(vault) => {
+            if let Ok(mut hub) = state.social.write() {
+                hub.set_presence(&account_id, "online", "", "", "match_reward");
+            }
             let _ = state.xmpp_tx.send(xmpp::build_profile_refresh_stanza(
                 &account_id,
                 "MatchReward",
@@ -4178,15 +4189,566 @@ async fn friends_list_empty() -> impl IntoResponse {
     Json(json!([]))
 }
 
-async fn friends_summary() -> impl IntoResponse {
-    Json(json!({
-        "friends": [],
-        "incoming": [],
-        "outgoing": [],
-        "suggested": [],
-        "blocklist": [],
-        "settings": { "acceptInvites": "public" }
-    }))
+fn social_cosmetic_entry(state: &AppState, template_id: &str) -> serde_json::Value {
+    let raw = template_id.trim();
+    if raw.is_empty() {
+        return serde_json::Value::Null;
+    }
+    let bare = raw.split(':').last().unwrap_or(raw).trim();
+    let bare_lower = bare.to_ascii_lowercase();
+    let canonical = services::asset_resolver::resolve_legacy_alias(&bare_lower).to_string();
+    let category_dir = services::asset_resolver::normalize_category_dir(raw);
+    let manifest = state
+        .asset_resolver
+        .search_cosmetics(&canonical, None, false, 1)
+        .into_iter()
+        .find(|m| m.bare_id.eq_ignore_ascii_case(bare) || m.bare_id.eq_ignore_ascii_case(&canonical));
+    let gg_id = state.asset_resolver.lookup_gg_id(&canonical);
+    let local_url = format!("/api/assets/png/{category_dir}/{canonical}");
+    let official_url = gg_id
+        .as_ref()
+        .map(|id| format!("https://fortnite.gg/img/items/{id}/icon.png"))
+        .or_else(|| manifest.as_ref().and_then(|m| m.source_png_url.clone()))
+        .or_else(|| {
+            if category_dir != "jam_tracks" {
+                Some(format!("https://fortnite-api.com/images/cosmetics/br/{canonical}/icon.png"))
+            } else {
+                None
+            }
+        });
+    let name = manifest
+        .as_ref()
+        .map(|m| m.name.clone())
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| {
+            bare.trim_start_matches("CID_")
+                .trim_start_matches("BID_")
+                .trim_start_matches("EID_")
+                .replace('_', " ")
+        });
+    json!({
+        "templateId": raw,
+        "bareId": bare,
+        "name": name,
+        "category": category_dir,
+        "iconUrl": local_url,
+        "officialIconUrl": official_url,
+        "pngUrl": local_url,
+    })
+}
+
+fn social_equipped_cosmetics(state: &AppState, vault: &AccountVault) -> serde_json::Value {
+    let mut cosmetics = serde_json::Map::new();
+    let mut banner_icon = String::new();
+    let mut banner_color = String::new();
+    if let Some(athena) = vault.profiles.get("athena") {
+        if let Some(attrs) = athena.stats.get("attributes") {
+            banner_icon = attrs.get("banner_icon").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            banner_color = attrs.get("banner_color").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        }
+        if let Some(locker) = athena.items.get("CosmeticLocker:cosmeticlocker_athena") {
+            if let Some(slots) = locker
+                .attributes
+                .get("locker_slots_data")
+                .and_then(|v| v.get("slots"))
+                .and_then(|v| v.as_object())
+            {
+                for (slot_name, slot_value) in slots {
+                    let first = slot_value
+                        .get("items")
+                        .and_then(|v| v.as_array())
+                        .and_then(|arr| arr.first())
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    if first.is_empty() {
+                        continue;
+                    }
+                    let lower = slot_name.to_ascii_lowercase();
+                    let key = match lower.as_str() {
+                        "character" => "character",
+                        "backpack" => "backpack",
+                        "pickaxe" => "pickaxe",
+                        "glider" => "glider",
+                        "skydivecontrail" => "contrail",
+                        "dance" => "emote",
+                        "itemwrap" => "wrap",
+                        "musicpack" => "musicPack",
+                        "loadingscreen" => "loadingScreen",
+                        "shoes" | "kicks" => "shoes",
+                        "carbody" => "vehicle",
+                        "guitar" | "bass" | "drums" | "keyboard" | "microphone" => "instrument",
+                        "jamtrack" => "jamTrack",
+                        other if other.contains("companion") || other.contains("sidekick") || other.contains("pet") => "companion",
+                        _ => continue,
+                    };
+                    if cosmetics.contains_key(key) {
+                        continue;
+                    }
+                    let entry = social_cosmetic_entry(state, first);
+                    if !entry.is_null() {
+                        cosmetics.insert(key.to_string(), entry);
+                    }
+                }
+            }
+        }
+    }
+    // Fallback: equipped shoes / sidekick when the locker uses older slot names.
+    if !cosmetics.contains_key("shoes") {
+        if let Some(entry) = vault
+            .profiles
+            .get("athena")
+            .and_then(|p| p.items.values().find(|item| item.template_id.to_ascii_lowercase().starts_with("cosmeticshoes:") || item.template_id.to_ascii_lowercase().starts_with("athenashoes:")))
+            .map(|item| social_cosmetic_entry(state, &item.template_id))
+        {
+            if !entry.is_null() {
+                cosmetics.insert("shoes".to_string(), entry);
+            }
+        }
+    }
+    if !cosmetics.contains_key("companion") {
+        if let Some(entry) = vault
+            .profiles
+            .get("athena")
+            .and_then(|p| p.items.values().find(|item| {
+                let tid = item.template_id.to_ascii_lowercase();
+                tid.starts_with("cosmeticcompanion:") || tid.starts_with("athenapetcarrier:")
+            }))
+            .map(|item| social_cosmetic_entry(state, &item.template_id))
+        {
+            if !entry.is_null() {
+                cosmetics.insert("companion".to_string(), entry);
+            }
+        }
+    }
+    let avatar = cosmetics
+        .get("character")
+        .map(|c| {
+            let local = c.get("iconUrl").cloned().unwrap_or(serde_json::Value::Null);
+            let official = c.get("officialIconUrl").cloned().unwrap_or(serde_json::Value::Null);
+            json!({ "local": local, "official": official })
+        })
+        .unwrap_or(serde_json::Value::Null);
+    cosmetics.insert("bannerIcon".to_string(), json!(banner_icon));
+    cosmetics.insert("bannerColor".to_string(), json!(banner_color));
+    cosmetics.insert("avatarUrl".to_string(), avatar["local"].clone());
+    cosmetics.insert("avatarOfficialUrl".to_string(), avatar["official"].clone());
+    serde_json::Value::Object(cosmetics)
+}
+
+fn social_profile_with_presence(
+    state: &AppState,
+    account_id: &str,
+    presence: &(String, String, String),
+) -> serde_json::Value {
+    let vault = state
+        .store
+        .get_or_create_account(account_id, account_id)
+        .unwrap_or_else(|_| {
+            catalog::build_default_vault(
+                account_id,
+                account_id,
+                state.config.project.progression_mode,
+                state.config.economy.starting_vbucks,
+                state.config.economy.starting_return_tickets,
+            )
+        });
+    let attrs = vault
+        .profiles
+        .get("athena")
+        .and_then(|p| p.stats.get("attributes"));
+    let get_u64 = |keys: &[&str], fallback: u64| -> u64 {
+        keys.iter()
+            .find_map(|k| attrs.and_then(|a| a.get(*k)).and_then(|v| v.as_u64()))
+            .unwrap_or(fallback)
+    };
+    let wins = get_u64(&["wins", "lifetime_wins"], 0);
+    let eliminations = get_u64(&["eliminations"], 0);
+    let matches = get_u64(&["matches_played", "matchesPlayed"], 0);
+    let crowns = get_u64(&["crown_wins"], 0).max(u64::from(vault.portal_sync.victory_crowns));
+    let kd = if matches > 0 {
+        (eliminations as f64) / (matches as f64)
+    } else {
+        0.0
+    };
+    let win_rate = if matches > 0 {
+        (wins as f64) * 100.0 / (matches as f64)
+    } else {
+        0.0
+    };
+    let ranked = attrs
+        .and_then(|a| a.get("ranked_rank"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| vault.portal_sync.ranked_rank.clone());
+    let cosmetics = social_equipped_cosmetics(state, &vault);
+    let avatar = cosmetics.get("avatarUrl").cloned().unwrap_or(serde_json::Value::Null);
+    let avatar_official = cosmetics
+        .get("avatarOfficialUrl")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    let (status, playlist_id, match_id) = presence.clone();
+    let online = status != "offline";
+    json!({
+        "accountId": vault.account_id,
+        "displayName": vault.display_name,
+        "online": online,
+        "status": status,
+        "playlistId": playlist_id,
+        "matchId": match_id,
+        "accountLevel": vault.battle_pass_level,
+        "level": vault.battle_pass_level,
+        "xp": vault.xp,
+        "battleStars": vault.battle_stars,
+        "passLevel": vault.lobby.passes.infinite.level,
+        "infinite": {
+            "isInfinite": vault.infinite_royale.is_infinite,
+            "infiniteLevel": vault.infinite_royale.infinite_level,
+        },
+        "stats": {
+            "accountLevel": vault.battle_pass_level,
+            "wins": wins,
+            "lifetimeWins": wins,
+            "eliminations": eliminations,
+            "matchesPlayed": matches,
+            "kdRatio": (kd * 100.0).round() / 100.0,
+            "winRatePercent": (win_rate * 10.0).round() / 10.0,
+            "crownWins": crowns,
+            "rankedDivision": ranked,
+            "competePoints": vault.lobby.compete_scores.iter().map(|s| s.points).sum::<u32>(),
+        },
+        "cosmetics": cosmetics,
+        "iconUrl": avatar,
+        "officialIconUrl": avatar_official,
+    })
+}
+
+/// Mark `account_id` online, remember its display name and persist the graph.
+fn social_touch(state: &AppState, account_id: &str, source: &str) {
+    let name = state
+        .store
+        .get_or_create_account(account_id, account_id)
+        .map(|v| v.display_name)
+        .unwrap_or_else(|_| state.social.read().map(|h| h.display_name(account_id)).unwrap_or_else(|_| account_id.to_string()));
+    if let Ok(mut hub) = state.social.write() {
+        hub.note_name(account_id, &name);
+        hub.heartbeat(account_id, source);
+        let _ = hub.save(&state.store);
+    }
+}
+
+fn social_result(result: Result<serde_json::Value, String>) -> (StatusCode, Json<serde_json::Value>) {
+    match result {
+        Ok(value) => (StatusCode::OK, Json(value)),
+        Err(e) => api_error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+fn social_friends_payload(state: &AppState, account_id: &str) -> serde_json::Value {
+    social_touch(state, account_id, "friends_poll");
+    let Ok(hub) = state.social.read() else {
+        return json!({ "ok": false, "error": "Social state unavailable" });
+    };
+    let acc = hub.accounts.get(account_id).cloned().unwrap_or_default();
+    let self_profile = social_profile_with_presence(state, account_id, &hub.effective_status(account_id));
+    let build = |ids: &[String]| -> Vec<serde_json::Value> {
+        ids.iter()
+            .map(|id| {
+                let mut profile = social_profile_with_presence(state, id, &hub.effective_status(id));
+                if let Some(obj) = profile.as_object_mut() {
+                    obj.insert(
+                        "favorite".to_string(),
+                        json!(acc.favorites.iter().any(|f| f.eq_ignore_ascii_case(id))),
+                    );
+                    obj.insert("alias".to_string(), json!(hub.display_name(id)));
+                }
+                profile
+            })
+            .collect()
+    };
+    let friends = build(&acc.friends);
+    let online_count = friends
+        .iter()
+        .filter(|f| f.get("online").and_then(|v| v.as_bool()).unwrap_or(false))
+        .count();
+    json!({
+        "ok": true,
+        "accountId": account_id,
+        "self": self_profile,
+        "friends": friends,
+        "incoming": build(&acc.incoming),
+        "outgoing": build(&acc.outgoing),
+        "blocked": build(&acc.blocked),
+        "recent": build(&acc.recent),
+        "onlineFriends": online_count,
+        "totalFriends": acc.friends.len(),
+        "settings": { "acceptInvites": "public" },
+    })
+}
+
+async fn friends_public_list(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    social_touch(&state, &account_id, "friends_poll");
+    let list = state
+        .social
+        .read()
+        .map(|hub| hub.public_friends(&account_id))
+        .unwrap_or_default();
+    (StatusCode::OK, Json(list))
+}
+
+async fn friends_summary(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    social_touch(&state, &account_id, "friends_poll");
+    let summary = match state.social.read() {
+        Ok(hub) => hub.summary(&account_id, &|id| {
+            social_profile_with_presence(&state, id, &hub.effective_status(id))
+        }),
+        Err(_) => json!({
+            "friends": [], "incoming": [], "outgoing": [], "suggested": [],
+            "blocklist": [], "settings": { "acceptInvites": "public" }
+        }),
+    };
+    (StatusCode::OK, Json(summary))
+}
+
+async fn friends_blocklist_public(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let blocked = state
+        .social
+        .read()
+        .ok()
+        .and_then(|hub| hub.accounts.get(&account_id).map(|acc| acc.blocked.clone()))
+        .unwrap_or_default();
+    (StatusCode::OK, Json(blocked))
+}
+
+async fn friends_recent_public(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let recent = state
+        .social
+        .read()
+        .map(|hub| {
+            let acc = hub.accounts.get(&account_id).cloned().unwrap_or_default();
+            acc.recent
+                .iter()
+                .map(|id| {
+                    let (status, _, _) = hub.effective_status(id);
+                    json!({
+                        "accountId": id,
+                        "displayName": hub.display_name(id),
+                        "status": status,
+                        "online": status != "offline",
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    (StatusCode::OK, Json(recent))
+}
+
+async fn friends_settings() -> impl IntoResponse {
+    Json(json!({ "acceptInvites": "public" }))
+}
+
+async fn friends_add(
+    Path((account_id, friend_id)): Path<(String, String)>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    social_touch(&state, &account_id, "friends_add");
+    let outcome = match state.social.write() {
+        Ok(mut hub) => {
+            let target = hub.resolve_account(&friend_id);
+            let res = hub.send_request(&account_id, &target);
+            if res.is_ok() {
+                let _ = hub.save(&state.store);
+            }
+            res
+        }
+        Err(_) => Err("Social state unavailable".to_string()),
+    };
+    social_result(outcome)
+}
+
+async fn friends_accept(
+    Path((account_id, friend_id)): Path<(String, String)>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    social_touch(&state, &account_id, "friends_accept");
+    let outcome = match state.social.write() {
+        Ok(mut hub) => {
+            let target = hub.resolve_account(&friend_id);
+            let res = hub.accept_request(&account_id, &target);
+            if res.is_ok() {
+                let _ = hub.save(&state.store);
+            }
+            res
+        }
+        Err(_) => Err("Social state unavailable".to_string()),
+    };
+    social_result(outcome)
+}
+
+async fn friends_remove(
+    Path((account_id, friend_id)): Path<(String, String)>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let outcome = match state.social.write() {
+        Ok(mut hub) => {
+            let target = hub.resolve_account(&friend_id);
+            let res = hub.remove_friend(&account_id, &target);
+            if res.is_ok() {
+                let _ = hub.save(&state.store);
+            }
+            res
+        }
+        Err(_) => Err("Social state unavailable".to_string()),
+    };
+    social_result(outcome)
+}
+
+async fn friends_block(
+    Path((account_id, friend_id)): Path<(String, String)>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let outcome = match state.social.write() {
+        Ok(mut hub) => {
+            let target = hub.resolve_account(&friend_id);
+            let res = hub.block_user(&account_id, &target);
+            if res.is_ok() {
+                let _ = hub.save(&state.store);
+            }
+            res
+        }
+        Err(_) => Err("Social state unavailable".to_string()),
+    };
+    social_result(outcome)
+}
+
+async fn friends_unblock(
+    Path((account_id, friend_id)): Path<(String, String)>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let outcome = match state.social.write() {
+        Ok(mut hub) => {
+            let target = hub.resolve_account(&friend_id);
+            let res = hub.unblock_user(&account_id, &target);
+            if res.is_ok() {
+                let _ = hub.save(&state.store);
+            }
+            res
+        }
+        Err(_) => Err("Social state unavailable".to_string()),
+    };
+    social_result(outcome)
+}
+
+async fn social_friends_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = query_account(&query);
+    (StatusCode::OK, Json(social_friends_payload(&state, &account_id)))
+}
+
+async fn social_profile_get(
+    Path(account_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let presence = state
+        .social
+        .read()
+        .map(|hub| hub.effective_status(&account_id))
+        .unwrap_or_else(|_| ("offline".to_string(), String::new(), String::new()));
+    let profile = social_profile_with_presence(&state, &account_id, &presence);
+    (StatusCode::OK, Json(json!({ "ok": true, "profile": profile })))
+}
+
+async fn social_presence_get(
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = query_account(&query);
+    let (status, playlist_id, match_id) = state
+        .social
+        .read()
+        .map(|hub| hub.effective_status(&account_id))
+        .unwrap_or_else(|_| ("offline".to_string(), String::new(), String::new()));
+    (StatusCode::OK, Json(json!({
+        "ok": true,
+        "accountId": account_id,
+        "status": status,
+        "online": status != "offline",
+        "playlistId": playlist_id,
+        "matchId": match_id,
+    })))
+}
+
+async fn social_action_post(
+    Path(action): Path<String>,
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let account_id = body_account(&body);
+    let action = action.to_ascii_lowercase();
+    if action == "presence" {
+        let status = body.get("status").and_then(|v| v.as_str()).unwrap_or("online");
+        let playlist_id = body.get("playlist_id").or_else(|| body.get("playlistId")).and_then(|v| v.as_str()).unwrap_or("");
+        let match_id = body.get("match_id").or_else(|| body.get("matchId")).and_then(|v| v.as_str()).unwrap_or("");
+        let outcome = match state.social.write() {
+            Ok(mut hub) => {
+                hub.note_name(&account_id, state.store.get_or_create_account(&account_id, &account_id).map(|v| v.display_name).unwrap_or_else(|_| account_id.clone()).as_str());
+                hub.set_presence(&account_id, status, playlist_id, match_id, "presence_api");
+                let (s, p, m) = hub.effective_status(&account_id);
+                Ok(json!({ "ok": true, "accountId": account_id, "status": s, "playlistId": p, "matchId": m }))
+            }
+            Err(_) => Err("Social state unavailable".to_string()),
+        };
+        return social_result(outcome);
+    }
+    let friend_raw = body
+        .get("friend_id")
+        .or_else(|| body.get("friendId"))
+        .or_else(|| body.get("friend"))
+        .or_else(|| body.get("display_name"))
+        .or_else(|| body.get("displayName"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if friend_raw.is_empty() {
+        return api_error(StatusCode::BAD_REQUEST, "friend_id or display_name is required.");
+    }
+    social_touch(&state, &account_id, "social_action");
+    let outcome = match state.social.write() {
+        Ok(mut hub) => {
+            let target = hub.resolve_account(&friend_raw);
+            let res = match action.as_str() {
+                "request" | "add" => hub.send_request(&account_id, &target),
+                "accept" => hub.accept_request(&account_id, &target),
+                "decline" | "cancel" => hub.decline_request(&account_id, &target),
+                "remove" | "unfriend" => hub.remove_friend(&account_id, &target),
+                "block" => hub.block_user(&account_id, &target),
+                "unblock" => hub.unblock_user(&account_id, &target),
+                "favorite" => hub.toggle_favorite(&account_id, &target),
+                _ => Err(format!("Unknown social action: {action}")),
+            };
+            if res.is_ok() {
+                let _ = hub.save(&state.store);
+            }
+            res
+        }
+        Err(_) => Err("Social state unavailable".to_string()),
+    };
+    social_result(outcome)
 }
 
 async fn party_user_state(
@@ -4251,6 +4813,9 @@ async fn party_create(
     if let Ok(mut map) = state.parties.write() {
         map.insert(party_id.clone(), party.clone());
     }
+    if let Ok(mut hub) = state.social.write() {
+        hub.set_presence(&account_id, "in_lobby", "", "", "party_create");
+    }
     (StatusCode::OK, Json(party))
 }
 
@@ -4309,6 +4874,25 @@ async fn party_member_join(
     });
     match updated {
         Some(party) => {
+            let members_now: Vec<String> = party
+                .get("members")
+                .and_then(|m| m.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|m| m["account_id"].as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Ok(mut hub) = state.social.write() {
+                for member in &members_now {
+                    if member != &account_id {
+                        hub.record_recent(member, &account_id);
+                        hub.record_recent(&account_id, member);
+                    }
+                }
+                hub.set_presence(&account_id, "in_lobby", "", "", "party_join");
+                let _ = hub.save(&state.store);
+            }
             for r in recipients {
                 let _ = state.xmpp_tx.send(xmpp::build_party_event_stanza(
                     &r,
@@ -4693,6 +5277,21 @@ async fn matchmaking_ticket(
             }
         }
     }
+    let playlist_for_presence = state
+        .store
+        .get_account(&account_id)
+        .map(|v| v.selected_playlist)
+        .filter(|p| !p.trim().is_empty())
+        .unwrap_or_else(|| playlist_modes::DEFAULT_PLAYLIST.to_string());
+    if let Ok(mut hub) = state.social.write() {
+        let name = state
+            .store
+            .get_account(&account_id)
+            .map(|v| v.display_name)
+            .unwrap_or_else(|| account_id.clone());
+        hub.note_name(&account_id, &name);
+        hub.set_presence(&account_id, "in_lobby", &playlist_for_presence, "", "matchmaking_ticket");
+    }
     let host = effective_advertised_host(&state);
     Json(json!({
         "serviceUrl": format!("ws://{}:{}", host, state.config.network.xmpp_ws_port),
@@ -4889,19 +5488,38 @@ async fn session_playlist_set(
         return api_error(StatusCode::BAD_REQUEST, "Unsupported playlist");
     };
     match persist_selected_playlist(&state, &account_id, &playlist) {
-        Ok(saved) => (
-            StatusCode::OK,
-            Json(json!({
-                "accountId": account_id,
-                "playlistId": saved,
-                "gameMode": playlist_modes::game_mode_for_playlist(&saved)
-            })),
-        ),
+        Ok(saved) => {
+            if let Ok(mut hub) = state.social.write() {
+                hub.set_presence(&account_id, "in_lobby", &saved, "", "playlist_select");
+            }
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "accountId": account_id,
+                    "playlistId": saved,
+                    "gameMode": playlist_modes::game_mode_for_playlist(&saved)
+                })),
+            )
+        }
         Err(e) => api_error(StatusCode::BAD_REQUEST, e),
     }
 }
 
-async fn matchmaking_session_join(Path(session_id): Path<String>) -> impl IntoResponse {
+async fn matchmaking_session_join(
+    Path(session_id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let account_id = query
+        .get("account_id")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(portal_sync::DEFAULT_ACCOUNT_ID)
+        .to_string();
+    let playlist = current_selected_playlist(&state);
+    if let Ok(mut hub) = state.social.write() {
+        hub.set_presence(&account_id, "in_match", &playlist, &session_id, "session_join");
+    }
     Json(json!({ "joined": true, "sessionId": session_id }))
 }
 
@@ -6680,10 +7298,14 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         .route("/fortnite/api/cloudstorage/user/:account_id", get(cloudstorage_user))
         .route("/fortnite/api/storefront/v2/catalog", get(storefront_catalog))
         .route("/fortnite/api/storefront/v2/keychain", get(storefront_keychain))
-        .route("/friends/api/public/friends/:account_id", get(friends_list_empty))
-        .route("/friends/api/public/blocklist/:account_id", get(friends_list_empty))
-        .route("/friends/api/public/list/fortnite/:account_id/recentPlayers", get(friends_list_empty))
+        .route("/friends/api/public/friends/:account_id", get(friends_public_list))
+        .route("/friends/api/public/blocklist/:account_id", get(friends_blocklist_public))
+        .route("/friends/api/public/list/fortnite/:account_id/recentPlayers", get(friends_recent_public))
         .route("/friends/api/v1/:account_id/summary", get(friends_summary))
+        .route("/friends/api/v1/:account_id/friends/:friend_id", post(friends_add).delete(friends_remove))
+        .route("/friends/api/v1/:account_id/friends/:friend_id/accept", post(friends_accept))
+        .route("/friends/api/v1/:account_id/block/:friend_id", post(friends_block).delete(friends_unblock))
+        .route("/friends/api/v1/:account_id/settings", get(friends_settings).post(friends_settings))
         .route("/party/api/v1/Fortnite/user/:account_id", get(party_user_state))
         .route("/party/api/v1/Fortnite/parties", post(party_create))
         .route("/party/api/v1/Fortnite/parties/:party_id", get(party_get).patch(party_patch).delete(party_delete))
@@ -6751,6 +7373,10 @@ fn build_http_router(state: Arc<AppState>) -> Router {
         )
         .route("/links/api/fn/mnemonic/:mnemonic", get(creative_mnemonic_get))
         .route("/api/v1/discovery/surface/:account_id", get(discovery_surface).post(discovery_surface))
+        .route("/api/projectr/friends", get(social_friends_get))
+        .route("/api/projectr/social/profile/:account_id", get(social_profile_get))
+        .route("/api/projectr/social/presence", get(social_presence_get))
+        .route("/api/projectr/social/:action", post(social_action_post))
         .route("/api/v1/islands/:mnemonic/save", post(island_save_mnemonic))
         .route("/api/v1/islands/:mnemonic/publish", post(island_publish_mnemonic))
         .route("/api/v1/islands/:mnemonic/export", get(island_export_rv1map))
@@ -7000,6 +7626,7 @@ async fn main() {
         }
     };
     lobby_bots.resume_workers();
+    let social = Arc::new(RwLock::new(friends::SocialHub::load(&store)));
     let state = Arc::new(AppState {
         active_build_version: Arc::new(RwLock::new(config.project.build_version.clone())),
         remote_launcher: Arc::new(RwLock::new(initial_launcher_state)),
@@ -7015,6 +7642,7 @@ async fn main() {
         asset_resolver,
         fngg: Arc::new(fngg::FnggService::new()),
         lobby_bots,
+        social: social.clone(),
     });
 
     // Local XMPP party chat / whisper commands -> lobby bot manager.
@@ -7069,6 +7697,7 @@ async fn main() {
             allow_private_lan,
             state.xmpp_access_tokens.clone(),
             bot_chat_tx,
+            social,
         ) => {
             if let Err(e) = res { error!("[ProjectR-Backend] XMPP server exited: {e}"); }
         }
