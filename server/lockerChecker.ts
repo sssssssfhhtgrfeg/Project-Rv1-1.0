@@ -1268,6 +1268,37 @@ export function hasUnreleasedNameToken(...values: Array<string | null | undefine
   return false;
 }
 
+// Released Fortnite.gg catalog items whose names contain filter words such as
+// "dummy", "test", "proto" or "dev" (artist names, real product names, NPC
+// outfits, cinematic music packs). Fortnite.gg marks them released and they
+// are not in the unreleased list, so keep them in Unlock All and the export.
+const RELEASED_NAME_TOKEN_EXCEPTION_IDS = new Set([
+  'jbpid_soso_laba',
+  'musicpack_092_cine',
+  'musicpack_079_s16_cine',
+  'backpack_tealmink',
+  'character_ironclash',
+  'cid_795_athena_commando_m_dummeez',
+  'character_dummy_fncs',
+  'bid_560_candyapple_wtxxo',
+  'wrap_ironclash',
+  'eid_soappocket_punch',
+  'character_summerdummy',
+  'character_echonyx',
+  'backpack_oxidehoard',
+  'character_furynyx',
+  'eid_cattlejar',
+  'eid_brandcreed',
+  'pickaxe_id_420_candyapplesour_jxbza',
+  'id_booster_alphadevreward',
+  'pickaxe_tealmink',
+  'character_frostiron',
+  'companion_whinedummeez',
+  'wrap_259_dummeez',
+  'pickaxe_ironclash',
+  'sid_placeholder_88',
+]);
+
 export function isOfficialReleasedCosmetic(
   meta: Pick<CosmeticMetadata, 'id' | 'name' | 'isReleased' | 'backendType' | 'rarity'>,
   unreleasedIds: Set<string> = getUnreleasedItemIds(),
@@ -1277,17 +1308,24 @@ export function isOfficialReleasedCosmetic(
   const name = (meta.name || '').trim().toLowerCase();
   if (!idLower || !name) return false;
   if (isPhPlaceholderEntry(meta)) return false;
+  const releasedNameException = RELEASED_NAME_TOKEN_EXCEPTION_IDS.has(idLower);
   const legitJamTrack =
     (meta.backendType || '').trim().toLowerCase() === 'sparkssong' &&
     idLower.startsWith('sid_placeholder_');
-  if (hasUnreleasedNameToken(meta.name) || (!legitJamTrack && hasUnreleasedNameToken(meta.id))) {
+  if (
+    !releasedNameException &&
+    (hasUnreleasedNameToken(meta.name) || (!legitJamTrack && hasUnreleasedNameToken(meta.id)))
+  ) {
     return false;
   }
   if (unreleasedIds.has(idLower)) return false;
   if (/(^|[^a-z])(tbd|tba|placeholder|unreleased|coming soon)([^a-z]|$)/.test(name)) {
     return false;
   }
-  if (isUnreleasedBlacklisted(meta.id, meta.name, '', meta.backendType || '', meta.rarity || '')) {
+  if (
+    !releasedNameException &&
+    isUnreleasedBlacklisted(meta.id, meta.name, '', meta.backendType || '', meta.rarity || '')
+  ) {
     return false;
   }
   return true;
@@ -2352,10 +2390,14 @@ export function buildVaultAthenaProfile(
   const insertCosmetic = (meta: CosmeticMetadata, forceCompetitive = false) => {
     const key = normalizeBareId(meta.id);
     const isPh = isPhPlaceholderEntry(meta);
+    const releasedNameException = RELEASED_NAME_TOKEN_EXCEPTION_IDS.has(
+      String(meta.id || '').trim().toLowerCase(),
+    );
     const legitJamTrack =
       (meta.backendType || '').toLowerCase() === 'sparkssong' && key.startsWith('sid_placeholder_');
     const badName =
-      hasUnreleasedNameToken(meta.name) || (!legitJamTrack && hasUnreleasedNameToken(meta.id));
+      !releasedNameException &&
+      (hasUnreleasedNameToken(meta.name) || (!legitJamTrack && hasUnreleasedNameToken(meta.id)));
     const isUnreleased = !meta.isReleased || (!forceCompetitive && unreleasedIds.has(key)) || badName;
     if (isHiddenLockerCosmetic(meta)) return;
     if (isExclusivityRemovedTemplate(meta.templateId)) return;
