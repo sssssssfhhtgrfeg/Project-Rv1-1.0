@@ -110,6 +110,11 @@ test('fngg bundle keys cover packs and bundles but not cosmetic items', () => {
     'galaxypack',
     'galaxyknightleveluppack',
     'haikuheron_bundle',
+    'lateral',
+    'OrbitTeal',
+    'drifttrail_standard_aurora',
+    'sid_placeholder_x',
+    'b_cid_424_athena_commando_m_vigilante',
   ]) {
     assert.equal(isFortniteGgBundleKey(key), true, `${key} should be a bundle`);
   }

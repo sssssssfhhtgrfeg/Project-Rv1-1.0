@@ -222,7 +222,43 @@ const META_CACHE_FILE = path.join(CACHE_DIR, 'metadata_index.json');
 const ATHENA_EXPORT_FILE = path.resolve('ProjectR_Data', 'athena.json');
 const MAX_DISCORD_BYTES = 7.8 * 1024 * 1024;
 const INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const META_SCHEMA_VERSION = 13;
+const META_SCHEMA_VERSION = 14;
+
+/**
+ * Released Fortnite.gg catalog items omitted by fortnite-api.com (Rocket League
+ * decals/bodies/trails and default Festival instruments). They are visible on
+ * Fortnite.gg's released catalog and absent from its Leaks list.
+ */
+const FNGG_RELEASED_CATALOG_FALLBACKS: Array<{
+  ggId: number;
+  id: string;
+  name: string;
+  backendType: string;
+  category: CanonicalCategory;
+  rarity: string;
+  seasonNum: number;
+}> = [
+  { ggId: 23376, id: 'CarBody_RyzaRev', name: 'Ryza Trophy', backendType: 'VehicleCosmetics_Body', category: 'Vehicles', rarity: 'uncommon', seasonNum: 41 },
+  { ggId: 15695, id: 'CarBody_Zaku', name: 'Shokunin', backendType: 'VehicleCosmetics_Body', category: 'Vehicles', rarity: 'uncommon', seasonNum: 32 },
+  { ggId: 17365, id: 'ID_Skin_OctaneNeon', name: 'Auto Aura', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'uncommon', seasonNum: 33 },
+  { ggId: 15201, id: 'CarSkin_OctaneSticky04', name: 'Spider-Gwen', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'marvel', seasonNum: 31 },
+  { ggId: 15200, id: 'CarSkin_OctaneSticky03', name: 'Scarlet Spider', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'marvel', seasonNum: 31 },
+  { ggId: 15199, id: 'CarSkin_OctaneSticky02', name: 'Classic Spider-Man', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'marvel', seasonNum: 31 },
+  { ggId: 15198, id: 'CarSkin_OctaneSticky01', name: 'Spider-Punk', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'marvel', seasonNum: 31 },
+  { ggId: 14778, id: 'CarSkin_OctaneReaper', name: 'Reaper', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'uncommon', seasonNum: 31 },
+  { ggId: 14855, id: 'CarSkin_OctaneMothman', name: 'Mothman', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'uncommon', seasonNum: 31 },
+  { ggId: 14854, id: 'CarSkin_OctaneNailsdid', name: 'Longclaw', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'uncommon', seasonNum: 31 },
+  { ggId: 14777, id: 'CarSkin_OctaneKitty04', name: 'PUMA Palermo', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'gaming', seasonNum: 31 },
+  { ggId: 14776, id: 'CarSkin_OctaneKitty03', name: 'PUMA High-Octane', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'gaming', seasonNum: 31 },
+  { ggId: 14775, id: 'CarSkin_OctaneKitty02', name: 'Puma RS-X', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'gaming', seasonNum: 31 },
+  { ggId: 14406, id: 'CarSkin_OctaneAW2', name: 'A.W.', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'uncommon', seasonNum: 30 },
+  { ggId: 14363, id: 'CarSkin_OctaneMurk', name: 'Merc with a Motor', backendType: 'VehicleCosmetics_Skin', category: 'Vehicles', rarity: 'marvel', seasonNum: 30 },
+  { ggId: 11136, id: 'Sparks_Guitar_Generic', name: 'Opening Act', backendType: 'SparksGuitar', category: 'Instruments', rarity: 'common', seasonNum: 28 },
+  { ggId: 11126, id: 'Sparks_Bass_Generic', name: 'First Bass', backendType: 'SparksBass', category: 'Instruments', rarity: 'common', seasonNum: 28 },
+  { ggId: 11133, id: 'Sparks_Drum_Generic', name: 'Garage Classic', backendType: 'SparksDrum', category: 'Instruments', rarity: 'common', seasonNum: 28 },
+  { ggId: 11145, id: 'Sparks_Mic_Generic', name: 'The Mic', backendType: 'SparksMic', category: 'Instruments', rarity: 'common', seasonNum: 28 },
+  { ggId: 11141, id: 'Sparks_Keytar_Generic', name: 'Keytar Classic', backendType: 'SparksKeyboard', category: 'Instruments', rarity: 'common', seasonNum: 28 },
+];
 
 export interface ExclusiveStyleRule {
   id: string;
@@ -1855,6 +1891,30 @@ export async function getCosmeticIndex(forceRefresh = false): Promise<CompactMet
       }
     } catch (err) {
       console.warn('Could not refresh fortnite-api.com banners:', err instanceof Error ? err.message : err);
+    }
+
+    for (const fallback of FNGG_RELEASED_CATALOG_FALLBACKS) {
+      if (itemsById[fallback.id.toLowerCase()]) continue;
+      registerItem({
+        id: fallback.id,
+        templateId: `${fallback.backendType}:${fallback.id}`,
+        name: fallback.name,
+        backendType: fallback.backendType,
+        category: fallback.category,
+        rarity: fallback.rarity,
+        series: null,
+        iconUrl: fortniteGgPngUrl(fallback.ggId),
+        fallbackIconUrl: null,
+        seasonNum: fallback.seasonNum,
+        introductionText: `Season ${fallback.seasonNum}`,
+        priceVbucks: 0,
+        styleCount: 0,
+        exclusive: false,
+        ogReason: null,
+        isReleased: true,
+        shopDays: 0,
+        lastShopDate: null,
+      });
     }
 
     const index: CompactMetaIndex = {

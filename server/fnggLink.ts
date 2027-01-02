@@ -168,6 +168,38 @@ const FNGG_ITEM_PACK_PREFIXES: readonly string[] = [
 ];
 
 /**
+ * Released Fortnite.gg bundle keys whose map key does not contain "bundle" or
+ * "pack" (older Locker Bundles, Jam Bundles and trail bundles). Verified
+ * against Fortnite.gg's released catalog; none are in the Leaks list.
+ */
+const EXTRA_RELEASED_FNGG_BUNDLE_KEYS = new Set([
+  'drifttrail_standard_aurora',
+  'drifttrail_standard_classic',
+  'sid_placeholder_x',
+  'sid_placeholder_9',
+  'sid_placeholder_6',
+  'twentytwo',
+  'architect_punkdevilsummer_two',
+  'soccergirl',
+  'soccerdude',
+  'orbitteal',
+  'nightcapsule',
+  'hitman',
+  'logarithm',
+  'architect_fancycandy',
+  'lateral',
+  'architect_streetfashionholiday',
+  'male_golf',
+  'pliantgear',
+  'dojo',
+  'foray',
+  'bluecheese',
+  'architect_femalescrapyard',
+  'fortniteclassics',
+  'b_cid_424_athena_commando_m_vigilante',
+]);
+
+/**
  * Fortnite.gg recognizes bundles/packs as a separate locker category. In its
  * item map, bundle keys contain "bundle" (`darkminionbundle`, `_bundle`,
  * `bundle_*`), start with `pack_` or end with `pack` (`galaxypack`,
@@ -177,6 +209,7 @@ const FNGG_ITEM_PACK_PREFIXES: readonly string[] = [
 export function isFortniteGgBundleKey(rawKey: string): boolean {
   const key = rawKey.trim().toLowerCase();
   if (!key || key.startsWith('jbpid_')) return false;
+  if (EXTRA_RELEASED_FNGG_BUNDLE_KEYS.has(key)) return true;
   const looksLikeBundle =
     key.includes('bundle') || key.startsWith('pack_') || key.endsWith('pack');
   if (!looksLikeBundle) return false;
@@ -280,6 +313,10 @@ async function loadItemMap(): Promise<Map<string, string>> {
       // Offline with no item cache: the link still carries account metadata.
     }
   }
+  // Fortnite.gg lists Save the World Mood under 22650. The live map contains
+  // two case-variant keys with different IDs; keep the catalog ID that the
+  // Fortnite.gg page actually recognizes.
+  map.set('emoticon_stw_f2p', '22650');
   return map;
 }
 
